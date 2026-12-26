@@ -13,8 +13,38 @@ import { useLocation } from 'react-router-dom';
 import { NAV_CLEARANCE } from '@librechat/chat/components';
 import { useRecoilValue, useSetRecoilState } from 'recoil';
 import { Button, Spinner, ThemeContext } from '@librechat/client';
+import { useSetAtom } from 'jotai';
+import { useQueryClient } from '@tanstack/react-query';
+import { pendingProposalEditsByConvoId } from '@librechat/chat/react';
+import {
+  containerKey,
+  contentVersionText,
+  dataService,
+  mermaidHeading,
+  messagePartText,
+  QueryKeys,
+  restoreLine,
+} from 'librechat-data-provider';
+import type { SelectionContainer, TMessage } from 'librechat-data-provider';
 import type { ProcessedMermaidSvg } from '~/utils/diagram/export';
 import { isStrictlyNewer } from '~/components/Chat/Messages/Content/Parts/claim';
+import {
+  annotateMermaidSvg,
+  makeMermaidDoc,
+  mermaidSelectable,
+  SEL_PATH_ATTR,
+} from '~/selection/adapters/mermaid';
+import type { MermaidDoc } from '~/selection/adapters/mermaid';
+import ElementList from '~/selection/ElementList';
+import VersionStrip from '~/selection/VersionStrip';
+import { reloadContentVersions, useMermaidVersions } from '~/selection/useContentVersions';
+import {
+  isRouted,
+  SelectionMenu,
+  useReanchor,
+  useSelectableSurface,
+  useSelection,
+} from '~/selection';
 import ArtifactRow from '~/components/Chat/Messages/Content/Parts/ArtifactRow';
 import { MERMAID_ARTIFACT_TYPE, type Artifact } from '~/common/artifacts';
 import { artifactRowKind } from '~/utils/artifacts';
@@ -61,6 +91,47 @@ interface MermaidRendererProps
   exportFilename: string;
   showExpandButton?: boolean;
   showHeader?: boolean;
+  /** Where this diagram sits in its message; set, the diagram can be selected. */
+  selectContainer?: SelectionContainer;
+  /** The version on screen, for the selection's addresses. */
+  version?: number;
+  /** The version strip, drawn under the header. */
+  versionBar?: React.ReactNode;
+  /** Elements the newest edit changed, outlined for a moment. */
+  echoPaths?: string[];
+}
+
+/** The attribute an element an edit just changed carries for a moment. */
+export const SEL_ECHO_ATTR = 'data-sel-echo';
+const ECHO_MS = 2600;
+const NO_ECHO: string[] = [];
+let restoreSeq = 0;
+
+/** The attribute a selected element of the inline drawing carries. */
+export const SEL_ON_ATTR = 'data-sel-on';
+
+const parseSvg = (svg: string): Element | null => {
+  const parsed = new DOMParser().parseFromString(svg, 'image/svg+xml');
+  return parsed.querySelector('parsererror') ? null : parsed.documentElement;
+};
+
+/** `mermaid-2` -> 2: the diagram's place among the part's mermaid fences. */
+const blockIndex = (id?: string): number => {
+  const match = /(\d+)$/.exec(id ?? '');
+  return match ? Number(match[1]) : 0;
+};
+
+const DIAGRAM_FENCE = /```(?:mermaid|drawio|draw\.io)[^\n]*\n([\s\S]*?)```/g;
+
+/**
+ * The diagram's place among its part's diagram fences, read from the stored text: the render
+ * count is off by one when a reply remounts, and then the fence digest the head maps by misses.
+ */
+function blockOfSource(part: string, source: string, fallback: number): number {
+  const body = source.trim();
+  const fences = [...part.matchAll(DIAGRAM_FENCE)].map((fence) => fence[1].trim());
+  const at = fences.indexOf(body);
+  return at >= 0 ? at : fallback;
 }
 
 const Mermaid: React.FC<MermaidProps> = memo((props) => {
@@ -76,7 +147,27 @@ const Mermaid: React.FC<MermaidProps> = memo((props) => {
   const localize = useLocalize();
   const location = useLocation();
   const instanceId = useId().replace(/[^a-zA-Z0-9_-]/g, '');
-  const { messageId, partIndex } = useMessageContext();
+  const { messageId, partIndex, conversationId } = useMessageContext();
+  const messageCache = useQueryClient();
+  const block = useMemo(() => {
+    const fallback = blockIndex(id);
+    const message = messageCache
+      .getQueryData<TMessage[]>([QueryKeys.messages, conversationId])
+      ?.find((one) => one.messageId === messageId);
+    return message
+      ? blockOfSource(messagePartText(message, partIndex ?? 0), String(children), fallback)
+      : fallback;
+  }, [messageCache, conversationId, messageId, partIndex, children, id]);
+  const versions = useMermaidVersions(conversationId, messageId, partIndex ?? 0, block);
+  const current = versions.length + 1;
+  const latest = versions[versions.length - 1];
+  const currentText = latest?.text ?? children;
+  const [viewing, setViewing] = useState<number | null>(null);
+  const shown = viewing != null && viewing < current ? viewing : current;
+  const shownText =
+    shown === current
+      ? currentText
+      : (contentVersionText(children, versions, shown) ?? currentText);
   const artifactButtonRef = useRef<HTMLButtonElement>(null);
   const shouldFocusArtifactCardRef = useRef(false);
   const currentArtifactId = useRecoilValue(store.currentArtifactId);
@@ -101,7 +192,7 @@ const Mermaid: React.FC<MermaidProps> = memo((props) => {
         ...artifactProp,
         type: artifactProp.type ?? MERMAID_ARTIFACT_TYPE,
         title: artifactProp.title ?? defaultTitle,
-        content: artifactProp.content ?? children,
+        content: artifactProp.content ?? currentText,
         messageId: artifactProp.messageId ?? messageId,
       };
     }
@@ -111,12 +202,101 @@ const Mermaid: React.FC<MermaidProps> = memo((props) => {
       identifier: artifactId,
       type: MERMAID_ARTIFACT_TYPE,
       title: defaultTitle,
-      content: children,
+      content: currentText,
       messageId,
       lastUpdateTime: Date.now(),
     };
-  }, [artifactId, artifactProp, children, defaultTitle, messageId]);
+  }, [artifactId, artifactProp, currentText, defaultTitle, messageId]);
   const isSelected = currentArtifactId === artifact.id;
+  const selectContainer = useMemo<SelectionContainer | undefined>(
+    () => (messageId ? { message: messageId, part: partIndex ?? 0, block } : undefined),
+    [messageId, partIndex, block],
+  );
+
+  /* A version that arrives while the card is on screen: show it, and outline what changed. */
+  const [echo, setEcho] = useState<string[]>(NO_ECHO);
+  const seenVersionRef = useRef(current);
+  useEffect(() => {
+    if (current <= seenVersionRef.current) {
+      seenVersionRef.current = current;
+      return;
+    }
+    seenVersionRef.current = current;
+    setViewing(null);
+    setEcho(latest?.changed?.length ? latest.changed : NO_ECHO);
+    const timer = setTimeout(() => setEcho(NO_ECHO), ECHO_MS);
+    return () => clearTimeout(timer);
+  }, [current, latest]);
+
+  const queryClient = useQueryClient();
+  const setPending = useSetAtom(pendingProposalEditsByConvoId(conversationId ?? ''));
+  const [busy, setBusy] = useState(false);
+  const [dismissed, setDismissed] = useState<number | null>(null);
+  /** Restore an older version (or Undo the newest edit) as a new version, and tell the model. */
+  const restore = useCallback(
+    async (version: number, undo: boolean) => {
+      if (!conversationId || !selectContainer || !messageId) {
+        return;
+      }
+      setBusy(true);
+      try {
+        const title = mermaidHeading(currentText).title;
+        const result = await dataService.restoreSelectionVersion(conversationId, {
+          target: containerKey('mermaid', selectContainer),
+          version,
+        });
+        await reloadContentVersions(queryClient, conversationId, messageId);
+        const line = restoreLine({
+          title,
+          restoredFrom: result.restoredFrom,
+          to: result.version,
+          ...(undo
+            ? { undo: { of: current, also: (latest?.also ?? []).map((one) => one.label) } }
+            : {}),
+        });
+        restoreSeq += 1;
+        setPending((prev) => [
+          ...prev,
+          {
+            key: `mermaid:${messageId}:${result.version}:${restoreSeq}`,
+            label: line,
+            text: line,
+            send: true,
+          },
+        ]);
+      } finally {
+        setBusy(false);
+      }
+    },
+    [
+      conversationId,
+      selectContainer,
+      messageId,
+      currentText,
+      queryClient,
+      current,
+      latest,
+      setPending,
+    ],
+  );
+  const canRestore = isRouted(conversationId) && selectContainer != null;
+  const versionBar =
+    current > 1 ? (
+      <VersionStrip
+        shown={shown}
+        current={current}
+        busy={busy}
+        onStep={(version) => setViewing(version >= current ? null : Math.max(1, version))}
+        onRestore={canRestore ? () => void restore(shown, false) : undefined}
+        also={
+          latest?.by === 'model' && dismissed !== current
+            ? (latest.also ?? []).map((one) => one.label)
+            : undefined
+        }
+        onUndo={canRestore && latest ? () => void restore(latest.from, true) : undefined}
+        onDismiss={() => setDismissed(current)}
+      />
+    ) : null;
   const [isArtifactCard, setIsArtifactCard] = useState(() => canOpenArtifact && isSelected);
 
   const registerArtifact = useCallback(() => {
@@ -212,8 +392,12 @@ const Mermaid: React.FC<MermaidProps> = memo((props) => {
       theme={theme}
       exportFilename={artifact.title ?? defaultTitle}
       onExpand={canOpenArtifact ? handleExpand : undefined}
+      selectContainer={shown === current ? selectContainer : undefined}
+      version={current}
+      versionBar={versionBar}
+      echoPaths={echo}
     >
-      {children}
+      {shownText}
     </MermaidRenderer>
   );
 });
@@ -228,6 +412,10 @@ export const MermaidRenderer = memo(function MermaidRenderer({
   fillContainer = false,
   showExpandButton = true,
   showHeader = true,
+  selectContainer,
+  version = 1,
+  versionBar,
+  echoPaths = NO_ECHO,
 }: MermaidRendererProps) {
   const localize = useLocalize();
   /** A diagram is drawn for the appearance it is read in, and paper is white. */
@@ -259,6 +447,55 @@ export const MermaidRenderer = memo(function MermaidRenderer({
     initialScale,
     calculatedHeight,
   } = useSvgProcessing({ content: children, id, theme, retryCount, containerRef });
+
+  const { conversationId } = useMessageContext();
+  const selectable = selectContainer != null && isRouted(conversationId);
+  const selection = useSelection(selectable ? conversationId : null);
+  const [selectMode, setSelectMode] = useState(false);
+  const svgHostRef = useRef<HTMLDivElement>(null);
+  const selectDoc = useMemo<MermaidDoc | null>(() => {
+    if (!selectable || !processedSvg || isLoading) {
+      return null;
+    }
+    return makeMermaidDoc(selectContainer, children, parseSvg(processedSvg), version);
+  }, [selectable, processedSvg, isLoading, selectContainer, children, version]);
+  useReanchor(mermaidSelectable, selectDoc, selection);
+  const surface = useSelectableSurface({
+    type: mermaidSelectable,
+    doc: selectDoc,
+    selection,
+    enabled: selectMode,
+  });
+  const selectElements = useMemo(
+    () => (selectMode && selectDoc ? mermaidSelectable.elements(selectDoc) : []),
+    [selectMode, selectDoc],
+  );
+  /* The drawing is inline (clickable, styleable) while selecting or while it holds a selection. */
+  const inlineSvg =
+    selectDoc != null && (selectMode || surface.selectedPaths.size > 0 || echoPaths.length > 0);
+  const handleToggleSelect = useCallback(() => setSelectMode((on) => !on), []);
+
+  useEffect(() => {
+    const root = svgHostRef.current?.querySelector('svg');
+    if (!inlineSvg || !root) {
+      return;
+    }
+    annotateMermaidSvg(root);
+    for (const el of Array.from(root.querySelectorAll(`[${SEL_PATH_ATTR}]`))) {
+      const path = el.getAttribute(SEL_PATH_ATTR) ?? '';
+      if (surface.selectedPaths.has(path)) {
+        el.setAttribute(SEL_ON_ATTR, '');
+      } else {
+        el.removeAttribute(SEL_ON_ATTR);
+      }
+      if (echoPaths.includes(path)) {
+        el.setAttribute(SEL_ECHO_ATTR, '');
+      } else {
+        el.removeAttribute(SEL_ECHO_ATTR);
+      }
+    }
+    /* `blobUrl` too: the canvas mounts only once it is set, after the drawing is ready. */
+  }, [inlineSvg, processedSvg, blobUrl, surface.selectedPaths, echoPaths]);
 
   const exportReadyRef = useRef(onExportReady);
 
@@ -370,7 +607,7 @@ export const MermaidRenderer = memo(function MermaidRenderer({
           <div
             className={cn(
               'relative w-full overflow-hidden rounded-lg border transition-colors duration-200 motion-reduce:transition-none',
-              fillContainer && 'h-full rounded-xl',
+              fillContainer && 'flex h-full flex-col rounded-xl',
               showControls ? 'border-border-light' : 'border-transparent',
             )}
             {...hoverHandlers}
@@ -396,6 +633,7 @@ export const MermaidRenderer = memo(function MermaidRenderer({
                 onToggleCode={handleToggleCode}
               />
             )}
+            {versionBar}
             {showCode && (
               <div className="bg-surface-primary-alt min-h-[9.375rem] p-4">
                 <pre className="text-text-secondary overflow-auto font-mono text-xs whitespace-pre-wrap">
@@ -412,7 +650,7 @@ export const MermaidRenderer = memo(function MermaidRenderer({
               className={cn(
                 'relative overflow-hidden rounded-md p-4 transition-colors duration-200 motion-reduce:transition-none',
                 'focus-visible:ring-text-primary focus-visible:ring-2 focus-visible:outline-hidden',
-                fillContainer && 'h-full rounded-lg',
+                fillContainer && 'min-h-0 flex-1 rounded-lg',
                 fillContainer || zoom > 1 ? 'touch-none' : 'touch-pan-y',
                 'bg-surface-primary-alt',
                 isPanning ? 'cursor-grabbing' : 'cursor-grab',
@@ -446,6 +684,14 @@ export const MermaidRenderer = memo(function MermaidRenderer({
                   draggable={false}
                 />
               </div>
+            </div>
+            <div
+              hidden={showCode}
+              className={cn(
+                'bg-surface-primary-alt flex shrink-0 items-center justify-end px-3 pb-3 transition-opacity duration-200 motion-reduce:transition-none print:hidden',
+                showControls ? 'opacity-100' : 'pointer-events-none opacity-0',
+              )}
+            >
               <ZoomControls
                 zoom={zoom}
                 pan={pan}
@@ -453,11 +699,6 @@ export const MermaidRenderer = memo(function MermaidRenderer({
                 onZoomIn={handleZoomIn}
                 onZoomOut={handleZoomOut}
                 onReset={handleResetZoom}
-                className={cn(
-                  'absolute inset-e-2 bottom-2 z-10 transition-opacity duration-200 motion-reduce:transition-none print:hidden',
-                  NAV_CLEARANCE.edge,
-                  showControls ? 'opacity-100' : 'pointer-events-none opacity-0',
-                )}
               />
             </div>
           </div>
@@ -511,6 +752,7 @@ export const MermaidRenderer = memo(function MermaidRenderer({
             onToggleCode={handleToggleCode}
           />
         )}
+        {versionBar}
         {showCode ? (
           <div className="border-border-light bg-surface-primary-alt border-t p-4">
             <pre className="text-text-secondary overflow-auto text-xs whitespace-pre-wrap">
@@ -561,7 +803,7 @@ export const MermaidRenderer = memo(function MermaidRenderer({
       <div
         className={cn(
           'border-border-light relative w-full overflow-hidden rounded-lg border transition-colors duration-200 motion-reduce:transition-none print:break-inside-avoid',
-          fillContainer && 'h-full rounded-xl',
+          fillContainer && 'flex h-full flex-col rounded-xl',
         )}
         {...hoverHandlers}
         onClick={handleContainerClick}
@@ -580,8 +822,11 @@ export const MermaidRenderer = memo(function MermaidRenderer({
             exportFilename={exportFilename}
             onExpand={handleExpand}
             onToggleCode={handleToggleCode}
+            selectMode={selectMode}
+            onToggleSelect={selectable ? handleToggleSelect : undefined}
           />
         )}
+        {versionBar}
         {showCode && (
           <div className="bg-surface-primary-alt p-4">
             <pre className="text-text-secondary overflow-auto text-xs whitespace-pre-wrap">
@@ -598,10 +843,11 @@ export const MermaidRenderer = memo(function MermaidRenderer({
           className={cn(
             'relative overflow-hidden p-4 transition-colors duration-200 motion-reduce:transition-none',
             'focus-visible:ring-text-primary focus-visible:ring-2 focus-visible:outline-hidden',
-            fillContainer && 'h-full rounded-lg',
+            fillContainer && 'min-h-0 flex-1 rounded-lg',
             fillContainer || zoom > 1 ? 'touch-none' : 'touch-pan-y',
             'bg-surface-primary-alt',
-            isPanning ? 'cursor-grabbing' : 'cursor-grab',
+            selectMode && 'cursor-default',
+            !selectMode && (isPanning ? 'cursor-grabbing' : 'cursor-grab'),
           )}
           style={fillContainer ? undefined : { height: `${calculatedHeight}px` }}
           data-testid={fillContainer ? 'mermaid-artifact-canvas' : undefined}
@@ -621,14 +867,39 @@ export const MermaidRenderer = memo(function MermaidRenderer({
               transform: `translate(${pan.x}px, ${pan.y}px) scale(${zoom})`,
             }}
           >
-            <img
-              src={blobUrl}
-              alt={localize('com_ui_mermaid_diagram')}
-              className={cn('select-none', paper)}
-              style={diagramStyle}
-              draggable={false}
-            />
+            {inlineSvg ? (
+              <div
+                ref={svgHostRef}
+                role="group"
+                tabIndex={selectMode ? 0 : -1}
+                aria-label={localize('com_ui_mermaid_diagram')}
+                data-testid="mermaid-inline-svg"
+                data-select-mode={selectMode ? 'true' : undefined}
+                className={cn('mermaid-selectable select-none', paper)}
+                style={diagramStyle}
+                dangerouslySetInnerHTML={{ __html: processedSvg ?? '' }}
+                {...surface.handlers}
+              />
+            ) : (
+              <img
+                src={blobUrl}
+                alt={localize('com_ui_mermaid_diagram')}
+                className={cn('select-none', paper)}
+                style={diagramStyle}
+                draggable={false}
+              />
+            )}
           </div>
+        </div>
+        <div
+          hidden={showCode}
+          className={cn(
+            'bg-surface-primary-alt flex shrink-0 items-center justify-end px-3 pb-3 transition-opacity duration-200 motion-reduce:transition-none print:hidden',
+            /* The pane keeps its zoom bar: on touch nothing hovers, and a hidden bar read as an
+               empty strip under the diagram. */
+            showControls || fillContainer ? 'opacity-100' : 'pointer-events-none opacity-0',
+          )}
+        >
           <ZoomControls
             zoom={zoom}
             pan={pan}
@@ -636,14 +907,23 @@ export const MermaidRenderer = memo(function MermaidRenderer({
             onZoomIn={handleZoomIn}
             onZoomOut={handleZoomOut}
             onReset={handleResetZoom}
-            className={cn(
-              'absolute inset-e-2 bottom-2 z-10 transition-opacity duration-200 motion-reduce:transition-none print:hidden',
-              NAV_CLEARANCE.edge,
-              showControls ? 'opacity-100' : 'pointer-events-none opacity-0',
-            )}
           />
         </div>
+        {selectMode && !showCode && (
+          <ElementList
+            elements={selectElements}
+            selected={surface.selectedPaths}
+            onToggle={surface.toggle}
+            collapsed={selectElements[0]?.kind !== 'span'}
+          />
+        )}
       </div>
+      <SelectionMenu
+        menu={surface.menu}
+        onAdd={surface.attach}
+        onClear={surface.clearHere}
+        onClose={surface.closeMenu}
+      />
     </>
   );
 });

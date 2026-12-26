@@ -20,7 +20,7 @@ export type ConversationListParams = {
   limit?: number;
   isArchived?: boolean;
   pinned?: boolean;
-  sortBy?: 'title' | 'createdAt' | 'updatedAt' | 'archivedAt';
+  sortBy?: 'title' | 'createdAt' | 'updatedAt' | 'archivedAt' | 'importance';
   sortDirection?: 'asc' | 'desc';
   tags?: string[];
   search?: string;
@@ -214,6 +214,8 @@ export type MCPTool = {
   /** Raw upstream tool name when the model-facing key stripped a redundant
    *  server-name prefix — gates the agent editor's legacy id migration. */
   serverToolName?: string;
+  /** Display name the MCP server advertises for the tool, shown in the chat's tool labels. */
+  title?: string;
 };
 
 export type MCPServer = {

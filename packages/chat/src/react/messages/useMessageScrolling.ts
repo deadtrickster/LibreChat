@@ -510,6 +510,33 @@ export default function useMessageScrolling({
     ],
   );
 
+  /** The stack under the transcript grows (an opened card, a notice) and the list shrinks from
+   *  below. A reader who was at the end stays there, so the last reply is not hidden under it. */
+  useEffect(() => {
+    const scrollEl = scrollableRef.current;
+    if (!scrollEl || typeof ResizeObserver === 'undefined') {
+      return;
+    }
+    let lastHeight = scrollEl.clientHeight;
+    const observer = new ResizeObserver(() => {
+      const height = scrollEl.clientHeight;
+      const shrunk = lastHeight - height;
+      lastHeight = height;
+      if (shrunk <= 0 || isGlidingRef.current) {
+        return;
+      }
+      const wasFromEnd = distanceFromEnd() - shrunk;
+      if (wasFromEnd > attachThreshold) {
+        return;
+      }
+      scrollEl.scrollTop += shrunk;
+      lastScrollTopRef.current = scrollEl.scrollTop;
+      isNearBottomRef.current = getIsNearBottom();
+    });
+    observer.observe(scrollEl);
+    return () => observer.disconnect();
+  }, [distanceFromEnd, getIsNearBottom]);
+
   useEffect(() => {
     const contentEl = contentRef.current;
     if (!contentEl || typeof ResizeObserver === 'undefined') {

@@ -164,7 +164,7 @@ export type MessageIconData = { endpoint?: string | null; isCreatedByUser?: bool
   TConversation,
   'modelLabel'
 > &
-  Pick<TMessage, 'model' | 'iconURL'>;
+  Pick<TMessage, 'model' | 'iconURL' | 'author'>;
 
 /** The props the app's message icon renders from. */
 export type MessageIconProps = {
@@ -181,6 +181,8 @@ export type MessageAudioButtonProps = {
   isVisible?: boolean;
   isDisabled?: boolean;
   className?: string;
+  /** Test id for this button; the toolbar's own read-aloud id is used when absent. */
+  dataTestId?: string;
 };
 
 /** What a row hands the app's read-aloud control: the text to speak and how to draw its button. */
@@ -321,6 +323,8 @@ export interface MessagesHost {
   renderEventSubscription?: (props: EventSubscriptionSlotProps) => ReactNode;
   /** Renders the background activity (subagent runs) launched from a row. */
   renderActivity: (props: ActivitySlotProps) => ReactNode;
+  /** Renders what a person can do about a prompt of theirs that got no answer. */
+  renderUnanswered?: (props: MessageSlotProps) => ReactNode;
   /** The conversation's files by id, which hydrate the files of a thread row. */
   useFileMap: () => Record<string, TFile> | undefined;
 }

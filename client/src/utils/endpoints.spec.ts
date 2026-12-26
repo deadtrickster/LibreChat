@@ -2,6 +2,7 @@ import { EModelEndpoint, getEndpointField } from 'librechat-data-provider';
 import type { TEndpointsConfig, TConfig, TModelSpec } from 'librechat-data-provider';
 import type { TConversation } from 'librechat-data-provider';
 import {
+  anyEndpointUnavailable,
   getAvailableEndpoints,
   getConvoSwitchLogic,
   getEndpointsFilter,
@@ -104,6 +105,31 @@ describe('mapEndpoints', () => {
   it('returns sorted available endpoints', () => {
     const expectedOrder = [EModelEndpoint.openAI, EModelEndpoint.google, 'Mistral'];
     expect(mapEndpoints(mockEndpointsConfig)).toEqual(expectedOrder);
+  });
+});
+
+describe('anyEndpointUnavailable', () => {
+  /** Only the server's own mark counts: a provider that refused its API, not a failed model list. */
+  it('is true only while some endpoint carries the mark', () => {
+    expect(anyEndpointUnavailable(undefined)).toBe(false);
+    expect(anyEndpointUnavailable({ openAI: { order: 0 } })).toBe(false);
+    expect(
+      anyEndpointUnavailable({
+        openAI: { order: 0 },
+        Broke: {
+          order: 1,
+          availability: { unavailable: true, reason: 'out_of_balance', since: 1 },
+        },
+      }),
+    ).toBe(true);
+    // The picker's own query sees the mapped rows, where the mark travels with the endpoint.
+    expect(
+      anyEndpointUnavailable([
+        { value: 'openAI' },
+        { value: 'Broke', availability: { unavailable: true, reason: 'invalid_key', since: 1 } },
+      ]),
+    ).toBe(true);
+    expect(anyEndpointUnavailable([{ value: 'openAI' }])).toBe(false);
   });
 });
 

@@ -269,6 +269,113 @@ const RUNTIME_FAULTS = [TypeError, RangeError, ReferenceError];
 /** Fetch reports its own transport failures as a `TypeError` too. */
 const TRANSPORT_MESSAGES = new Set(['fetch failed', 'terminated']);
 
+/** How the last model call of a run ended, as its `handleLLMEnd` reported it. */
+export interface ModelCallEnd {
+  finishReason?: string;
+  hasText: boolean;
+  hasToolCalls: boolean;
+}
+
+function readRecord(value: unknown, key: string): Record<string, unknown> | undefined {
+  if (value == null || typeof value !== 'object') {
+    return undefined;
+  }
+  const field = readErrorProperty(value, key);
+  return field != null && typeof field === 'object'
+    ? (field as Record<string, unknown>)
+    : undefined;
+}
+
+function hasNonBlankText(content: unknown): boolean {
+  if (typeof content === 'string') {
+    return content.trim() !== '';
+  }
+  if (!Array.isArray(content)) {
+    return false;
+  }
+  return content.some(
+    (part) =>
+      part != null &&
+      typeof part === 'object' &&
+      typeof (part as { text?: unknown }).text === 'string' &&
+      (part as { text: string }).text.trim() !== '',
+  );
+}
+
+/** Reads a LangChain `LLMResult`; undefined when it carries no generation to judge. */
+export function readModelCallEnd(output: unknown): ModelCallEnd | undefined {
+  const generations =
+    output != null && typeof output === 'object'
+      ? readErrorProperty(output, 'generations')
+      : undefined;
+  const first =
+    Array.isArray(generations) && Array.isArray(generations[0]) ? generations[0][0] : undefined;
+  if (first == null || typeof first !== 'object') {
+    return undefined;
+  }
+  const message = readRecord(first, 'message');
+  const info = readRecord(first, 'generationInfo');
+  const metadata = readRecord(message, 'response_metadata');
+  const reason =
+    info?.finish_reason ??
+    metadata?.finish_reason ??
+    metadata?.stop_reason ??
+    metadata?.finishReason;
+  const toolCalls = message?.tool_calls ?? message?.tool_call_chunks;
+  const kwargs = readRecord(message, 'additional_kwargs');
+  return {
+    finishReason: typeof reason === 'string' && reason !== '' ? reason : undefined,
+    hasText: hasNonBlankText(readErrorProperty(first, 'text')) || hasNonBlankText(message?.content),
+    hasToolCalls:
+      (Array.isArray(toolCalls) && toolCalls.length > 0) ||
+      (Array.isArray(kwargs?.tool_calls) && kwargs.tool_calls.length > 0),
+  };
+}
+
+/** Providers whose clients report `finish_reason` on the last stream chunk. */
+const NON_OPENAI_PROVIDERS = new Set([
+  'anthropic',
+  'google',
+  'vertexai',
+  'bedrock',
+  'assistants',
+  'azureAssistants',
+  'letibot',
+]);
+
+export type ModelStreamEnd = 'closed' | 'empty';
+
+/**
+ * Whether a run that resolved normally still failed: the last call's stream stopped without a
+ * finish reason (a close-delimited body ends cleanly when the socket drops), or the provider
+ * finished and the whole turn holds no answer. Only OpenAI-compatible providers are judged on
+ * the missing reason, since only their clients are known to report one.
+ */
+export function judgeModelStreamEnd(
+  end: ModelCallEnd | undefined,
+  { provider, turnHasAnswer }: { provider?: string; turnHasAnswer: boolean },
+): ModelStreamEnd | undefined {
+  if (end == null) {
+    return undefined;
+  }
+  if (end.finishReason == null) {
+    return provider != null && !NON_OPENAI_PROVIDERS.has(provider) ? 'closed' : undefined;
+  }
+  return !turnHasAnswer && !end.hasText && !end.hasToolCalls ? 'empty' : undefined;
+}
+
+const MODEL_STREAM_END_TEXT: Record<ModelStreamEnd, string> = {
+  closed: `${MODEL_STREAM_FALLBACK.closed}\n${JSON.stringify({ type: ErrorTypes.MODEL_STREAM_CLOSED })}`,
+  empty: `The model provider returned an empty response. Try again.\n${JSON.stringify({
+    type: ErrorTypes.MODEL_EMPTY_RESPONSE,
+  })}`,
+};
+
+/** The error part text for a judged stream end, in the shape `resolveModelStreamError` uses. */
+export function modelStreamEndError(kind: ModelStreamEnd): string {
+  return MODEL_STREAM_END_TEXT[kind];
+}
+
 /**
  * The runtime fault class a failed model call broke with in our own code rather than at the
  * provider, or `undefined`: a `TypeError`, `RangeError` or `ReferenceError` with no HTTP status and

@@ -19,7 +19,7 @@ export default function ExportAndShareMenu({
   const menuId = useId();
   const [isPopoverActive, setIsPopoverActive] = useState(false);
   const isSmallScreen = useMediaQuery('(max-width: 768px)');
-  const { show, items, hasSharedLink, dialogs } = useChatOptions({
+  const { show, items, hasSharedLink, dialogs, dialogOpen } = useChatOptions({
     isSharedButtonEnabled,
     readOnly,
     isMenuOpen: isPopoverActive,
@@ -42,7 +42,7 @@ export default function ExportAndShareMenu({
         menuId={menuId}
         focusLoop={true}
         unmountOnHide={true}
-        isOpen={isPopoverActive}
+        isOpen={isPopoverActive && !dialogOpen}
         setIsOpen={setIsPopoverActive}
         trigger={
           <TooltipAnchor

@@ -13,6 +13,8 @@ export * from './Memories';
 export * from './Messages';
 export * from './Misc';
 export * from './Projects';
+export * from './Social';
+export * from './Push';
 /* Scheduled chats */
 export * from './Schedules';
 export * from './Subagents';
@@ -32,3 +34,4 @@ export * from './roles';
 export * from './tags';
 export * from './MCP';
 export * from './SSE';
+export * from './Trash';

@@ -145,7 +145,7 @@ const CollapsibleText: NamedExoticComponent<CollapsibleTextProps> = memo(functio
           }}
           aria-expanded={expanded}
           aria-controls={contentId}
-          className="mt-1 print:hidden"
+          className="touch:min-h-10 mt-1 print:hidden"
         >
           <MorphIcon icon={expanded ? ChevronUp : ChevronDown} className="h-3.5 w-3.5" />
           {localize(expanded ? 'com_ui_show_less' : 'com_ui_show_more')}

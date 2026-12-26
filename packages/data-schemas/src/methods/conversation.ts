@@ -55,6 +55,12 @@ import {
   createResponseConversationReplacement,
 } from './responseScope';
 import {
+  computeImportanceRank,
+  computeImportanceScore,
+  messageCharLength,
+  QUIET_CONVERSATION_MAX_USER_TURNS,
+} from '~/utils/importance';
+import {
   activeExpirationFilter,
   buildRetentionVisibilityFilter,
   createFallbackRetentionDate,
@@ -652,6 +658,11 @@ export interface ConversationMethods extends ReturnType<typeof createChatPublica
       sharedOnly?: boolean;
     },
   ): Promise<{ conversations: IConversation[]; nextCursor: string | null }>;
+  refreshConvoImportanceScores(
+    user: string,
+    options?: { now?: Date; limit?: number; staleAfterMs?: number },
+  ): Promise<{ refreshed: number; backfilled: number }>;
+  archiveQuietConvos(user: string, days: number, now?: Date): Promise<{ archivedCount: number }>;
   getConvosQueried(
     user: string,
     convoIds: Array<{ conversationId: string }> | null,
@@ -905,7 +916,27 @@ export interface ConversationMethods extends ReturnType<typeof createChatPublica
     user: string,
     interfaceConfig?: AppConfig['interfaceConfig'],
   ): Promise<{ archivedCount: number }>;
+  trashConvos(
+    user: string,
+    selection: { conversationIds: string[] } | { all: true },
+    options?: { exclude?: string[]; now?: Date },
+  ): Promise<{ trashedCount: number; conversationIds: string[] }>;
+  restoreConvos(
+    user: string,
+    conversationIds: string[],
+  ): Promise<{ restoredCount: number; conversationIds: string[] }>;
+  getTrashedConvos(user: string, limit?: number): Promise<TrashedConversation[]>;
+  getTrashedConvoIds(user: string, conversationIds?: string[]): Promise<string[]>;
+  getExpiredTrash(
+    cutoff: Date,
+    limit?: number,
+  ): Promise<Array<Pick<IConversation, 'user' | 'tenantId' | 'conversationId'>>>;
 }
+
+export type TrashedConversation = Pick<
+  IConversation,
+  'conversationId' | 'title' | 'endpoint' | 'model' | 'updatedAt' | 'createdAt'
+> & { trashedAt: Date };
 
 export interface ConversationMethodDeps
   extends Pick<MessageMethods, 'getMessages' | 'deleteMessages'>,
@@ -1023,8 +1054,11 @@ export function createConversationMethods(
     return deps;
   }
 
+  /** Trashed chats are kept for restore but leave every list, search and count. */
   function getVisibleConversationRetentionFilter(): QueryFilter<IConversation> {
-    return buildRetentionVisibilityFilter<IConversation>();
+    return {
+      $and: [buildRetentionVisibilityFilter<IConversation>(), { trashedAt: null }],
+    } as QueryFilter<IConversation>;
   }
 
   /** Child threads are durable execution records, not user-navigable conversations. */
@@ -2706,6 +2740,36 @@ export function createConversationMethods(
     }
   }
 
+  type AppendedImportanceIncrements = {
+    userTurnCount: number;
+    totalCharCount: number;
+    attachmentCount: number;
+  };
+
+  /** What the messages this save appends add to the conversation's counters. */
+  async function getAppendedImportanceIncrements(
+    appendMessageIds?: Array<Types.ObjectId | string>,
+  ): Promise<AppendedImportanceIncrements | null> {
+    if (!Array.isArray(appendMessageIds) || appendMessageIds.length === 0) {
+      return null;
+    }
+    const Message = mongoose.models.Message as Model<IMessage> | undefined;
+    if (!Message) {
+      return null;
+    }
+    const appended = await Message.find({ _id: { $in: appendMessageIds } })
+      .select('isCreatedByUser text content files')
+      .lean<Array<Pick<IMessage, 'isCreatedByUser' | 'text' | 'content' | 'files'>>>();
+    return appended.reduce<AppendedImportanceIncrements>(
+      (increments, message) => ({
+        userTurnCount: increments.userTurnCount + (message.isCreatedByUser === true ? 1 : 0),
+        totalCharCount: increments.totalCharCount + messageCharLength(message),
+        attachmentCount:
+          increments.attachmentCount + (Array.isArray(message.files) ? message.files.length : 0),
+      }),
+      { userTurnCount: 0, totalCharCount: 0, attachmentCount: 0 },
+    );
+  }
   /**
    * Saves a conversation to the database.
    */
@@ -2767,6 +2831,13 @@ export function createConversationMethods(
       delete update.titleSetByUser;
       delete update.sessionStarted;
       delete update.titleRevision;
+      /* Counters and the score are server-owned, like the read-state fields above. */
+      delete update.userTurnCount;
+      delete update.totalCharCount;
+      delete update.attachmentCount;
+      delete update.importanceScore;
+      delete update.importanceRank;
+      delete update.importanceScoredAt;
       if (metadata?.titleSource === 'manual') {
         update.titleSetByUser = true;
       }
@@ -2811,6 +2882,40 @@ export function createConversationMethods(
       });
       const replacingConversationId = newConversationId && newConversationId !== conversationId;
       let history: Awaited<ReturnType<typeof readHistory>> | undefined;
+      const importanceIncrements = await getAppendedImportanceIncrements(appendMessageIds);
+      if (importanceIncrements != null) {
+        const stored = await Conversation.findOne({ conversationId, user: userId })
+          .select('userTurnCount totalCharCount attachmentCount pinned tags files')
+          .session(deps?.saveSession ?? null)
+          .lean<
+            Pick<
+              IConversation,
+              'userTurnCount' | 'totalCharCount' | 'attachmentCount' | 'pinned' | 'tags' | 'files'
+            >
+          >();
+        const now = new Date();
+        const userTurnCount = (stored?.userTurnCount ?? 0) + importanceIncrements.userTurnCount;
+        const totalCharCount = (stored?.totalCharCount ?? 0) + importanceIncrements.totalCharCount;
+        const attachmentCount =
+          (stored?.attachmentCount ?? stored?.files?.length ?? 0) +
+          importanceIncrements.attachmentCount;
+        const importanceScore = computeImportanceScore(
+          {
+            userTurnCount,
+            totalCharCount,
+            attachmentCount,
+            pinned: stored?.pinned === true,
+            tagCount: stored?.tags?.length ?? 0,
+            updatedAt: now,
+          },
+          now,
+        );
+        /* The list pages by the rank, not the score: below three user turns the chat is still
+         * in the new-chat band, so its first turn cannot move it down. */
+        update.importanceScore = importanceScore;
+        update.importanceRank = computeImportanceRank({ userTurnCount, importanceScore });
+        update.importanceScoredAt = now;
+      }
       if (appendMessageIds == null) {
         // Initial ID assignment inserts a distinct destination. Keep the original
         // message scan ahead of its authoritative source absence check.
@@ -3038,6 +3143,14 @@ export function createConversationMethods(
         };
         if (metadata?.titleSource === 'manual') {
           operation.$inc = { titleRevision: 1 };
+        }
+        if (importanceIncrements != null) {
+          operation.$inc = {
+            ...(operation.$inc as Record<string, number> | undefined),
+            userTurnCount: importanceIncrements.userTurnCount,
+            totalCharCount: importanceIncrements.totalCharCount,
+            attachmentCount: importanceIncrements.attachmentCount,
+          };
         }
         if (appendMessageIds != null && appendMessageIds.length > 0) {
           operation.$addToSet = { messages: { $each: appendMessageIds } };
@@ -4498,6 +4611,207 @@ export function createConversationMethods(
   }
 
   /**
+   * The conversations this user is actively sharing.
+   *
+   * Shared state is not a field on the conversation: it is a live link that can expire,
+   * so a denormalized flag would keep saying "shared" after a link lapsed. This asks the
+   * links themselves, indexed by `{ user, conversationId }`, and returns `null` when the
+   * deployment has sharing switched off so the caller can tell "no links" from "not
+   * applicable".
+   */
+  async function getSharedConversationIds(user: string): Promise<string[] | null> {
+    const SharedLink = mongoose.models.SharedLink as Model<ISharedLink> | undefined;
+    if (!SharedLink) {
+      return null;
+    }
+    const allowSharedLinks = process.env.ALLOW_SHARED_LINKS;
+    if (allowSharedLinks !== undefined && allowSharedLinks.toLowerCase().trim() !== 'true') {
+      return null;
+    }
+
+    /* Distinct, not find: the only thing this caller can use is the set of IDs, so the
+       server dedupes and returns nothing else. Covered by `{ user, conversationId }`. */
+    const sharedIds = await SharedLink.find({
+      user,
+      ...activeExpirationFilter<ISharedLink>(),
+    }).distinct('conversationId');
+
+    return sharedIds.filter(
+      (conversationId): conversationId is string => typeof conversationId === 'string',
+    );
+  }
+
+  /**
+   * Recomputes stored importance scores (and missing counters) for the user's active chats, so
+   * recency decay applies without a scheduler. Bounded per call: the list request pays one pass.
+   */
+  async function refreshConvoImportanceScores(
+    user: string,
+    {
+      now = new Date(),
+      limit = 300,
+      staleAfterMs = 24 * 60 * 60_000,
+    }: { now?: Date; limit?: number; staleAfterMs?: number } = {},
+  ): Promise<{ refreshed: number; backfilled: number }> {
+    const Conversation = mongoose.models.Conversation as Model<IConversation>;
+    const staleBefore = new Date(now.getTime() - staleAfterMs);
+    const rows = await Conversation.find({
+      user,
+      $and: [
+        { $or: [{ isArchived: false }, { isArchived: { $exists: false } }] },
+        {
+          $or: [
+            { importanceScore: { $exists: false } },
+            /* Rows written before the rank existed join this pass once, which is how an
+               existing chat with fewer than three turns moves into the new-chat band. */
+            { importanceRank: { $exists: false } },
+            { importanceScoredAt: { $exists: false } },
+            { importanceScoredAt: { $lt: staleBefore } },
+          ],
+        },
+      ],
+    } as QueryFilter<IConversation>)
+      .select(
+        'conversationId userTurnCount totalCharCount attachmentCount pinned tags files updatedAt',
+      )
+      .sort({ updatedAt: -1 })
+      .limit(Math.max(1, Math.min(Math.trunc(limit), 1000)))
+      .lean<
+        Array<
+          Pick<
+            IConversation,
+            | 'conversationId'
+            | 'userTurnCount'
+            | 'totalCharCount'
+            | 'attachmentCount'
+            | 'pinned'
+            | 'tags'
+            | 'files'
+            | 'updatedAt'
+          >
+        >
+      >();
+    if (rows.length === 0) {
+      return { refreshed: 0, backfilled: 0 };
+    }
+
+    /* Conversations written before the counters existed are counted from their messages, a
+       small batch per call: the rest keep their missing counters and wait for the next pass. */
+    const missing = rows.filter((row) => typeof row.userTurnCount !== 'number').slice(0, 50);
+    const backfilledCounters = new Map<string, AppendedImportanceIncrements>();
+    const Message = mongoose.models.Message as Model<IMessage> | undefined;
+    if (missing.length > 0 && Message) {
+      for (const row of missing) {
+        backfilledCounters.set(row.conversationId, {
+          userTurnCount: 0,
+          totalCharCount: 0,
+          attachmentCount: Array.isArray(row.files) ? row.files.length : 0,
+        });
+      }
+      const messages = await Message.find({
+        conversationId: { $in: missing.map((row) => row.conversationId) },
+      })
+        .select('conversationId isCreatedByUser text content files')
+        .lean<
+          Array<Pick<IMessage, 'conversationId' | 'isCreatedByUser' | 'text' | 'content' | 'files'>>
+        >();
+      for (const message of messages) {
+        const counters = backfilledCounters.get(message.conversationId);
+        if (!counters) {
+          continue;
+        }
+        counters.userTurnCount += message.isCreatedByUser === true ? 1 : 0;
+        counters.totalCharCount += messageCharLength(message);
+        counters.attachmentCount += Array.isArray(message.files) ? message.files.length : 0;
+      }
+    }
+
+    const sharedIds = await getSharedConversationIds(user);
+    const shared = sharedIds == null ? null : new Set(sharedIds);
+    const operations: AnyBulkWriteOperation[] = [];
+    for (const row of rows) {
+      const counted = backfilledCounters.get(row.conversationId);
+      if (typeof row.userTurnCount !== 'number' && counted == null) {
+        continue;
+      }
+      const userTurnCount = counted?.userTurnCount ?? row.userTurnCount ?? 0;
+      const totalCharCount = counted?.totalCharCount ?? row.totalCharCount ?? 0;
+      const attachmentCount =
+        counted?.attachmentCount ?? row.attachmentCount ?? row.files?.length ?? 0;
+      const importanceScore = computeImportanceScore(
+        {
+          userTurnCount,
+          totalCharCount,
+          attachmentCount,
+          pinned: row.pinned === true,
+          tagCount: row.tags?.length ?? 0,
+          shared: shared?.has(row.conversationId) === true,
+          updatedAt: row.updatedAt ?? now,
+        },
+        now,
+      );
+      operations.push({
+        updateOne: {
+          filter: { conversationId: row.conversationId, user },
+          update: {
+            $set: {
+              userTurnCount,
+              totalCharCount,
+              attachmentCount,
+              importanceScore,
+              importanceRank: computeImportanceRank({ userTurnCount, importanceScore }),
+              importanceScoredAt: now,
+            },
+          },
+        },
+      });
+    }
+    if (operations.length > 0) {
+      await tenantSafeBulkWrite(Conversation, operations, { ordered: false, timestamps: false });
+    }
+    return { refreshed: operations.length, backfilled: backfilledCounters.size };
+  }
+
+  /**
+   * Files away the user's single-question chats untouched for `days` days, in the same archive
+   * view as a manual archive. `days` of 0 (the default) disables it.
+   */
+  async function archiveQuietConvos(
+    user: string,
+    days: number,
+    now: Date = new Date(),
+  ): Promise<{ archivedCount: number }> {
+    const quietDays = Number(days);
+    if (!Number.isInteger(quietDays) || quietDays <= 0) {
+      return { archivedCount: 0 };
+    }
+    const Conversation = mongoose.models.Conversation as Model<IConversation>;
+    const cutoff = new Date(now.getTime() - quietDays * 24 * 60 * 60_000);
+    /* A shared chat is curated, and its links outlive this sweep; keep it in the list. */
+    const sharedIds = (await getSharedConversationIds(user)) ?? [];
+    const filter: QueryFilter<IConversation> = {
+      user,
+      $and: [
+        { $or: [{ isArchived: false }, { isArchived: { $exists: false } }] },
+        { pinned: { $ne: true } },
+        { $or: [{ tags: { $exists: false } }, { tags: null }, { tags: { $size: 0 } }] },
+        { $or: [{ chatProjectId: null }, { chatProjectId: { $exists: false } }] },
+        { subagentThread: { $exists: false } },
+        { isTemporary: { $ne: true } },
+        { userTurnCount: { $lte: QUIET_CONVERSATION_MAX_USER_TURNS } },
+        { updatedAt: { $lt: cutoff } },
+        ...(sharedIds.length > 0 ? [{ conversationId: { $nin: sharedIds } }] : []),
+      ],
+    } as QueryFilter<IConversation>;
+    const result = await Conversation.updateMany(
+      filter,
+      { $set: { isArchived: true, archivedAt: now } },
+      { timestamps: false },
+    );
+    return { archivedCount: result.modifiedCount ?? 0 };
+  }
+
+  /**
    * Retrieves conversations using cursor-based pagination.
    */
   async function getConvosByCursor(
@@ -4678,18 +4992,23 @@ export function createConversationMethods(
       }
     }
 
-    const validSortFields = ['title', 'createdAt', 'updatedAt', 'archivedAt'];
+    const validSortFields = ['title', 'createdAt', 'updatedAt', 'archivedAt', 'importance'];
     if (!validSortFields.includes(sortBy)) {
       throw new Error(
         `Invalid sortBy field: ${sortBy}. Must be one of ${validSortFields.join(', ')}`,
       );
     }
-    const finalSortBy = sortBy;
+    /** `importance` is the API's name for the stored ranking key. It is the score for a chat
+     *  with three or more user turns and the new-chat band above every score for one with
+     *  fewer, so the band needs a field of its own: a score cannot say "not scored yet". */
+    const finalSortBy = sortBy === 'importance' ? 'importanceRank' : sortBy;
     const finalSortDirection = sortDirection === 'asc' ? 'asc' : 'desc';
-    /* `title` and `archivedAt` are both absent on plenty of rows, and BSON orders a
-       missing field before every string and every date alike. The paging clauses below
+    const sortsByRank = finalSortBy === 'importanceRank';
+    /* `title`, `archivedAt` and the rank are absent on plenty of rows, and BSON orders a
+       missing field before every string, number and date alike. The paging clauses below
        therefore treat them the same way; `createdAt`/`updatedAt` are always present. */
-    const sortFieldIsNullable = finalSortBy === 'title' || finalSortBy === 'archivedAt';
+    const sortFieldIsNullable =
+      finalSortBy === 'title' || finalSortBy === 'archivedAt' || sortsByRank;
     /* The archive view renders `archivedAt ?? createdAt`, so the legacy group, which
        shares a missing `archivedAt`, has to be ordered by the same `createdAt` the cell
        shows rather than by last activity, or its dates read out of order. */
@@ -4701,7 +5020,9 @@ export function createConversationMethods(
         const decoded = JSON.parse(Buffer.from(cursor, 'base64').toString());
         const { primary, secondary, id } = decoded;
         if (
-          (primary != null && typeof primary !== 'string') ||
+          (primary != null &&
+            typeof primary !== 'string' &&
+            !(sortsByRank && typeof primary === 'number')) ||
           (primary == null && !sortFieldIsNullable) ||
           typeof secondary !== 'string' ||
           (id !== undefined && (typeof id !== 'string' || !isValidObjectIdString(id)))
@@ -4709,11 +5030,16 @@ export function createConversationMethods(
           throw new TypeError('Invalid conversation cursor fields');
         }
         const secondaryValue = new Date(secondary);
-        const primaryValue =
-          primary == null || finalSortBy === 'title' ? primary : new Date(primary);
+        let primaryValue: string | number | Date | null = primary;
+        if (primary != null && sortsByRank) {
+          primaryValue = Number(primary);
+        } else if (primary != null && finalSortBy !== 'title') {
+          primaryValue = new Date(primary);
+        }
         if (
           !Number.isFinite(secondaryValue.getTime()) ||
-          (primaryValue instanceof Date && !Number.isFinite(primaryValue.getTime()))
+          (primaryValue instanceof Date && !Number.isFinite(primaryValue.getTime())) ||
+          (typeof primaryValue === 'number' && !Number.isFinite(primaryValue))
         ) {
           throw new TypeError('Invalid conversation cursor date');
         }
@@ -4807,7 +5133,7 @@ export function createConversationMethods(
       sortObj._id = sortOrder;
 
       const fields =
-        'conversationId endpoint title expiredAt retentionDeadline titleSetByUser titleRevision createdAt updatedAt archivedAt isArchived user model agent_id spec iconURL chatProjectId pinned lastResponseAt lastResponseMessageId lastResponseIsManual isMarkedUnread lastSeenAt codeEnvironmentMode codeWorkspaces channel';
+        'conversationId endpoint title expiredAt retentionDeadline titleSetByUser titleRevision createdAt updatedAt archivedAt isArchived user model agent_id spec iconURL chatProjectId pinned lastResponseAt lastResponseMessageId lastResponseIsManual isMarkedUnread lastSeenAt codeEnvironmentMode codeWorkspaces channel collabOwner userTurnCount totalCharCount attachmentCount importanceScore importanceRank importanceScoredAt';
       let convos: IConversation[];
       if (sharedOnly || hasFiles) {
         // DocumentDB 5.0 cannot correlate a lookup. Stream the sorted candidates and
@@ -4898,20 +5224,24 @@ export function createConversationMethods(
       if (convos.length > pageSize) {
         convos.pop();
         const lastReturned = convos[convos.length - 1];
-        const sortValues: Record<string, string | Date | null | undefined> = {
+        const sortValues: Record<string, string | number | Date | null | undefined> = {
           title: lastReturned.title,
           createdAt: lastReturned.createdAt,
           updatedAt: lastReturned.updatedAt,
           archivedAt: lastReturned.archivedAt,
+          importanceRank: lastReturned.importanceRank,
         };
         const primaryValue = sortValues[finalSortBy];
 
         /* A null primary is what tells the next page it is inside the missing-value
            group, so an absent stamp has to survive as null rather than collapse to
            the epoch, which would page from 1970 and replay the whole archive. */
-        let primaryStr: string | null = null;
+        let primaryStr: string | number | null = null;
         if (finalSortBy === 'title') {
           primaryStr = typeof primaryValue === 'string' ? primaryValue : null;
+        } else if (sortsByRank) {
+          primaryStr =
+            typeof primaryValue === 'number' && Number.isFinite(primaryValue) ? primaryValue : null;
         } else if (primaryValue != null) {
           primaryStr = new Date(primaryValue).toISOString();
         }
@@ -5734,6 +6064,116 @@ export function createConversationMethods(
     }
   }
 
+  /** Owner rows only: a collab seat is left, not trashed, and child threads follow their root. */
+  function trashableFilter(user: string): QueryFilter<IConversation> {
+    return {
+      $and: [
+        { user },
+        getVisibleConversationRetentionFilter(),
+        getHumanConversationFilter(),
+        { $or: [{ collabOwner: null }, { collabOwner: user }] },
+      ],
+    } as QueryFilter<IConversation>;
+  }
+
+  async function refreshProjectsOf(user: string, conversationIds: string[]) {
+    if (conversationIds.length === 0) {
+      return;
+    }
+    const Conversation = mongoose.models.Conversation as Model<IConversation>;
+    const projectIds = await Conversation.distinct('chatProjectId', {
+      user,
+      conversationId: { $in: conversationIds },
+      chatProjectId: { $ne: null },
+    });
+    if (projectIds.length > 0) {
+      await refreshChatProjectStatsInBatches(mongoose, user, projectIds.map(String));
+    }
+  }
+
+  async function trashConvos(
+    user: string,
+    selection: { conversationIds: string[] } | { all: true },
+    options: { exclude?: string[]; now?: Date } = {},
+  ) {
+    const Conversation = mongoose.models.Conversation as Model<IConversation>;
+    const filters: QueryFilter<IConversation>[] = [trashableFilter(user)];
+    if ('conversationIds' in selection) {
+      if (selection.conversationIds.length === 0) {
+        return { trashedCount: 0, conversationIds: [] };
+      }
+      filters.push({ conversationId: { $in: selection.conversationIds } });
+    }
+    if (options.exclude?.length) {
+      filters.push({ conversationId: { $nin: options.exclude } });
+    }
+    const filter = { $and: filters } as QueryFilter<IConversation>;
+    const ids = (await Conversation.distinct('conversationId', filter)) as string[];
+    if (ids.length === 0) {
+      return { trashedCount: 0, conversationIds: [] };
+    }
+    const result = await Conversation.updateMany(
+      { user, conversationId: { $in: ids }, trashedAt: null },
+      { $set: { trashedAt: options.now ?? new Date() } },
+      { timestamps: false },
+    );
+    await refreshProjectsOf(user, ids);
+    return { trashedCount: result.modifiedCount ?? 0, conversationIds: ids };
+  }
+
+  async function restoreConvos(user: string, conversationIds: string[]) {
+    const Conversation = mongoose.models.Conversation as Model<IConversation>;
+    if (conversationIds.length === 0) {
+      return { restoredCount: 0, conversationIds: [] };
+    }
+    const filter = {
+      user,
+      conversationId: { $in: conversationIds },
+      trashedAt: { $ne: null },
+    } as QueryFilter<IConversation>;
+    const ids = (await Conversation.distinct('conversationId', filter)) as string[];
+    if (ids.length === 0) {
+      return { restoredCount: 0, conversationIds: [] };
+    }
+    const result = await Conversation.updateMany(
+      { user, conversationId: { $in: ids }, trashedAt: { $ne: null } },
+      { $unset: { trashedAt: 1 } },
+      { timestamps: false },
+    );
+    await refreshProjectsOf(user, ids);
+    return { restoredCount: result.modifiedCount ?? 0, conversationIds: ids };
+  }
+
+  async function getTrashedConvos(user: string, limit = 500): Promise<TrashedConversation[]> {
+    const Conversation = mongoose.models.Conversation as Model<IConversation>;
+    return Conversation.find({
+      $and: [{ user, trashedAt: { $ne: null } }, getHumanConversationFilter()],
+    } as QueryFilter<IConversation>)
+      .select('conversationId title endpoint model trashedAt updatedAt createdAt -_id')
+      .sort({ trashedAt: -1 })
+      .limit(limit)
+      .lean<TrashedConversation[]>();
+  }
+
+  async function getTrashedConvoIds(user: string, conversationIds?: string[]) {
+    const Conversation = mongoose.models.Conversation as Model<IConversation>;
+    const filter: QueryFilter<IConversation> = { user, trashedAt: { $ne: null } };
+    if (conversationIds != null) {
+      filter.conversationId = { $in: conversationIds };
+    }
+    return (await Conversation.distinct('conversationId', filter)) as string[];
+  }
+
+  /** Callers run this as system: the purge spans every tenant and then acts in each one's. */
+  async function getExpiredTrash(cutoff: Date, limit = 200) {
+    const Conversation = mongoose.models.Conversation as Model<IConversation>;
+    return Conversation.find({ trashedAt: { $ne: null, $lte: cutoff } })
+      .select('user tenantId conversationId -_id')
+      .sort({ trashedAt: 1 })
+      .limit(limit)
+      .lean<Array<Pick<IConversation, 'user' | 'tenantId' | 'conversationId'>>>();
+  }
+
   return {
     getConvoFiles,
     searchConversation,
@@ -5762,6 +6202,8 @@ export function createConversationMethods(
     replaceConvoCodeEnvironmentDecision,
     bulkSaveConvos,
     getConvosByCursor,
+    refreshConvoImportanceScores,
+    archiveQuietConvos,
     getConvosQueried,
     ...createChatPublicationMethods(mongoose),
     getConvo,
@@ -5799,5 +6241,10 @@ export function createConversationMethods(
     stampConvoLastResponse,
     deleteConvos,
     archiveAllConvos,
+    trashConvos,
+    restoreConvos,
+    getTrashedConvos,
+    getTrashedConvoIds,
+    getExpiredTrash,
   };
 }

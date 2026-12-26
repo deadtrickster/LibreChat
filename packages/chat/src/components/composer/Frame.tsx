@@ -4,6 +4,7 @@ import {
   composerSurfaceShadow,
   composerPlacementTransition,
 } from '@librechat/client';
+import { useEffect, useRef, useState } from 'react';
 import type { FormEventHandler, MouseEvent, ReactNode, RefObject } from 'react';
 
 /** Marks an element inside the composer surface that keeps focus when clicked, so the surface
@@ -47,6 +48,8 @@ export interface ComposerFrameProps {
   onFocusDraft: () => void;
   /** The selection quote control, beside the composer column. */
   quote?: ReactNode;
+  /** A panel pinned just above the composer surface (the letibot card dock). */
+  dock?: ReactNode;
   /** The steering queue above the composer. */
   queue?: ReactNode;
   /** Context chips on a rail tucked under the top of the surface; nothing renders without them. */
@@ -57,6 +60,50 @@ export interface ComposerFrameProps {
   hints?: ReactNode;
   /** The surface's content: header, tray, text field, status lines and the action bar. */
   children: ReactNode;
+}
+
+/**
+ * The draft's focus as the surface's layout follows it. A short screen lays the unfocused composer
+ * out in one row, so a press that takes the focus away (a tap on the card dock above) would move
+ * what it pressed before the release lands: the layout waits for the release.
+ */
+function useLaidOutFocus(focused: boolean): boolean {
+  const [laidOut, setLaidOut] = useState(focused);
+  const pressed = useRef(false);
+  useEffect(() => {
+    const down = () => {
+      pressed.current = true;
+    };
+    const up = () => {
+      pressed.current = false;
+    };
+    document.addEventListener('pointerdown', down, true);
+    document.addEventListener('pointerup', up, true);
+    document.addEventListener('pointercancel', up, true);
+    return () => {
+      document.removeEventListener('pointerdown', down, true);
+      document.removeEventListener('pointerup', up, true);
+      document.removeEventListener('pointercancel', up, true);
+    };
+  }, []);
+  useEffect(() => {
+    if (focused || !pressed.current) {
+      setLaidOut(focused);
+      return;
+    }
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const release = () => {
+      timer = setTimeout(() => setLaidOut(false), 0);
+    };
+    document.addEventListener('pointerup', release, { once: true });
+    document.addEventListener('pointercancel', release, { once: true });
+    return () => {
+      document.removeEventListener('pointerup', release);
+      document.removeEventListener('pointercancel', release);
+      clearTimeout(timer);
+    };
+  }, [focused]);
+  return laidOut;
 }
 
 /** The composer's layout: the form, the column the queue and context rail stack in, the surface
@@ -71,12 +118,14 @@ export default function ComposerFrame({
   surfaceRef,
   onFocusDraft,
   quote,
+  dock,
   queue,
   contextRail,
   popovers,
   hints,
   children,
 }: ComposerFrameProps): React.JSX.Element {
+  const laidOutFocused = useLaidOutFocus(focused);
   const handleSurfaceClick = (event: MouseEvent<HTMLDivElement>) => {
     const owner =
       event.target instanceof Element ? event.target.closest(FOCUS_OWNER_SELECTOR) : null;
@@ -111,6 +160,7 @@ export default function ComposerFrame({
       <div className="relative flex h-full min-w-0 flex-1 items-stretch md:flex-col">
         {quote}
         <div className="relative flex w-full flex-col">
+          {dock}
           {queue}
           {contextRail != null && typeof contextRail !== 'boolean' && (
             <div
@@ -120,11 +170,14 @@ export default function ComposerFrame({
               {contextRail}
             </div>
           )}
-          <div className="flex w-full items-center">
+          {/* From md up the surface keeps the message column's edges, which the host may publish
+              as `--message-column-left/right`; a phone keeps the full width. */}
+          <div className="flex w-full items-center md:mr-[var(--message-column-right,0px)] md:ml-[var(--message-column-left,0px)] md:w-auto">
             {popovers}
             <div
               ref={surfaceRef}
               data-testid="composer-surface"
+              data-focused={laidOutFocused}
               onClick={handleSurfaceClick}
               className={cn(
                 /* Squared off at the bottom below `sm`, where the surface runs to the viewport

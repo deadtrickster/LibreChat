@@ -46,6 +46,7 @@ const loadAddedAgent = (params) =>
  * @param {Object} params.endpointOption - The endpoint option containing addedConvo
  * @param {Function} params.getEndpointModels - Loads the model catalog entry for an endpoint
  * @param {import('@librechat/api').ReportViolation} [params.reportViolation] - Records a violation against the caller
+ * @param {Function} [params.getUserKeyError] - Refusal for an endpoint whose per-user key the user has not stored
  * @param {Function} params.loadTools - Function to load agent tools
  * @param {Array} params.requestFiles - Request files
  * @param {string} params.conversationId - The conversation ID
@@ -82,6 +83,7 @@ const processAddedConvo = async ({
   endpointOption,
   getEndpointModels,
   reportViolation,
+  getUserKeyError,
   loadTools,
   requestFiles,
   conversationId,
@@ -133,6 +135,7 @@ const processAddedConvo = async ({
       role: req.user?.role,
       getEndpointModels,
       reportViolation,
+      getUserKeyError,
       agent: addedAgent,
     });
 

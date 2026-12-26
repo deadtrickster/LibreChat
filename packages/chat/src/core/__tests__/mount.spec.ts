@@ -216,6 +216,18 @@ describe('mountSubmission', () => {
     expect(host.stream.reconnectToStream).not.toHaveBeenCalled();
   });
 
+  it('hands a failed start back to the composer with the words that were typed', async () => {
+    const { host, run } = setup();
+    (host.events.clearStepMaps as jest.Mock).mockImplementation(() => {
+      throw new Error('boom');
+    });
+    mountSubmission(run, host, submission);
+    await flush();
+    expect(host.pane.setTurnRefusal).toHaveBeenCalledWith({ code: 'start_failed', text: 'Hi' });
+    expect(host.pane.setIsSubmitting).toHaveBeenCalledWith(false);
+    expect(host.pane.setSubmission).toHaveBeenCalledWith(null);
+  });
+
   it('hands a lost predecessor fence to the live replacement', async () => {
     const { host, run, fetchStatus } = setup();
     const error = Object.assign(new Error('mismatch'), {

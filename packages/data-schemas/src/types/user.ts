@@ -85,6 +85,8 @@ export interface IUser extends Document {
   personalization?: {
     memories?: boolean;
     statefulCodeEnvironment?: StatefulCodeEnvironment;
+    /** Archive single-question chats untouched for this many days; 0 or absent never. */
+    quietChatArchiveDays?: number;
   };
   favorites?: TUserFavorite[];
   /** Display order for the sidebar's Pinned section: favorite and pinned-chat

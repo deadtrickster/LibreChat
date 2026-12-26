@@ -110,6 +110,7 @@ export const createHost = (
       updateConversation: jest.fn(),
       resolveDetachedEnd: jest.fn(() => ({ resolvable: false, end: null })),
       setAbortScroll: jest.fn(),
+      setTurnRefusal: jest.fn(),
       setConversation: jest.fn(),
       startNewConversation: jest.fn(),
       replaceNewConversationUrl: jest.fn(),

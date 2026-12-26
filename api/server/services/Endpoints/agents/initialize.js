@@ -13,6 +13,7 @@ const {
   createSkillFilePrimer,
   primeInvokedSkillsForProfiles,
   validateAgentModel,
+  customEndpointCredentialError,
   requestRun,
   GenerationJobManager,
   getCustomEndpointConfig,
@@ -28,7 +29,13 @@ const {
   prepareChatRun,
   runUnderGrant,
 } = require('@librechat/api');
-const { CacheKeys, EModelEndpoint, isEphemeralAgentId } = require('librechat-data-provider');
+const {
+  CacheKeys,
+  EModelEndpoint,
+  isAgentsEndpoint,
+  isLetibotEndpoint,
+  isEphemeralAgentId,
+} = require('librechat-data-provider');
 const {
   createToolEndCallback,
   createAttachmentEmitter,
@@ -142,7 +149,23 @@ const initializeClientWithProvider = async ({
 
   const skillDbMethods = getSkillDbMethods();
   /** Each validation, including handoff and subagents, loads only its agent's provider models. */
-  const getEndpointModels = (endpoint) => getEndpointModelsConfig(req, endpoint);
+  const getEndpointModels = (endpoint, options) =>
+    options
+      ? getEndpointModelsConfig(req, endpoint, options)
+      : getEndpointModelsConfig(req, endpoint);
+  /**
+   * A custom endpoint with a `user_provided` key is validated against the requesting user's own
+   * credential: without it the list fetch answers 401 and serves `models.default`, so the model
+   * would be refused as unavailable instead of asking the user for their key.
+   */
+  const getUserKeyError = (endpoint) =>
+    customEndpointCredentialError({
+      appConfig,
+      userId: req.user?.id,
+      endpoint,
+      getUserKeyValues: db.getUserKeyValues,
+      getUserKeyExpiry: db.getUserKeyExpiry,
+    });
   /** The app's database methods for every agent this run initializes. */
   const agentDeps = {
     turnUsage,
@@ -329,6 +352,7 @@ const initializeClientWithProvider = async ({
           config: appConfig,
           role: req.user?.role,
           getEndpointModels,
+          getUserKeyError,
           reportViolation,
         }),
       /** Event-driven mode: only load tool definitions, not full instances */
@@ -345,7 +369,7 @@ const initializeClientWithProvider = async ({
         }),
       discoverConnectedAgents: (params, onAgentInitialized) =>
         discoverConnectedAgents(
-          { ...params, req, getEndpointModels },
+          { ...params, req, getEndpointModels, getUserKeyError },
           {
             getAgent: loadAgentCopy,
             checkPermission,
@@ -357,7 +381,7 @@ const initializeClientWithProvider = async ({
           },
         ),
       processAddedConvo: (run) =>
-        processAddedConvo({ ...run, req, reportViolation, getEndpointModels }),
+        processAddedConvo({ ...run, req, reportViolation, getEndpointModels, getUserKeyError }),
       getCustomEndpointConfig,
       getTokenConfigStore: () => getLogStores(CacheKeys.TOKEN_CONFIG),
     },
@@ -401,6 +425,20 @@ const initializeClientWithProvider = async ({
   /** @type {import('@librechat/api').OutputTruncationSink} */
   const truncationSink = {};
 
+  let endpointConfig = appConfig?.endpoints?.[primaryConfig.endpoint];
+  if (!isAgentsEndpoint(primaryConfig.endpoint) && !endpointConfig) {
+    try {
+      endpointConfig = getCustomEndpointConfig({ endpoint: primaryConfig.endpoint, appConfig });
+    } catch (err) {
+      logger.error('[initializeClient] Error getting custom endpoint config', err);
+    }
+  }
+  /** A remote session's reply is fence text: the run maps its tool fences into content parts. */
+  const letibot = isLetibotEndpoint({
+    name: primaryConfig.endpoint,
+    letibotPairing: endpointConfig?.letibotPairing,
+  });
+
   const eventHandlers = getDefaultHandlers({
     res,
     contentParts,
@@ -422,6 +460,10 @@ const initializeClientWithProvider = async ({
     eventChildActivity,
     resolveMcpServerName,
     toolTimingReplayEvents,
+    letibot,
+    letibotSession: letibot
+      ? { endpoint: primaryConfig.endpoint, model: endpointOption.model_parameters?.model }
+      : null,
   });
 
   const client = new AgentClient({
@@ -440,6 +482,7 @@ const initializeClientWithProvider = async ({
     onSkillPrimed: turnUsage?.skill,
     primeInvokedSkills,
     invokedSkillIdentities,
+    letibot,
     agent: primaryConfig,
     spec: endpointOption.spec,
     traceContext: { modelLabel: endpointOption.model_parameters?.modelLabel },

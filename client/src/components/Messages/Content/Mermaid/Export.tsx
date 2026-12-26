@@ -241,7 +241,7 @@ const MermaidExport = memo(function MermaidExport({
                 aria-label={localize('com_ui_export_mermaid')}
                 aria-busy={isBusy || undefined}
                 className={cn(
-                  'text-text-secondary flex items-center justify-center rounded-lg p-1.5 transition-colors motion-reduce:transition-none',
+                  'text-text-secondary touch:size-10 flex items-center justify-center rounded-lg p-1.5 transition-colors motion-reduce:transition-none',
                   'hover:bg-surface-hover hover:text-text-primary popup-open:bg-surface-hover popup-open:text-text-primary focus-visible:outline-focus-subtle focus-visible:outline focus-visible:outline-2',
                   buttonClassName,
                 )}

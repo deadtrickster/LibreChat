@@ -39,6 +39,9 @@ const makeClient = (title = 'Generated Title') => ({
 
 const makeReq = () => ({ user: { id: 'user-1' }, body: {}, config: {} });
 
+/** A message with enough in it to be named by the model. */
+const TEXT = 'help me plan a weekend trip to Lisbon';
+
 describe('agents addTitle', () => {
   beforeEach(() => {
     jest.clearAllMocks();
@@ -57,7 +60,7 @@ describe('agents addTitle', () => {
       config: { outputProtection: { version: 1, assistantText: { timeoutMs: 5_000 } } },
     };
 
-    await addTitle(req, { text: 'hello', client, conversationId: 'cid-protected' });
+    await addTitle(req, { text: TEXT, client, conversationId: 'cid-protected' });
 
     expect(client.titleConvo).not.toHaveBeenCalled();
     expect(mockSaveConvo).not.toHaveBeenCalled();
@@ -77,7 +80,7 @@ describe('agents addTitle', () => {
         ),
       };
       const pending = addTitle(makeReq(), {
-        text: 'hello',
+        text: TEXT,
         client,
         conversationId: 'cid-slow-provider',
       });
@@ -103,7 +106,7 @@ describe('agents addTitle', () => {
     it('returns the title without saving or caching it', async () => {
       const client = makeClient('Task Title');
 
-      await expect(generateTitle(makeReq(), { text: 'hello', client })).resolves.toBe('Task Title');
+      await expect(generateTitle(makeReq(), { text: TEXT, client })).resolves.toBe('Task Title');
 
       expect(mockSaveConvo).not.toHaveBeenCalled();
       expect(mockCache.set).not.toHaveBeenCalled();
@@ -112,10 +115,10 @@ describe('agents addTitle', () => {
     it('passes immediate:true through to client.titleConvo', async () => {
       const client = makeClient();
 
-      await generateTitle(makeReq(), { text: 'hello', client, immediate: true });
+      await generateTitle(makeReq(), { text: TEXT, client, immediate: true });
 
       expect(client.titleConvo).toHaveBeenCalledWith(
-        expect.objectContaining({ text: 'hello', immediate: true }),
+        expect.objectContaining({ text: TEXT, immediate: true }),
       );
     });
 
@@ -131,16 +134,32 @@ describe('agents addTitle', () => {
       };
 
       await expect(
-        generateTitle(req, { text: 'hello', client: makeClient('BLOCKED-TITLE') }),
+        generateTitle(req, { text: TEXT, client: makeClient('BLOCKED-TITLE') }),
       ).resolves.toBe('New Chat');
     });
 
-    it('skips generation when the endpoint disables titleConvo', async () => {
+    it('asks no model when the endpoint disables titleConvo, and names the chat by its prompt', async () => {
       const client = makeClient();
       client.options.titleConvo = false;
 
-      await expect(generateTitle(makeReq(), { text: 'hi', client })).resolves.toBeUndefined();
+      await expect(generateTitle(makeReq(), { text: TEXT, client })).resolves.toBe(TEXT);
       expect(client.titleConvo).not.toHaveBeenCalled();
+    });
+
+    it('names a message with too little in it by its own words, without asking the model', async () => {
+      const client = makeClient('Title Conversation');
+
+      await expect(generateTitle(makeReq(), { text: 'hello', client })).resolves.toBe('Hello');
+      expect(client.titleConvo).not.toHaveBeenCalled();
+    });
+
+    it('replaces a title that echoes the instructions with the first words', async () => {
+      const client = makeClient('Title Conversation');
+
+      await expect(generateTitle(makeReq(), { text: TEXT, client })).resolves.toBe(
+        'Help me plan a weekend trip',
+      );
+      expect(client.titleConvo).toHaveBeenCalled();
     });
 
     it('skips generation for temporary conversations', async () => {
@@ -148,7 +167,7 @@ describe('agents addTitle', () => {
       const req = makeReq();
       req.body.isTemporary = true;
 
-      await expect(generateTitle(req, { text: 'hi', client })).resolves.toBeUndefined();
+      await expect(generateTitle(req, { text: TEXT, client })).resolves.toBeUndefined();
       expect(client.titleConvo).not.toHaveBeenCalled();
     });
 
@@ -166,7 +185,7 @@ describe('agents addTitle', () => {
       };
       const controller = new AbortController();
 
-      const pending = generateTitle(makeReq(), { text: 'hi', client, signal: controller.signal });
+      const pending = generateTitle(makeReq(), { text: TEXT, client, signal: controller.signal });
       await flush();
       controller.abort();
 
@@ -174,11 +193,11 @@ describe('agents addTitle', () => {
       expect(modelSignal.aborted).toBe(true);
     });
 
-    it('reports a failed title call as no title', async () => {
+    it('names the chat by its prompt when the title call fails', async () => {
       const client = makeClient();
       client.titleConvo.mockRejectedValueOnce(new Error('provider down'));
 
-      await expect(generateTitle(makeReq(), { text: 'hi', client })).resolves.toBeUndefined();
+      await expect(generateTitle(makeReq(), { text: TEXT, client })).resolves.toBe(TEXT);
     });
   });
 
@@ -187,7 +206,7 @@ describe('agents addTitle', () => {
       const onTitleGenerated = jest.fn();
 
       await addTitle(makeReq(), {
-        text: 'hello',
+        text: TEXT,
         client: makeClient('Resumed Title'),
         conversationId: 'cid-resumed',
         onTitleGenerated,
@@ -216,7 +235,7 @@ describe('agents addTitle', () => {
       const onTitleGenerated = jest.fn();
 
       await addTitle(makeReq(), {
-        text: 'hi',
+        text: TEXT,
         client: makeClient(),
         conversationId: 'cid',
         onTitleGenerated,
@@ -241,7 +260,7 @@ describe('agents addTitle', () => {
       const req = makeReq();
       req.config = { timeouts: { titleMs: 20 } };
 
-      await addTitle(req, { text: 'hi', client, conversationId: 'cid-stalled' });
+      await addTitle(req, { text: TEXT, client, conversationId: 'cid-stalled' });
 
       expect(modelSignal.aborted).toBe(true);
       expect(mockSaveConvo).not.toHaveBeenCalled();
@@ -250,7 +269,7 @@ describe('agents addTitle', () => {
     it('skips generation without a conversationId', async () => {
       const client = makeClient();
 
-      await addTitle(makeReq(), { text: 'hi', client });
+      await addTitle(makeReq(), { text: TEXT, client });
 
       expect(client.titleConvo).not.toHaveBeenCalled();
       expect(mockSaveConvo).not.toHaveBeenCalled();

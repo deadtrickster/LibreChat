@@ -52,7 +52,7 @@ export function buildSlackChannelManifest(input: {
     gateway = url.toString().replace(/\/+$/, '');
   }
   const binding = `${encodeURIComponent(input.tenantId)}/${encodeURIComponent(input.channelId)}`;
-  const title = input.name.trim() || 'LibreChat';
+  const title = input.name.trim() || 'letichat';
   const { name, description } = titlePrefix(title);
   return {
     display_information: { name },

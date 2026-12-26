@@ -5,6 +5,7 @@ import '@testing-library/jest-dom';
 import { RecoilRoot } from 'recoil';
 import { DndProvider } from 'react-dnd';
 import { HTML5Backend } from 'react-dnd-html5-backend';
+import { NEW_CHAT_BAND_RANK } from 'librechat-data-provider';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import type { CellMeasurerCache, List } from 'react-virtualized';
 import type { TConversation } from 'librechat-data-provider';
@@ -781,5 +782,116 @@ describe('Conversations loading, row sizing, empty results, and RTL disclosure',
     expect(toggle).toHaveAttribute('aria-expanded', 'false');
     const chevron = toggle.querySelector('span[aria-hidden="true"]');
     expect(chevron).toHaveClass('-rotate-90', 'rtl:rotate-90');
+  });
+});
+
+describe('Conversations: bounded list and importance order', () => {
+  const containerRef = createRef<List>();
+  const chats = [
+    {
+      conversationId: 'ranked-first',
+      title: 'Long conversation',
+      importanceScore: 40,
+      importanceRank: 40,
+      createdAt: '2026-09-26T00:00:00.000Z',
+      updatedAt: '2026-09-26T00:00:00.000Z',
+    },
+    {
+      conversationId: 'ranked-second',
+      title: 'One quick question',
+      importanceScore: 3,
+      importanceRank: 3,
+      createdAt: '2026-12-19T00:00:00.000Z',
+      updatedAt: '2026-12-19T00:00:00.000Z',
+    },
+    {
+      conversationId: 'ranked-new',
+      title: 'Asked once, minutes ago',
+      importanceScore: 1,
+      importanceRank: NEW_CHAT_BAND_RANK,
+      createdAt: '2026-12-20T00:00:00.000Z',
+      updatedAt: '2026-12-20T00:00:00.000Z',
+    },
+  ] as TConversation[];
+
+  const renderList = (props: {
+    hasNextPage?: boolean;
+    loadMoreConversations?: jest.Mock;
+    isLoading?: boolean;
+  }) =>
+    render(
+      <QueryClientProvider client={queryClient}>
+        <DndProvider backend={HTML5Backend}>
+          <RecoilRoot>
+            <Conversations
+              conversations={chats}
+              moveToTop={jest.fn()}
+              toggleNav={jest.fn()}
+              containerRef={containerRef}
+              loadMoreConversations={props.loadMoreConversations ?? jest.fn()}
+              isLoading={props.isLoading ?? false}
+              isSearchLoading={false}
+              isChatsExpanded={true}
+              setIsChatsExpanded={jest.fn()}
+              hasNextPage={props.hasNextPage ?? false}
+              scrollViewport={null}
+              scrollContent={null}
+            />
+          </RecoilRoot>
+        </DndProvider>
+      </QueryClientProvider>,
+    );
+
+  afterEach(() => {
+    localStorage.clear();
+  });
+
+  it('keeps the list bounded and loads the next page only on the More button', () => {
+    const loadMoreConversations = jest.fn();
+    renderList({ hasNextPage: true, loadMoreConversations });
+
+    expect(loadMoreConversations).not.toHaveBeenCalled();
+    const more = screen.getByTestId('convo-list-more');
+    expect(more).toHaveTextContent('com_ui_load_more');
+
+    fireEvent.click(more);
+    expect(loadMoreConversations).toHaveBeenCalledTimes(1);
+  });
+
+  it('shows no Load more button once the last page arrived', () => {
+    renderList({ hasNextPage: false });
+    expect(screen.queryByTestId('convo-list-more')).toBeNull();
+  });
+
+  it('disables Load more while the next page is loading', () => {
+    renderList({ hasNextPage: true, isLoading: true });
+    expect(screen.getByTestId('convo-list-more')).toBeDisabled();
+  });
+
+  it('keeps the server ranking under one headingless list when sorted by importance', () => {
+    const jotaiStore = getDefaultStore();
+    const previous = jotaiStore.get(chatSortAtom);
+    jotaiStore.set(chatSortAtom, { field: 'importance', direction: 'desc' });
+    try {
+      renderList({});
+
+      expect(screen.queryByRole('heading')).toBeNull();
+      /* The row with the smallest score is first because it is still in the new-chat band: the
+         list shows the key the server ranked it by, not the number under it. */
+      expect(screen.getAllByTestId('convo').map((row) => row.textContent)).toEqual([
+        'Asked once, minutes ago',
+        'Long conversation',
+        'One quick question',
+      ]);
+    } finally {
+      jotaiStore.set(chatSortAtom, previous);
+    }
+  });
+
+  it('lists the most recently active chat first by default', () => {
+    renderList({});
+
+    const titles = screen.getAllByTestId('convo').map((row) => row.textContent);
+    expect(titles).toEqual(['Asked once, minutes ago', 'One quick question', 'Long conversation']);
   });
 });

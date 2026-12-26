@@ -25,6 +25,8 @@ const {
   writeAttachmentEvent,
   createToolExecuteHandler,
   createOwnedToolEndHandler,
+  createLetibotTurn,
+  stampLetibotToolPart,
   createBackgroundCodeResultHandler: createCodeHarvestHandler,
   HOST_FILE_AUTHORING_ARTIFACT_KEY,
   isCodeSessionToolName,
@@ -50,6 +52,7 @@ const {
   getReplacer,
 } = require('@librechat/api');
 const { processFileCitations } = require('~/server/services/Files/Citations');
+const { saveMcpResourceAttachment } = require('~/server/services/Files/McpResources');
 const { processCodeOutput, runPreviewFinalize } = require('~/server/services/Files/Code/process');
 const { preflightCodeOutputBatch } = require('~/server/services/Files/Code/preflight');
 const { getRetentionExpiry } = require('~/server/services/Files/retention');
@@ -298,6 +301,10 @@ async function maybeEmitSandboxStarting(emitForJob, data, metadata) {
  * @param {import('@librechat/api').OutputTruncationSink} [options.truncationSink] - Whether the
  *   latest answer call hit its output limit, settled into the response by the client.
  * @param {(toolName: string, agentId?: string) => string | undefined} [options.resolveMcpServerName]
+ * @param {boolean} [options.letibot] - The run is a remote session whose reply is fences in text:
+ *   the turn maps every fence into a part and a native run step.
+ * @param {{ endpoint?: string, model?: string } | null} [options.letibotSession] - The chat's
+ *   endpoint and session, which a media item's bytes are read from.
  * @returns {Record<string, t.EventHandler>} The default handlers.
  * @throws {Error} If the request is not found.
  */
@@ -322,6 +329,8 @@ function getDefaultHandlers({
   eventChildActivity = null,
   resolveMcpServerName = null,
   toolTimingReplayEvents = [],
+  letibot = false,
+  letibotSession = null,
 }) {
   if (!res || !aggregateContent) {
     throw new Error(
@@ -426,14 +435,64 @@ function getDefaultHandlers({
     replayEvents: toolTimingReplayEvents,
     emit: emitForJob,
   });
+  /**
+   * A letibot session's reply is a fence language inside the text: `letibotTurn` maps one model
+   * call's text deltas into the parts and run steps a native agent turn would have produced.
+   * Built on the first delta (the graph's own index counter reserves a synthetic step's slot) and
+   * flushed when the model ends.
+   */
+  let letibotTurn = null;
+  const letibotVisible = (metadata) =>
+    checkIfLastAgent(metadata?.last_agent_id, metadata?.langgraph_node) ||
+    !metadata?.hide_sequential_outputs;
+  const letibotIndexAllocator = (graph) =>
+    graph != null && Number.isFinite(graph.nextContentIndex)
+      ? () => {
+          const index = graph.nextContentIndex;
+          graph.nextContentIndex = index + 1;
+          return index;
+        }
+      : undefined;
+  /**
+   * One mapped event goes out as the native stream event it is: aggregated into the message's
+   * content parts and emitted to the client. The aggregator rebuilds a tool call from the run
+   * step and its completion, so the letibot metadata is stamped onto the part afterwards.
+   */
+  const flushLetibotEvents = async (events, visible) => {
+    for (const { place, ...eventData } of events) {
+      aggregateContent({ event: eventData.event, data: eventData.data });
+      if (eventData.event === StepEvents.ON_RUN_STEP_COMPLETED) {
+        stampLetibotToolPart(contentParts, eventData.data?.result?.tool_call);
+      }
+      if (place != null && Array.isArray(contentParts)) {
+        contentParts[place.index] = place.part;
+      }
+      if (visible) {
+        await emitForJob(eventData);
+      }
+    }
+  };
+  const letibotModelEnd = new ModelEndHandler(
+    collectedUsage,
+    collectedThoughtSignatures,
+    emitTokenUsage,
+    truncationSink,
+  );
   const handlers = {
     [StepEvents.ON_TOOL_CALLS_DISPATCHED]: toolTiming.dispatch,
-    [GraphEvents.CHAT_MODEL_END]: new ModelEndHandler(
-      collectedUsage,
-      collectedThoughtSignatures,
-      emitTokenUsage,
-      truncationSink,
-    ),
+    [GraphEvents.CHAT_MODEL_END]: letibot
+      ? {
+          /** The model call ended: the last line or open fence the mapper still held. */
+          handle: async (event, data, metadata, graph) => {
+            if (letibotTurn != null) {
+              const events = letibotTurn.finish();
+              letibotTurn = null;
+              await flushLetibotEvents(events, letibotVisible(metadata));
+            }
+            return letibotModelEnd.handle(event, data, metadata, graph);
+          },
+        }
+      : letibotModelEnd,
     [GraphEvents.TOOL_END]: createOwnedToolEndHandler(toolEndCallback, logger),
     [GraphEvents.ON_RUN_STEP]: {
       /**
@@ -613,8 +672,40 @@ function getDefaultHandlers({
        * @param {string} event - The event name.
        * @param {StreamEventData} data - The event data.
        * @param {GraphRunnableConfig['configurable']} [metadata] The runnable metadata.
+       * @param {Graph} [graph] The run's graph, whose index counter the letibot turn reserves from.
        */
-      handle: async (event, data, metadata) => {
+      handle: async (event, data, metadata, graph) => {
+        if (letibot) {
+          const content = data?.delta?.content;
+          let parts = [];
+          if (Array.isArray(content)) {
+            parts = content;
+          } else if (content != null) {
+            parts = [content];
+          }
+          const text = parts
+            .map((part) =>
+              part?.type === 'text' && typeof part.text === 'string' ? part.text : '',
+            )
+            .join('');
+          if (text.length > 0) {
+            const step = stepMap?.get?.(data?.id);
+            if (letibotTurn == null) {
+              letibotTurn = createLetibotTurn({
+                runId: metadata?.run_id ?? step?.runId ?? '',
+                messageId: metadata?.run_id,
+                userId: metadata?.user_id,
+                endpoint: letibotSession?.endpoint,
+                model: letibotSession?.model,
+                takeIndex: letibotIndexAllocator(graph),
+              });
+            }
+            const index = typeof step?.index === 'number' ? step.index : 0;
+            const events = letibotTurn.onDelta(data.id, index, text);
+            await flushLetibotEvents(events, letibotVisible(metadata));
+          }
+          return;
+        }
         aggregateContent({ event, data });
         if (checkIfLastAgent(metadata?.last_agent_id, metadata?.langgraph_node)) {
           await emitForJob({ event, data });
@@ -631,6 +722,18 @@ function getDefaultHandlers({
        * @param {GraphRunnableConfig['configurable']} [metadata] The runnable metadata.
        */
       handle: async (event, data, metadata) => {
+        /* A letibot thought between calls goes on a step of its own, after them. */
+        const routed = letibot && letibotTurn != null ? letibotTurn.onReasoning() : null;
+        if (routed != null) {
+          const visible = letibotVisible(metadata);
+          await flushLetibotEvents(routed.events, visible);
+          const moved = { ...data, id: routed.id };
+          aggregateContent({ event, data: moved });
+          if (visible) {
+            await emitForJob({ event, data: moved });
+          }
+          return;
+        }
         aggregateContent({ event, data });
         const forwarded = omitReasoningReplayFromDelta(data);
         if (checkIfLastAgent(metadata?.last_agent_id, metadata?.langgraph_node)) {
@@ -1004,6 +1107,31 @@ function createToolEndCallback({
         writeAttachment,
       }),
     });
+    if (output.artifact.resourceFiles?.length) {
+      for (const resource of output.artifact.resourceFiles) {
+        artifactPromises.push(
+          (async () => {
+            const file = await saveMcpResourceAttachment({ req, resource });
+            if (!file) {
+              return null;
+            }
+            const fileMetadata = Object.assign(file, {
+              messageId: metadata.run_id,
+              toolCallId: output.tool_call_id,
+              conversationId: metadata.thread_id,
+            });
+            if (!streamId && !res.headersSent) {
+              return fileMetadata;
+            }
+            writeAttachment(res, streamId, fileMetadata, jobCreatedAt);
+            return fileMetadata;
+          })().catch((error) => {
+            logger.error('Error saving MCP resource file:', error);
+            return null;
+          }),
+        );
+      }
+    }
 
     if (output.artifact.content) {
       /** @type {FormattedContent[]} */
@@ -1401,6 +1529,33 @@ function createResponsesToolEndCallback({
         writeResponsesAttachment,
       }),
     });
+    if (output.artifact.resourceFiles?.length) {
+      for (const resource of output.artifact.resourceFiles) {
+        artifactPromises.push(
+          (async () => {
+            const file = await saveMcpResourceAttachment({ req, resource });
+            if (!file) {
+              return null;
+            }
+            const fileMetadata = Object.assign(file, {
+              toolCallId: output.tool_call_id,
+            });
+            if (res.headersSent && !res.writableEnded) {
+              writeResponsesAttachment(
+                res,
+                tracker,
+                toAttachmentData(fileMetadata, output.tool_call_id),
+                metadata,
+              );
+            }
+            return fileMetadata;
+          })().catch((error) => {
+            logger.error('Error saving MCP resource file:', error);
+            return null;
+          }),
+        );
+      }
+    }
 
     if (output.artifact.content) {
       /** @type {FormattedContent[]} */

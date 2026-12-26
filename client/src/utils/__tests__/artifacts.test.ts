@@ -1,6 +1,8 @@
 import { FileSources } from 'librechat-data-provider';
 import type { ToolArtifactType } from '../artifacts';
 import {
+  FORM_FIELD_CSS,
+  FORM_FIELD_STYLESHEET,
   artifactRowKind,
   buildSandpackOptions,
   getArtifactDownloadFilename,
@@ -21,6 +23,8 @@ import {
 } from '../artifacts';
 
 const TAILWIND_CDN = 'https://cdn.tailwindcss.com/3.4.17#tailwind.js';
+const RESOURCES = [TAILWIND_CDN, FORM_FIELD_STYLESHEET];
+const STATIC_RESOURCES = [TAILWIND_CDN, TAILWIND_ORDER, FORM_FIELD_STYLESHEET];
 
 describe('Babel versions for react-ts previews', () => {
   /* The hosted bundler resolves its own floating Babel range to the newest
@@ -119,13 +123,24 @@ describe('SVG artifact template mapping (#16087)', () => {
 describe('buildSandpackOptions', () => {
   it('includes externalResources with .js fragment hint for static template', () => {
     const options = buildSandpackOptions('static');
-    expect(options?.externalResources).toEqual([TAILWIND_CDN, TAILWIND_ORDER]);
+    expect(options?.externalResources).toEqual(STATIC_RESOURCES);
     expect(TAILWIND_ORDER).toMatch(/^data:text\/javascript,[^#]*#tailwind-order\.js$/);
+  });
+
+  it('gives an unclassed form field its chrome back, through a stylesheet sandpack accepts', () => {
+    /* Sandpack picks the tag from the text after the last dot. */
+    expect(FORM_FIELD_STYLESHEET.match(/\.([^.]*)$/)?.[1]).toBe('css');
+    expect(FORM_FIELD_STYLESHEET).not.toContain('"');
+    expect(decodeURIComponent(FORM_FIELD_STYLESHEET.split(',')[1].split('#')[0])).toBe(
+      FORM_FIELD_CSS,
+    );
+    expect(FORM_FIELD_CSS).toContain(':not([class])');
+    expect(FORM_FIELD_CSS).toContain('border:1px solid');
   });
 
   it('includes externalResources for react-ts template', () => {
     const options = buildSandpackOptions('react-ts');
-    expect(options?.externalResources).toEqual([TAILWIND_CDN]);
+    expect(options?.externalResources).toEqual(RESOURCES);
   });
 
   it('uses staticBundlerURL when template is static and config is provided', () => {
@@ -134,7 +149,7 @@ describe('buildSandpackOptions', () => {
     >[1];
     const options = buildSandpackOptions('static', config);
     expect(options?.bundlerURL).toBe('https://static.example.com');
-    expect(options?.externalResources).toEqual([TAILWIND_CDN, TAILWIND_ORDER]);
+    expect(options?.externalResources).toEqual(STATIC_RESOURCES);
   });
 
   it('uses bundlerURL when template is react-ts and config is provided', () => {
@@ -143,7 +158,7 @@ describe('buildSandpackOptions', () => {
     >[1];
     const options = buildSandpackOptions('react-ts', config);
     expect(options?.bundlerURL).toBe('https://bundler.example.com');
-    expect(options?.externalResources).toEqual([TAILWIND_CDN]);
+    expect(options?.externalResources).toEqual(RESOURCES);
   });
 
   it('returns base options without bundlerURL when no config is provided', () => {
@@ -152,8 +167,8 @@ describe('buildSandpackOptions', () => {
   });
 
   it.each([
-    ['static', [TAILWIND_CDN, TAILWIND_ORDER]],
-    ['react-ts', [TAILWIND_CDN]],
+    ['static', STATIC_RESOURCES],
+    ['react-ts', RESOURCES],
   ] as const)('treats an empty bundler URL as unset for the %s template', (template, resources) => {
     const options = buildSandpackOptions(template, { bundlerURL: '', staticBundlerURL: '' });
     expect(options?.bundlerURL).toBeUndefined();

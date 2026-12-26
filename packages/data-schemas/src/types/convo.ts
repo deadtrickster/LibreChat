@@ -393,6 +393,8 @@ export interface IConversation extends Document {
   isArchived?: boolean;
   /** Set when archived, cleared on unarchive; absent on chats archived before it existed. */
   archivedAt?: Date | null;
+  /** Set while the chat is in the trash. */
+  trashedAt?: Date | null;
   pinned?: boolean;
   /** Derived per request from the shared-links collection; never persisted on the conversation. */
   isShared?: boolean;
@@ -439,6 +441,24 @@ export interface IConversation extends Document {
   isMarkedUnread?: boolean;
   /** Read acknowledgement; epoch is the explicit unseen-reply watermark. */
   lastSeenAt?: Date;
+  /** Owner user id on both sides of a shared conversation. */
+  collabOwner?: string;
+  /** Shared chat setting: who the AI answers (`mentions` or `always`). */
+  collabReplies?: 'mentions' | 'always';
+  /** Members ever admitted to a shared conversation, on the owner's document. */
+  collabAuthors?: string[];
+  /** Number of user messages in the conversation, kept up to date on message save. */
+  userTurnCount?: number;
+  /** Total characters of the conversation's message text. */
+  totalCharCount?: number;
+  /** Attachments seen on the conversation and its messages. */
+  attachmentCount?: number;
+  /** Stored sidebar ranking; see `computeImportanceScore`. */
+  importanceScore?: number;
+  /** The key the ranked list pages by: the score, or the new-chat band above every score. */
+  importanceRank?: number;
+  /** When `importanceScore` was last computed, so a stale score can be refreshed lazily. */
+  importanceScoredAt?: Date;
 }
 
 /**

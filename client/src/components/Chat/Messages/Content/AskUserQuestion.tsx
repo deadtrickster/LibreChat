@@ -1,17 +1,13 @@
-import { useContext } from 'react';
 import { PausedQuestion } from '@librechat/chat/components';
 import type { PausedQuestionProps } from '@librechat/chat/components';
-import useAskAnswerMode from '~/hooks/Input/useAskAnswerMode';
 import { useChatApprovalHost } from './ApprovalContext';
-import { ChatContext } from '~/Providers/ChatContext';
 
 /** The ask card for views outside a message, such as a response review: the chat package's card
- *  with this app's composer answer mode and resume host. */
+ *  with this app's resume host. Composer text is always a prompt, so the card is answered on the
+ *  card alone. */
 export default function AskUserQuestion(
   props: Omit<PausedQuestionProps, 'answerMode' | 'resumeHost'>,
 ) {
-  const conversationId = useContext(ChatContext)?.conversation?.conversationId;
-  const answerMode = useAskAnswerMode(conversationId);
   const resumeHost = useChatApprovalHost();
-  return <PausedQuestion {...props} answerMode={answerMode} resumeHost={resumeHost} />;
+  return <PausedQuestion {...props} resumeHost={resumeHost} />;
 }

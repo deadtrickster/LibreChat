@@ -2,6 +2,7 @@ const { logger } = require('@librechat/data-schemas');
 const { canReadFile } = require('@librechat/api');
 const { getResourcePermissionsMap } = require('~/server/services/PermissionService');
 const { getAgents, getFiles } = require('~/models');
+const Collab = require('~/server/services/Collab');
 
 const denyFileAccess = (res) =>
   res.status(403).json({
@@ -48,6 +49,36 @@ const fileAccess = async (req, res, next) => {
     if (canRead) {
       req.fileAccess = { file };
       return next();
+    }
+
+    /** Shared conversations never cross a tenant: canReadFile refused those for the reason above. */
+    const fileTenantId = file.tenantId?.toString();
+    const sameTenant = !fileTenantId || fileTenantId === req.user?.tenantId?.toString();
+
+    /** A file uploaded into a shared conversation is readable by its participants. */
+    if (sameTenant && file.conversationId && Collab.enabled()) {
+      const access = await Collab.resolveAccess(file.conversationId, userId);
+      const authorIds = [...Collab.getAuthorIds(access.ownerConvo), userId];
+      if (access.role != null && access.shared && authorIds.includes(String(file.user))) {
+        req.fileAccess = { file };
+        return next();
+      }
+    }
+
+    /** Generated images and chat uploads carry no conversation id: the message they are
+     * attached to in a shared conversation is the claim on them, for every participant. */
+    if (sameTenant && Collab.enabled()) {
+      const filepath = typeof file.filepath === 'string' ? file.filepath : undefined;
+      const shared = await Collab.sharedFileAccess({
+        userId,
+        ownerId: file.user == null ? undefined : String(file.user),
+        fileId,
+        filepaths: [...new Set([filepath, filepath?.split('?')[0]])].filter(Boolean),
+      });
+      if (shared) {
+        req.fileAccess = { file };
+        return next();
+      }
     }
 
     logger.warn(

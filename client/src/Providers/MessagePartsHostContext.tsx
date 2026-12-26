@@ -57,6 +57,7 @@ import { useMCPIconMap, useMCPServerNames, useMCPTitleMap } from '~/hooks/MCP';
 import useOffer, { useIsPanelFree } from '~/components/Exhibit/useOffer';
 import { useToolCallPartQuery } from '~/data-provider/Messages/queries';
 import { useAppToolArtifactClaim } from '~/components/Artifacts/state';
+import { useMediaSrc } from '~/hooks/useMediaSrc';
 import useSmoothStreaming from '~/hooks/Messages/useSmoothStreaming';
 import { ptcTraceByToolCallId, ptcTraceKey } from '~/hooks/SSE/ptc';
 import useTranscriptAgent from '~/hooks/Agents/useTranscriptAgent';
@@ -64,10 +65,12 @@ import { sandboxStartingByToolCallId } from '~/hooks/SSE/sandbox';
 import { useFileDownload } from '~/data-provider/Files/queries';
 import useLoadedSkill from '~/hooks/Skills/useLoadedSkill';
 import useBalanceDisplay from '~/hooks/useBalanceDisplay';
+import { useToolLabelTitles } from '~/Providers/ToolLabelTitlesContext';
 import { chatDirectionAtom } from '~/store/chatDirection';
 import { showThinkingAtom } from '~/store/showThinking';
 import useSkillUndo from '~/hooks/Skills/useSkillUndo';
 import { reportBoundaryError } from '~/lib/rum/logs';
+import { useToolVerbosityOf } from '~/store/toolVerbosity';
 import { fontSizeAtom } from '~/store/fontSize';
 import { logger, openInNewTab } from '~/utils';
 import { renderAgentAvatar } from '~/utils';
@@ -193,12 +196,14 @@ const logToolCallError: ToolCallChrome['logError'] = (message, error) => {
 function useAppToolCallChrome(): ToolCallChrome {
   const localize = useLocalize();
   const mcpServerNames = useMCPServerNames();
+  const labelTitles = useToolLabelTitles();
   const mcpIconMap = useMCPIconMap();
   const mcpTitleMap = useMCPTitleMap();
   return useMemo(
     () => ({
       localize: (key, values) => localize(key as TranslationKeys, values as TOptions | undefined),
       mcpServerNames,
+      labelTitles,
       mcpIconUrl: (serverName: string) => mcpIconMap.get(serverName),
       mcpServerTitle: (serverName: string) =>
         mcpTitleMap.get(serverName) ?? mcpTitleMap.get(normalizeServerName(serverName)),
@@ -208,7 +213,7 @@ function useAppToolCallChrome(): ToolCallChrome {
       logError: logToolCallError,
       renderAttachments: (attachments) => getToolCallAttachments()(attachments),
     }),
-    [localize, mcpServerNames, mcpIconMap, mcpTitleMap],
+    [localize, mcpServerNames, labelTitles, mcpIconMap, mcpTitleMap],
   );
 }
 
@@ -230,6 +235,7 @@ export const appMessagePartsHost: MessagePartsHost = {
   renderMarkdown: (props) => getAppPartRenderers().renderMarkdown(props),
   renderStreamingText: (text) => <AnimatedText text={text} />,
   renderImage: (props) => getAppPartRenderers().renderImage(props),
+  useMediaSrc,
   renderFilePreview: (props) => getAppPartRenderers().renderFilePreview(props),
   useSmoothStreaming,
   useAgent: useTranscriptAgent,
@@ -239,6 +245,7 @@ export const appMessagePartsHost: MessagePartsHost = {
   useFontSize: () => useAtomValue(fontSizeAtom),
   useShowThinking: () => useAtomValue(showThinkingAtom),
   useAutoExpandTools: () => useRecoilValue<boolean>(store.autoExpandTools),
+  useToolVerbosity: () => useToolVerbosityOf(useMessageContext().conversationId),
   useLaTeXParsing: () => useRecoilValue<boolean>(store.LaTeXParsing),
   useChatDirection: () => useAtomValue(chatDirectionAtom),
   useUserTextPreferences: useAppUserTextPreferences,

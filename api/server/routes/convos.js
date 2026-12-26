@@ -3,11 +3,7 @@ const express = require('express');
 const {
   reportLocatorTraversalFailure,
   isEnabled,
-  normalizeLimit,
-  normalizeSortDirection,
-  normalizeSortField,
   resolveConversationListFilters,
-  CONVERSATION_SORT_FIELDS,
   openCheckpointDeletion,
   openChatFiles,
   waitForGenerationPersistence,
@@ -27,6 +23,7 @@ const {
   createBackgroundTaskCancelHandler,
   createBackgroundTaskPolicyMiddleware,
   createConversationPullRequestHandler,
+  createListConversationsHandler,
   createPullRequestSource,
   createProxyAwareFetch,
   createPullRequestLookup,
@@ -78,16 +75,20 @@ const requireJwtAuth = require('~/server/middleware/requireJwtAuth');
 const { importConversations } = require('~/server/utils/import');
 const { getAppConfig, getEndpointsConfig } = require('~/server/services/Config');
 const { getEndpointModelsConfig } = require('~/server/controllers/ModelController');
+const { resolveFallbackModel } = require('~/server/services/Endpoints/fallback');
 const subagentThreadTaskStore = require('~/server/services/Endpoints/agents/subagentThreadStore');
 const { titleTasks, titleStreamHandler } = require('~/server/services/Endpoints/agents/titles');
 const {
   pendingBackgroundToolCompletions,
 } = require('~/server/services/Endpoints/agents/backgroundCompletion');
 const getLogStores = require('~/cache/getLogStores');
+const Collab = require('~/server/services/Collab');
+const Trash = require('~/server/services/Trash');
 const db = require('~/models');
 
 const imports = require('./imports');
 const router = express.Router();
+
 const archiveAllHandler = createArchiveAllHandler({ archiveAllConvos: db.archiveAllConvos });
 const archiveHandler = createArchiveHandler({
   saveConvo: db.saveConvo,
@@ -260,59 +261,115 @@ const conversationPullRequestsHandler = createConversationPullRequestsHandler({
 });
 router.use(requireJwtAuth);
 
-const isValidProjectFilter = (projectId) =>
-  !projectId || projectId === 'unassigned' || /^[a-f\d]{24}$/i.test(projectId);
-
-router.get('/', async (req, res) => {
-  const limit = normalizeLimit(req.query.limit);
-  const cursor = req.query.cursor;
-  const isArchived = isEnabled(req.query.isArchived);
-  const pinned = isEnabled(req.query.pinned);
-  const search =
-    typeof req.query.search === 'string' ? req.query.search.trim() || undefined : undefined;
-  const sortBy = normalizeSortField(req.query.sortBy, {
-    fields: CONVERSATION_SORT_FIELDS,
-    fallback: 'updatedAt',
-  });
-  const sortDirection = normalizeSortDirection(req.query.sortDirection);
-  const projectId = Array.isArray(req.query.projectId)
-    ? req.query.projectId[0]
-    : req.query.projectId;
-
-  if (!isValidProjectFilter(projectId)) {
-    return res.status(400).json({ error: 'projectId must be a valid project id or unassigned' });
+/**
+ * The caller's document for a conversation. A member's seat is created on first open and
+ * dropped once they are no longer a member; it shows the owner's title unless renamed.
+ */
+async function getConvoForViewer(userId, conversationId) {
+  const stored = await db.getConvoForDisplay(userId, conversationId);
+  if (!Collab.enabled() || (stored != null && !Collab.isSeat(stored))) {
+    return stored;
   }
-
-  let tags;
-  if (req.query.tags) {
-    tags = Array.isArray(req.query.tags) ? req.query.tags : [req.query.tags];
-  }
-
-  try {
-    const { filters, error: filterError } = await resolveConversationListFilters(
-      req.query,
-      getAppConfig,
-    );
-    if (filterError) {
-      return res.status(400).json({ error: filterError });
+  const access = await Collab.resolveAccess(conversationId, userId);
+  if (access.role !== 'member') {
+    if (stored != null) {
+      await Collab.dropSeat(conversationId, userId);
     }
+    return null;
+  }
+  const seat = stored ?? (await Collab.ensureSeat(access, userId));
+  if (seat == null || seat.titleSetByUser) {
+    return seat;
+  }
+  return { ...seat, title: access.ownerConvo.title ?? seat.title };
+}
 
-    const result = await db.getConvosByCursor(req.user.id, {
-      cursor,
-      limit,
-      isArchived,
-      pinned,
-      tags,
-      search,
-      sortBy,
-      sortDirection,
-      projectId,
-      ...filters,
+const listConversationsHandler = createListConversationsHandler({
+  getConvosByCursor: db.getConvosByCursor,
+  refreshConvoImportanceScores: db.refreshConvoImportanceScores,
+  archiveQuietConvos: db.archiveQuietConvos,
+  resolveConversationListFilters,
+  getAppConfig,
+});
+
+router.get('/', listConversationsHandler);
+
+const TRASH_BATCH = 500;
+
+/** A body list of conversation ids, or null when it is not one. */
+function trashIds(body) {
+  const ids = body?.conversationIds;
+  if (
+    !Array.isArray(ids) ||
+    ids.length === 0 ||
+    ids.length > TRASH_BATCH ||
+    !ids.every((id) => typeof id === 'string' && id !== '')
+  ) {
+    return null;
+  }
+  return [...new Set(ids)];
+}
+
+router.get('/trash', async (req, res) => {
+  try {
+    const rows = await db.getTrashedConvos(req.user.id, TRASH_BATCH);
+    res.status(200).json({
+      retentionDays: Trash.retentionDays(),
+      conversations: rows.map((row) => ({ ...row, purgeAt: Trash.purgeAt(row.trashedAt) })),
     });
-    res.status(200).json(result);
   } catch (error) {
-    logger.error('Error fetching conversations', error);
-    res.status(500).json({ error: 'Error fetching conversations' });
+    logger.error('Error listing the trash', error);
+    res.status(500).json({ error: 'Error listing the trash' });
+  }
+});
+
+router.post('/trash/restore', async (req, res) => {
+  const ids = trashIds(req.body);
+  if (ids == null) {
+    return res.status(400).json({ error: 'conversationIds must be a non-empty list of ids' });
+  }
+  try {
+    res.status(200).json(await db.restoreConvos(req.user.id, ids));
+  } catch (error) {
+    logger.error('Error restoring conversations', error);
+    res.status(500).json({ error: 'Error restoring conversations' });
+  }
+});
+
+/** Destroys the caller's trashed chats among `ids`; chats outside the trash are left alone. */
+async function destroyTrashed(req, ids) {
+  const tenantId = requestTenantId(req);
+  const checkpointer = req.config?.endpoints?.[EModelEndpoint.agents]?.checkpointer;
+  const trashed = await db.getTrashedConvoIds(req.user.id, ids);
+  const deleted = [];
+  for (const conversationId of trashed) {
+    await destroyConversation({ userId: req.user.id, tenantId, checkpointer, conversationId });
+    deleted.push(conversationId);
+  }
+  return deleted;
+}
+
+router.delete('/trash', configMiddleware, async (req, res) => {
+  const ids = trashIds(req.body);
+  if (ids == null) {
+    return res.status(400).json({ error: 'conversationIds must be a non-empty list of ids' });
+  }
+  try {
+    const conversationIds = await destroyTrashed(req, ids);
+    res.status(200).json({ deletedCount: conversationIds.length, conversationIds });
+  } catch (error) {
+    logger.error('Error deleting trashed conversations', error);
+    res.status(500).json({ error: 'Error deleting trashed conversations' });
+  }
+});
+
+router.delete('/trash/all', configMiddleware, async (req, res) => {
+  try {
+    const conversationIds = await destroyTrashed(req, undefined);
+    res.status(200).json({ deletedCount: conversationIds.length, conversationIds });
+  } catch (error) {
+    logger.error('Error emptying the trash', error);
+    res.status(500).json({ error: 'Error emptying the trash' });
   }
 });
 
@@ -356,10 +413,157 @@ router.get(
 );
 router.get('/:parentConversationId/subagents/:threadId', subagentThreadViewHandler);
 
+const COLLAB_PING_MS = 25_000;
+const COLLAB_RECHECK_MS = 60_000;
+
+/**
+ * Live events of a shared conversation: turns starting and ending, typing, persona activity,
+ * membership changes. Server-sent; the stream ends when the caller stops being a participant.
+ */
+router.get('/:conversationId/events', async (req, res) => {
+  const { conversationId } = req.params;
+  const userId = req.user.id;
+  /* A participant, or the owner of their own (unshared) conversation: a letibot chat is the
+   * owner's alone until it is shared, and its cards are published live without any invite. */
+  const canListen = async () =>
+    (await Collab.isParticipant(conversationId, userId)) ||
+    (await Collab.resolveAccess(conversationId, userId)).role != null;
+  if (!(await canListen())) {
+    return res.status(404).end();
+  }
+  res.setHeader('Content-Type', 'text/event-stream');
+  res.setHeader('Cache-Control', 'no-cache, no-transform');
+  res.setHeader('Connection', 'keep-alive');
+  res.setHeader('X-Accel-Buffering', 'no');
+  res.flushHeaders();
+
+  let closed = false;
+  const write = (event) => {
+    if (!closed) {
+      res.write(`event: ${event.type}\ndata: ${JSON.stringify(event)}\n\n`);
+    }
+  };
+  const close = () => {
+    if (closed) {
+      return;
+    }
+    write({ type: 'revoked', conversationId });
+    closed = true;
+    res.end();
+  };
+  const unsubscribe = Collab.subscribe(conversationId, (event) => {
+    if (event.type === 'member_removed' && String(event.userId) === userId) {
+      return close();
+    }
+    if (event.type === 'deleted') {
+      write(event);
+      return close();
+    }
+    /* A selection and its image versions are one person's: only their own tabs hear of them. */
+    const ownOnly = event.type === 'selection' || event.type === 'image_version';
+    if (ownOnly && String(event.userId) !== String(userId)) {
+      return;
+    }
+    write(event);
+  });
+  const ping = setInterval(() => !closed && res.write(': ping\n\n'), COLLAB_PING_MS);
+  const recheck = setInterval(async () => {
+    if (!(await canListen().catch(() => true))) {
+      close();
+    }
+  }, COLLAB_RECHECK_MS);
+  req.on('close', () => {
+    closed = true;
+    clearInterval(ping);
+    clearInterval(recheck);
+    unsubscribe();
+  });
+  write({ type: 'ready', conversationId });
+});
+
+/** A participant is typing; personas hold back and the others see an indicator. */
+router.post('/:conversationId/typing', async (req, res) => {
+  const { conversationId } = req.params;
+  if (!(await Collab.isParticipant(conversationId, req.user.id))) {
+    return res.status(404).end();
+  }
+  Collab.humanTyping(conversationId, {
+    kind: 'user',
+    id: req.user.id,
+    name: req.user.name || req.user.username,
+  });
+  res.status(204).end();
+});
+
+/**
+ * Shared conversation settings: the model selection and who the AI answers. Any participant may
+ * change them; the owner's document is the source of truth and every seat follows it.
+ */
+router.post('/:conversationId/settings', async (req, res) => {
+  const { conversationId } = req.params;
+  try {
+    /* The endpoints' model specs, for the label a switched-to spec is named by. */
+    const endpointsConfig = await getEndpointsConfig(req).catch((error) => {
+      logger.warn('Endpoints config unreadable for a shared settings change', error?.message);
+      return undefined;
+    });
+    const result = await Collab.updateSettings({
+      conversationId,
+      user: req.user,
+      patch: req.body ?? {},
+      context: 'POST /api/convos/:conversationId/settings',
+      endpointsConfig,
+    });
+    if (!result.ok) {
+      return res.status(result.status).json({ type: result.code, error: result.message });
+    }
+    res.json({ settings: result.settings, message: result.message ?? null });
+  } catch (error) {
+    logger.error('Error updating shared conversation settings', error);
+    res.status(500).json({ error: 'Error updating shared conversation settings' });
+  }
+});
+
+/**
+ * The chat moves onto the deployment's fallback model. One explicit act after a provider went
+ * out: it changes the selection and records the switch, and resends nothing — the next message
+ * the person types is what the fallback answers.
+ */
+router.post('/:conversationId/fallback-switch', configMiddleware, async (req, res) => {
+  const { conversationId } = req.params;
+  const fallback = resolveFallbackModel(req.config);
+  if (!fallback) {
+    return res.status(409).json({
+      type: 'fallback_not_configured',
+      error: 'No fallback model is configured for this deployment.',
+    });
+  }
+  try {
+    const endpointsConfig = await getEndpointsConfig(req).catch(() => undefined);
+    const result = await Collab.switchToFallback({
+      conversationId,
+      user: req.user,
+      fallback,
+      endpointsConfig,
+    });
+    if (!result.ok) {
+      return res.status(result.status).json({ type: result.code, error: result.message });
+    }
+    res.json({
+      selection: result.selection,
+      message: result.message ?? null,
+      unchanged: result.unchanged === true,
+    });
+  } catch (error) {
+    logger.error('Error switching conversation to the fallback model', error);
+    res.status(500).json({ error: 'Error switching conversation to the fallback model' });
+  }
+});
+
 router.get(
   '/:conversationId',
   createGetConversationHandler({
-    getConvo: db.getConvoForDisplay,
+    getConvo: getConvoForViewer,
     jobs: GenerationJobManager,
     logger,
     resolveTarget: createSavedSpecTargetResolver({
@@ -560,6 +764,100 @@ async function deleteOwnerConversationPersistence(userId, filter, tenantId, chec
   return { ...result, conversationIds: targets };
 }
 
+/** Plain deletion for callers without a request: chat files are not moved to the files Trash. */
+const plainChatFiles = {
+  deleteConvos: (...args) => db.deleteConvos(...args),
+  settle: async (result) => result,
+};
+
+/**
+ * Destroys one owner conversation with everything upstream delete removes: running children,
+ * checkpoints, messages, tool calls, shared links, a pending title, a shared chat's membership,
+ * and the files and selection that belong to it alone. Trash purge and "delete forever" use it
+ * too.
+ */
+async function destroyConversation({
+  userId,
+  tenantId,
+  checkpointer,
+  conversationId,
+  files = plainChatFiles,
+}) {
+  const sharedByOwner =
+    Collab.enabled() && (await db.getConvo(userId, conversationId))?.collabOwner === userId;
+  const filter = { conversationId };
+  await Trash.releaseRemnants(userId, [conversationId]);
+  const checkpointDeletion = await openCheckpointDeletion(
+    userId,
+    tenantId,
+    conversationId,
+    checkpointer,
+  );
+  await checkpointDeletion.remember([conversationId]);
+  const cancellationPlan = await subagentThreadTaskStore.planCancellationForConversations(
+    userId,
+    checkpointDeletion.conversationIds(),
+    tenantId,
+  );
+  await subagentThreadTaskStore.cancelPlan(cancellationPlan);
+  const dbResponse = await files.deleteConvos(userId, filter, {
+    allowEmpty: true,
+    beforeDelete: async (conversationIds) => {
+      await checkpointDeletion.remember(conversationIds);
+      await confirmAgentGenerationsDrained(userId, conversationIds, [], tenantId);
+      await checkpointDeletion.remember(conversationIds);
+    },
+  });
+  /** A late title can never recreate the row; this stops the attempt and its listeners. */
+  await titleTasks
+    .cancel({ userId, tenantId, conversationId })
+    .catch((error) => logger.warn('[DELETE /convos] Failed to cancel pending title', error));
+  let deletedConversationIds = [
+    ...new Set([
+      ...(dbResponse.conversationIds ?? [conversationId]),
+      ...checkpointDeletion.conversationIds(),
+    ]),
+  ];
+  /** Root deletion closes new child admission. Replay the plan to catch a task
+   * admitted after the first pass but before that fence, extended with the cascade
+   * this deletion reported. */
+  if (deletedConversationIds.length > 0) {
+    /** Confirm late children stopped before payload cleanup. A failed retry leaves
+     * durable deletion intent available even though conversation deletion committed. */
+    await retryPostDeleteCancellation(cancellationPlan, deletedConversationIds);
+    await drainDeletedAgentGenerations(
+      userId,
+      deletedConversationIds,
+      cancellationPlan.leases
+        .filter(
+          (lease) =>
+            deletedConversationIds.includes(lease.parentConversationId) ||
+            deletedConversationIds.includes(lease.conversationId),
+        )
+        .map((lease) => lease.taskId),
+      tenantId,
+      checkpointDeletion,
+      files,
+    );
+  }
+  deletedConversationIds = [
+    ...new Set([...deletedConversationIds, ...checkpointDeletion.conversationIds()]),
+  ];
+  await checkpointDeletion.cleanup();
+  await Promise.all(deletedConversationIds.map((id) => db.deleteToolCalls(userId, id)));
+  await Promise.all(
+    deletedConversationIds.map((id) => deleteConvoSharedLinksWithCleanup(userId, id)),
+  );
+  await checkpointDeletion.acknowledge();
+  if (sharedByOwner && deletedConversationIds.includes(conversationId)) {
+    await Collab.dissolve(conversationId, userId);
+  }
+  return files.settle(dbResponse);
+}
+
+const requestTenantId = (req) =>
+  typeof req.user.tenantId === 'string' && req.user.tenantId !== '' ? req.user.tenantId : undefined;
+
 router.delete('/', configMiddleware, async (req, res) => {
   let filter = {};
   const { conversationId, source } = req.body?.arg ?? {};
@@ -575,6 +873,10 @@ router.delete('/', configMiddleware, async (req, res) => {
     });
   }
 
+  if (conversationId && (await Trash.isUndeletable(req.user.id, conversationId))) {
+    return res.status(409).json({ error: 'The Assistant chat can be cleared, not deleted' });
+  }
+
   if (conversationId) {
     filter = { conversationId };
   } else if (source === 'button') {
@@ -582,42 +884,33 @@ router.delete('/', configMiddleware, async (req, res) => {
   }
 
   try {
-    const tenantId =
-      typeof req.user.tenantId === 'string' && req.user.tenantId !== ''
-        ? req.user.tenantId
-        : undefined;
+    const tenantId = requestTenantId(req);
     const checkpointer = req.config?.endpoints?.[EModelEndpoint.agents]?.checkpointer;
     const files = openChatFiles(req, db);
-    let cancellationPlan;
-    let checkpointDeletion;
-    let dbResponse;
-    if (filter.conversationId) {
-      checkpointDeletion = await openCheckpointDeletion(
-        req.user.id,
-        tenantId,
-        filter.conversationId,
-        checkpointer,
-      );
-      await checkpointDeletion.remember([filter.conversationId]);
-      cancellationPlan = await subagentThreadTaskStore.planCancellationForConversations(
-        req.user.id,
-        checkpointDeletion.conversationIds(),
-        tenantId,
-      );
-      await subagentThreadTaskStore.cancelPlan(cancellationPlan);
-      dbResponse = await files.deleteConvos(req.user.id, filter, {
-        allowEmpty: true,
-        beforeDelete: async (conversationIds) => {
-          await checkpointDeletion.remember(conversationIds);
-          await confirmAgentGenerationsDrained(req.user.id, conversationIds, [], tenantId);
-          await checkpointDeletion.remember(conversationIds);
-        },
+    if (filter.conversationId && Collab.enabled()) {
+      const stored = await db.getConvo(req.user.id, filter.conversationId);
+      if (Collab.isSeat(stored)) {
+        /* Deleting a seat is leaving: the shared history belongs to the owner. */
+        await Collab.leave(filter.conversationId, req.user.id);
+        return res.status(201).json({
+          acknowledged: true,
+          deletedCount: 1,
+          conversationIds: [filter.conversationId],
+        });
+      }
+    }
+    if (filter.conversationId && Trash.enabled()) {
+      const trashed = await db.trashConvos(req.user.id, {
+        conversationIds: [filter.conversationId],
       });
-      /** A late title can never recreate the row; this stops the attempt and its listeners. */
-      await titleTasks
-        .cancel({ userId: req.user.id, tenantId, conversationId: filter.conversationId })
-        .catch((error) => logger.warn('[DELETE /convos] Failed to cancel pending title', error));
-    } else {
+      return res.status(201).json({
+        acknowledged: true,
+        deletedCount: trashed.trashedCount,
+        conversationIds: trashed.conversationIds,
+        trashed: true,
+      });
+    }
+    if (!filter.conversationId) {
       /** An empty filter deletes every conversation this owner has, so it runs behind
        * the same admission fence as `DELETE /all` rather than a bare drain. */
       const fencedDeletion = await withAgentOwnerDeletionFence(
@@ -630,61 +923,14 @@ router.delete('/', configMiddleware, async (req, res) => {
       );
       return res.status(201).json(await files.settle(fencedDeletion.result));
     }
-    let deletedConversationIds = [
-      ...new Set([
-        ...(dbResponse.conversationIds ?? (filter.conversationId ? [filter.conversationId] : [])),
-        ...(checkpointDeletion?.conversationIds() ?? []),
-      ]),
-    ];
-    /** Root deletion closes new child admission. Replay the plan to catch a task
-     * admitted after the first pass but before that fence, extended with the cascade
-     * this deletion reported. */
-    if (cancellationPlan != null && deletedConversationIds.length > 0) {
-      /** Confirm late children stopped before payload cleanup. A failed retry leaves
-       * durable deletion intent available even though conversation deletion committed. */
-      await retryPostDeleteCancellation(cancellationPlan, deletedConversationIds);
-      await drainDeletedAgentGenerations(
-        req.user.id,
-        deletedConversationIds,
-        cancellationPlan.leases
-          .filter(
-            (lease) =>
-              deletedConversationIds.includes(lease.parentConversationId) ||
-              deletedConversationIds.includes(lease.conversationId),
-          )
-          .map((lease) => lease.taskId),
-        tenantId,
-        checkpointDeletion,
-        files,
-      );
-    } else if (deletedConversationIds.length > 0) {
-      /** Owner-wide deletion drains lease-backed tasks before the cascade, but a
-       * requires_action event actor has intentionally released its lease. Its durable
-       * generation is still addressable by the deleted conversation id and must be
-       * terminalized before its checkpoint is pruned. */
-      await drainDeletedAgentGenerations(
-        req.user.id,
-        deletedConversationIds,
-        [],
-        tenantId,
-        checkpointDeletion,
-        files,
-      );
-    }
-    deletedConversationIds = [
-      ...new Set([...deletedConversationIds, ...(checkpointDeletion?.conversationIds() ?? [])]),
-    ];
-    if (checkpointDeletion != null) {
-      await checkpointDeletion.cleanup();
-    }
-    if (filter.conversationId) {
-      await Promise.all(deletedConversationIds.map((id) => db.deleteToolCalls(req.user.id, id)));
-      await Promise.all(
-        deletedConversationIds.map((id) => deleteConvoSharedLinksWithCleanup(req.user.id, id)),
-      );
-    }
-    await checkpointDeletion?.acknowledge();
-    res.status(201).json(await files.settle(dbResponse));
+    const dbResponse = await destroyConversation({
+      userId: req.user.id,
+      tenantId,
+      checkpointer,
+      conversationId: filter.conversationId,
+      files,
+    });
+    res.status(201).json(dbResponse);
   } catch (error) {
     logger.error('Error clearing conversations', error);
     res.status(500).send('Error clearing conversations');
@@ -693,12 +939,25 @@ router.delete('/', configMiddleware, async (req, res) => {
 
 router.delete('/all', configMiddleware, async (req, res) => {
   try {
-    const tenantId =
-      typeof req.user.tenantId === 'string' && req.user.tenantId !== ''
-        ? req.user.tenantId
-        : undefined;
+    const tenantId = requestTenantId(req);
     const checkpointer = req.config?.endpoints?.[EModelEndpoint.agents]?.checkpointer;
     const files = openChatFiles(req, db);
+    if (Collab.enabled()) {
+      await Collab.leaveAll(req.user.id);
+    }
+    if (Trash.enabled()) {
+      const trashed = await db.trashConvos(
+        req.user.id,
+        { all: true },
+        { exclude: await Trash.undeletableIds(req.user.id) },
+      );
+      return res.status(201).json({
+        acknowledged: true,
+        deletedCount: trashed.trashedCount,
+        conversationIds: trashed.conversationIds,
+        trashed: true,
+      });
+    }
     /** Fences new child admission for this owner, drains the live ones, and deletes
      * inside that fence: a child admitted on another replica mid-deletion would
      * otherwise keep running against conversations that no longer exist. */
@@ -873,6 +1132,9 @@ router.post('/fork', forkIpLimiter, forkUserLimiter, configMiddleware, async (re
     /** @type {TForkConvoRequest} */
     const { conversationId, messageId, option, splitAtTarget, latestMessageId, excludeFiles } =
       req.body;
+    if (await Collab.rejectIfShared(req, res, conversationId)) {
+      return;
+    }
     const result = await forkConversation({
       requestUserId: req.user.id,
       originalConvoId: conversationId,
@@ -912,6 +1174,9 @@ router.post(
     const { conversationId, title } = req.body;
 
     try {
+      if (await Collab.rejectIfShared(req, res, conversationId)) {
+        return;
+      }
       const result = await duplicateConversation({
         userId: req.user.id,
         conversationId,
@@ -937,3 +1202,4 @@ router.post(
 );
 
 module.exports = router;
+module.exports.destroyConversation = destroyConversation;

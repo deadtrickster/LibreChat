@@ -16,6 +16,9 @@ const {
   resetCheckpointRows,
 } = require(MOCKS);
 
+/* These cases cover the immediate delete path; convos.trash.spec.js covers the trash. */
+const priorTrashRetention = process.env.TRASH_RETENTION_DAYS;
+process.env.TRASH_RETENTION_DAYS = '0';
 const priorLimitMessageIp = process.env.LIMIT_MESSAGE_IP;
 const priorLimitMessageUser = process.env.LIMIT_MESSAGE_USER;
 process.env.LIMIT_MESSAGE_IP = 'true';
@@ -125,6 +128,8 @@ describe('Convos Routes', () => {
   });
 
   afterAll(() => {
+    if (priorTrashRetention == null) delete process.env.TRASH_RETENTION_DAYS;
+    else process.env.TRASH_RETENTION_DAYS = priorTrashRetention;
     if (priorLimitMessageIp == null) delete process.env.LIMIT_MESSAGE_IP;
     else process.env.LIMIT_MESSAGE_IP = priorLimitMessageIp;
     if (priorLimitMessageUser == null) delete process.env.LIMIT_MESSAGE_USER;
@@ -2184,6 +2189,18 @@ describe('Convos Routes', () => {
       expect(getConvosByCursor).toHaveBeenCalledWith(
         'test-user-123',
         expect.objectContaining({ sortBy: 'title', sortDirection: 'asc' }),
+      );
+    });
+
+    it('forwards the importance ordering and refreshes before listing', async () => {
+      const { refreshConvoImportanceScores } = require('~/models');
+      const response = await request(app).get('/api/convos').query({ sortBy: 'importance' });
+
+      expect(response.status).toBe(200);
+      expect(refreshConvoImportanceScores).toHaveBeenCalledWith('test-user-123');
+      expect(getConvosByCursor).toHaveBeenCalledWith(
+        'test-user-123',
+        expect.objectContaining({ sortBy: 'importance' }),
       );
     });
 

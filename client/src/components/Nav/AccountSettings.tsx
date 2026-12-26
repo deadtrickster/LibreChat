@@ -1,7 +1,8 @@
-import { memo, useRef } from 'react';
+import { memo, useRef, useState } from 'react';
 import { useSetAtom } from 'jotai';
 import { useSetRecoilState } from 'recoil';
 import * as Menu from '@ariakit/react/menu';
+import { useNavigate } from 'react-router-dom';
 import { GearIcon, Avatar, TooltipAnchor, useMenuEscape } from '@librechat/client';
 import {
   ChevronRight,
@@ -12,14 +13,18 @@ import {
   LogOut,
   Scale,
   ShieldCheck,
+  Trash2,
+  Users,
 } from 'lucide-react';
+import { TrashModal } from '~/components/Nav/SettingsTabs/Data/TrashModal';
 import { filesDialogTriggerAtom, showFilesDialogAtom } from '~/store/filesDialog';
+import { useGetStartupConfig, useSocialEnabled } from '~/data-provider';
 import useDirection, { inlineSide } from '~/hooks/Nav/useDirection';
 import SidebarIcon from '~/components/UnifiedSidebar/icons/Icon';
-import { useGetStartupConfig } from '~/data-provider';
 import { useAuthContext } from '~/hooks/AuthContext';
 import { openInNewTab, policyUrls } from '~/utils';
 import { openSettingsAtom } from './Settings';
+import type { NavLink } from '~/common';
 import { useLocalize } from '~/hooks';
 import store from '~/store';
 
@@ -101,7 +106,16 @@ function HelpSubmenu({
   );
 }
 
-function AccountSettings({ collapsed = false }: { collapsed?: boolean }) {
+function AccountSettings({
+  collapsed = false,
+  panels = [],
+  onOpenPanel,
+}: {
+  collapsed?: boolean;
+  /** Sidebar panels opened from this menu rather than from the rail. */
+  panels?: NavLink[];
+  onOpenPanel?: (id: string) => void;
+}) {
   const localize = useLocalize();
   const { user, logout } = useAuthContext();
   const { data: startupConfig } = useGetStartupConfig();
@@ -110,6 +124,9 @@ function AccountSettings({ collapsed = false }: { collapsed?: boolean }) {
   const setShowFiles = useSetAtom(showFilesDialogAtom);
   const setFilesDialogTrigger = useSetAtom(filesDialogTriggerAtom);
   const setShowShortcutsDialog = useSetRecoilState(store.showShortcutsDialog);
+  const [showTrash, setShowTrash] = useState(false);
+  const socialEnabled = useSocialEnabled();
+  const navigate = useNavigate();
   const accountSettingsButtonRef = useRef<HTMLButtonElement>(null);
   /** The collapsed rail opens the menu beside it, toward the content. */
   const railSide = inlineSide(useDirection(), 'end');
@@ -134,7 +151,7 @@ function AccountSettings({ collapsed = false }: { collapsed?: boolean }) {
             aria-label={localize('com_nav_account_settings')}
             data-testid="nav-user"
             data-icon-motion="avatar"
-            className="hover:bg-surface-nav-hover aria-[expanded=true]:bg-surface-nav-selected duration-theme-fast relative flex h-9 w-9 items-center rounded-lg ps-1 transition-colors ease-out motion-reduce:transition-none"
+            className={`hover:bg-surface-nav-hover aria-[expanded=true]:bg-surface-nav-selected duration-theme-fast relative flex h-9 w-9 items-center rounded-lg ps-1 transition-colors ease-out motion-reduce:transition-none${collapsed ? ' max-lg:size-10 pointer-coarse:size-10' : ''}`}
           >
             <div className="size-7 shrink-0">
               <div className="relative flex">
@@ -188,6 +205,14 @@ function AccountSettings({ collapsed = false }: { collapsed?: boolean }) {
             privacyPolicyURL={privacyPolicyUrl}
             onShowShortcuts={() => setShowShortcutsDialog(true)}
           />
+          <Menu.MenuItem
+            onClick={() => setShowTrash(true)}
+            className="select-item text-sm"
+            data-testid="nav-trash"
+          >
+            <Trash2 className="icon-md" aria-hidden="true" />
+            {localize('com_nav_trash')}
+          </Menu.MenuItem>
 
           <Menu.MenuItem
             onClick={() => {
@@ -203,6 +228,37 @@ function AccountSettings({ collapsed = false }: { collapsed?: boolean }) {
             <Files className="icon-md" aria-hidden="true" />
             {localize('com_nav_my_files')}
           </Menu.MenuItem>
+          {socialEnabled && (
+            <Menu.MenuItem
+              onClick={() => navigate('/contacts')}
+              className="select-item text-sm"
+              data-testid="nav-contacts"
+            >
+              <Users className="icon-md" aria-hidden="true" />
+              {localize('com_social_contacts')}
+            </Menu.MenuItem>
+          )}
+          {onOpenPanel != null && panels.length > 0 && (
+            <>
+              <Menu.MenuSeparator className="bg-surface-hover -mx-1 my-1 h-px border-0" />
+              {panels.map((panel) => {
+                const Icon = panel.icon;
+                return (
+                  <Menu.MenuItem
+                    key={panel.id}
+                    onClick={() => onOpenPanel(panel.id)}
+                    disabled={panel.disabled}
+                    className="select-item text-sm"
+                    data-testid={`nav-menu-panel-${panel.id}`}
+                  >
+                    <Icon className="icon-md" aria-hidden="true" />
+                    {localize(panel.title)}
+                  </Menu.MenuItem>
+                );
+              })}
+              <Menu.MenuSeparator className="bg-surface-hover -mx-1 my-1 h-px border-0" />
+            </>
+          )}
           <Menu.MenuItem
             onClick={() => openSettings({ trigger: accountSettingsButtonRef.current })}
             className="select-item text-sm"
@@ -218,6 +274,13 @@ function AccountSettings({ collapsed = false }: { collapsed?: boolean }) {
           </Menu.MenuItem>
         </Menu.MenuGroup>
       </Menu.Menu>
+      {showTrash && (
+        <TrashModal
+          open={showTrash}
+          onOpenChange={setShowTrash}
+          triggerRef={accountSettingsButtonRef}
+        />
+      )}
     </Menu.MenuProvider>
   );
 }

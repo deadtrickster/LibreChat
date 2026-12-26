@@ -93,7 +93,7 @@ const toneClasses = {
 
 const segmentSizeClasses = {
   default: 'h-[2.125rem] px-4 text-sm',
-  sm: 'h-7 px-2.5 text-xs',
+  sm: 'h-7 px-2.5 text-xs touch:h-10',
   lg: 'h-10 px-4 text-sm',
 } as const;
 

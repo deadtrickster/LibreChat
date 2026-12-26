@@ -1,10 +1,10 @@
 import { useMemo } from 'react';
-import { Feather } from 'lucide-react';
 import { isAgentsEndpoint } from 'librechat-data-provider';
 import { ProviderIcon, useImageLoad } from '@librechat/client';
 import type * as t from 'librechat-data-provider';
 import { ResolvedProviderIcon } from '~/components/Endpoints/ResolvedProviderIcon';
 import { useProviderIcon, resolveFallbackProvider } from '~/hooks/Endpoint';
+import LetichatMark from '~/components/Brand/LetichatMark';
 import ConvoIconURL from '~/components/Endpoints/ConvoIconURL';
 import { cn, getIconEndpoint } from '~/utils';
 import { isImageURL } from '~/utils/icons';
@@ -50,12 +50,12 @@ function AgentAvatar({
         aria-label={agentName}
         className="inline-flex h-full w-full items-center justify-center"
       >
-        <Feather className={className} size={size} aria-hidden="true" />
+        <LetichatMark className={className} size={size} aria-hidden="true" />
       </span>
     );
   }
 
-  return <Feather className={cn('icon-2xl', className)} size={size} aria-hidden="true" />;
+  return <LetichatMark className={cn('icon-2xl', className)} size={size} aria-hidden="true" />;
 }
 
 export default function ConvoIcon({

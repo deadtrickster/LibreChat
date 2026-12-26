@@ -2,7 +2,7 @@ import { atom } from 'recoil';
 import { SettingsViews, LocalStorageKeys } from 'librechat-data-provider';
 import type { TOptionSettings } from '~/common';
 import { CHAT_TITLE_IN_TAB_KEY } from '~/utils/documentTitle';
-import { isDrawerViewport } from '~/utils/breakpoints';
+import { isDrawerViewport, isShortLandscapeViewport } from '~/utils/breakpoints';
 import { atomWithLocalStorage } from '~/store/utils';
 import { STTEndpoints } from '~/common';
 
@@ -23,6 +23,10 @@ const normalizeSavedSpeechEngine = (
   return legacyExternalEngines.has(engine) ? STTEndpoints.external : STTEndpoints.browser;
 };
 
+function isTouchDevice(): boolean {
+  return typeof window !== 'undefined' && !!window.matchMedia?.('(pointer: coarse)').matches;
+}
+
 // Static atoms without localStorage
 const staticAtoms = {
   optionSettings: atom<TOptionSettings>({ key: 'optionSettings', default: {} }),
@@ -38,14 +42,15 @@ const localStorageAtoms = {
   // General settings
   sidebarExpanded: atomWithLocalStorage(
     'unifiedSidebarExpanded',
-    !isDrawerViewport(),
+    !isDrawerViewport() && !isShortLandscapeViewport(),
     /**
      * The mobile drawer covers the viewport, so a persisted open state would
      * launch the app into the navigation instead of the conversation.
      * Normalized during atom initialization so the closed state reaches the
-     * first paint rather than animating shut after it.
+     * first paint rather than animating shut after it. A phone held sideways opens on the chat
+     * too: the panel would leave it a strip beside the rail.
      */
-    (saved) => (isDrawerViewport() ? false : saved),
+    (saved) => (isDrawerViewport() || isShortLandscapeViewport() ? false : saved),
   ),
   enableUserMsgMarkdown: atomWithLocalStorage<boolean>(
     LocalStorageKeys.ENABLE_USER_MSG_MARKDOWN,
@@ -95,6 +100,11 @@ const localStorageAtoms = {
    */
   mobileDrawerStrip: atomWithLocalStorage('mobileDrawerStrip', false),
   showFooter: atomWithLocalStorage('showFooter', true),
+  /**
+   * Whether the sidebar rail shows a word under each icon. A touch screen has no hover to show
+   * the tooltips, so it starts with the labels on.
+   */
+  railLabels: atomWithLocalStorage('railLabels', isTouchDevice()),
 
   // Commands settings
   atCommand: atomWithLocalStorage('atCommand', true),
@@ -112,6 +122,8 @@ const localStorageAtoms = {
   languageSTT: atomWithLocalStorage('languageSTT', ''),
   autoTranscribeAudio: atomWithLocalStorage('autoTranscribeAudio', false),
   autoSendText: atomWithLocalStorage('autoSendText', -1),
+  /** Null follows the device: on for touch screens, off with a mouse. */
+  sendOnRelease: atomWithLocalStorage<boolean | null>('sendOnRelease', null),
 
   textToSpeech: atomWithLocalStorage('textToSpeech', true),
   engineTTS: atomWithLocalStorage('engineTTS', 'browser', (engine) =>
@@ -123,6 +135,13 @@ const localStorageAtoms = {
   automaticPlayback: atomWithLocalStorage('automaticPlayback', false),
   playbackRate: atomWithLocalStorage<number | null>('playbackRate', null),
   cacheTTS: atomWithLocalStorage('cacheTTS', true),
+  /** Persona replies read aloud as they arrive; on by default where the screen is touched. */
+  personaAutoRead: atomWithLocalStorage('personaAutoRead', isTouchDevice()),
+  /** Per-conversation override of `personaAutoRead`, by conversation id. */
+  personaAutoReadByConversation: atomWithLocalStorage<Record<string, boolean>>(
+    'personaAutoReadByConversation',
+    {},
+  ),
 
   // Account settings
   UsernameDisplay: atomWithLocalStorage('UsernameDisplay', true),

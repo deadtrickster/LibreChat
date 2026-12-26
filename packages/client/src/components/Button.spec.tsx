@@ -484,4 +484,13 @@ describe('Button', () => {
     expect(cn(buttonVariants({ variant: 'section-header' }))).not.toContain('popup-open:');
     expect(cn(buttonVariants({ variant: 'disclosure' }))).not.toContain('popup-open:');
   });
+
+  it('gives the message toolbar a 40px target on a touch screen only', () => {
+    for (const variant of ['message-hover', 'message-hover-reveal'] as const) {
+      const classes = cn(buttonVariants({ variant }));
+      expect(classes).toContain('touch:min-h-theme-control-touch');
+      expect(classes).toContain('touch:min-w-theme-control-touch');
+      expect(classes).toContain('p-1.5');
+    }
+  });
 });

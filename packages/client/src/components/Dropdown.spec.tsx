@@ -49,6 +49,28 @@ describe('Dropdown accessible name', () => {
   });
 });
 
+describe('Dropdown empty-string option', () => {
+  it('shows the label of the option whose value is the empty string', () => {
+    // The speech Language list stores auto-detect as `''`; reading `''` as "nothing chosen"
+    // drew a blank trigger at every width.
+    render(
+      <Dropdown
+        value=""
+        options={[{ value: '', label: 'Auto detect' }, ...OPTIONS]}
+        ariaLabel="Language"
+      />,
+    );
+
+    expect(screen.getByRole('combobox', { name: 'Language' })).toHaveTextContent('Auto detect');
+  });
+
+  it('still shows the placeholder when nothing is chosen and no option is the empty string', () => {
+    render(<Dropdown value="" options={OPTIONS} ariaLabel="Clock Format" placeholder="Pick one" />);
+
+    expect(screen.getByRole('combobox', { name: 'Clock Format' })).toHaveTextContent('Pick one');
+  });
+});
+
 describe('Dropdown shape', () => {
   const trigger = () => screen.getByRole('combobox', { name: 'Clock Format' });
 

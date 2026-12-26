@@ -10,6 +10,8 @@ import type {
 import type { TranslationKeys } from '@librechat/client';
 import type { NamedExoticComponent } from 'react';
 import { parseToolName, getToolDisplayLabel } from '../../core/parts/toolLabels';
+import type { ToolLabelTitles } from '../../core/parts/toolLabels';
+import { useMessagePartsHost } from '../../react/host';
 import { getRunStepDurationLabels } from '../messages/duration';
 import ToolIcon, { getToolIconType } from './ToolIcon';
 
@@ -67,10 +69,15 @@ export function parseDigestSummary(summary: string): DigestTally {
   return { entries, more: more == null ? 0 : Number(more[1]) };
 }
 
-function tallyLabel(name: string, localize: Localize, serverNames?: readonly string[]): string {
+function tallyLabel(
+  name: string,
+  localize: Localize,
+  serverNames?: readonly string[],
+  titles?: ToolLabelTitles,
+): string {
   return name === 'text'
     ? localize('com_ui_subagent_progress_reply')
-    : getToolDisplayLabel(name, localize, serverNames);
+    : getToolDisplayLabel(name, localize, serverNames, titles);
 }
 
 /**
@@ -82,6 +89,7 @@ export function localizeDigestSummary(
   summary: string,
   localize: Localize,
   serverNames?: readonly string[],
+  titles?: ToolLabelTitles,
 ): string {
   const nested = NESTED_SUMMARY.exec(summary);
   if (nested != null) {
@@ -89,7 +97,7 @@ export function localizeDigestSummary(
   }
   const { entries, more } = parseDigestSummary(summary);
   const parts = entries.map(({ name, count }) => {
-    const label = tallyLabel(name, localize, serverNames);
+    const label = tallyLabel(name, localize, serverNames, titles);
     return count > 1 ? `${label} ×${count}` : label;
   });
   if (more > 0) {
@@ -164,6 +172,7 @@ function ToolStack({
 
 function Chips({ tally, servers }: { tally: DigestTally; servers: Servers }): React.JSX.Element {
   const localize = useLocalize();
+  const { labelTitles } = useMessagePartsHost().useToolCallChrome();
   return (
     <span className="flex min-w-0 flex-wrap items-center gap-1.5 py-1">
       {tally.entries.map(({ name, count }) => (
@@ -174,7 +183,7 @@ function Chips({ tally, servers }: { tally: DigestTally; servers: Servers }): Re
           <span className="flex size-3.5 items-center justify-center" aria-hidden="true">
             <ToolGlyph name={name} servers={servers} />
           </span>
-          <span className="truncate">{tallyLabel(name, localize, servers.names)}</span>
+          <span className="truncate">{tallyLabel(name, localize, servers.names, labelTitles)}</span>
           {count > 1 && (
             <span className="text-text-primary font-semibold tabular-nums">{count}</span>
           )}
@@ -244,6 +253,7 @@ function TimelineRow({
   const localize = useLocalize();
   const { i18n } = useTranslation();
   const serverNames = servers.names;
+  const { labelTitles } = useMessagePartsHost().useToolCallChrome();
   const { node } = row.entry;
   const tally = node.summary == null ? undefined : parseDigestSummary(node.summary);
   const nestedSummary = node.summary != null && NESTED_SUMMARY.test(node.summary);
@@ -273,7 +283,7 @@ function TimelineRow({
       more = Math.max(0, total - 1);
     } else {
       label =
-        node.summary == null ? '' : localizeDigestSummary(node.summary, localize, serverNames);
+        node.summary == null ? '' : localizeDigestSummary(node.summary, localize, serverNames, labelTitles);
     }
   } else if (node.kind === 'text') {
     names = ['text'];
@@ -282,7 +292,7 @@ function TimelineRow({
     );
   } else {
     names = [node.name ?? ''];
-    label = node.label ?? getToolDisplayLabel(node.name ?? '', localize, serverNames);
+    label = node.label ?? getToolDisplayLabel(node.name ?? '', localize, serverNames, labelTitles);
   }
 
   const duration = node.ms == null ? undefined : getRunStepDurationLabels(node.ms, i18n.language);
@@ -325,7 +335,7 @@ function TimelineRow({
           )}
           {nestedSummary && node.summary != null && (
             <span className="text-text-tertiary shrink-0">
-              {localizeDigestSummary(node.summary, localize, serverNames)}
+              {localizeDigestSummary(node.summary, localize, serverNames, labelTitles)}
             </span>
           )}
           {node.kind === 'text' && node.chars != null && (

@@ -31,6 +31,7 @@ import type {
   UpstreamTokenProviderResolver,
 } from '~/mcp/oauth/obo';
 import type { AuthIdentityContext } from '~/utils/identity';
+import type { McpResourceFile } from '../resourceFiles';
 import type { GraphTokenResolver } from '~/utils/graph';
 import type { FlowStateManager } from '~/flow/manager';
 import type { RequestBody } from '~/types/http';
@@ -67,6 +68,9 @@ export interface LCFunctionTool {
   /** Raw upstream tool name when the model-facing key stripped a redundant
    *  server-name prefix — tool calls must send THIS name to the server. */
   serverToolName?: string;
+  /** Display name the server advertises for the tool (`title`, else `annotations.title`).
+   *  Read by the chat UI only; providers reject it inside a tool definition. */
+  title?: string;
 }
 
 export type LCAvailableTools = Record<string, LCFunctionTool>;
@@ -92,6 +96,8 @@ export type ResourceBody = {
   text?: string;
   image?: ImageContent;
   binaryBytes?: number;
+  /** The raw base64 body, when the resource carried one. */
+  blob?: string;
 };
 export type { TextContent, ImageContent, EmbeddedResource, ResourceLink, AudioContent };
 export type MCPToolCallResponse =
@@ -171,6 +177,8 @@ export type Artifacts =
       mcp_files?: TFile[];
       session_id?: string;
       file_ids?: string[];
+      /** Model and source files an MCP tool returned as resources, saved as attachments. */
+      resourceFiles?: McpResourceFile[];
     }
   | undefined;
 

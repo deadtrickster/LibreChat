@@ -85,8 +85,9 @@ const conversationByIndex = atomFamily<TConversation | null, string | number>({
           /** Mirror, not navigation: Back-worthy entries are minted by real
            * `navigate()` calls (useNewConvo), and in-place writers like
            * ProjectLandingChip deliberately replace. Pushing here buried the
-           * Back target under one inert entry per draft edit. */
-          window.history.replaceState({}, '', url);
+           * Back target under one inert entry per draft edit. The router's state stays, or
+           * it loses the entry's index. */
+          window.history.replaceState(window.history.state, '', url);
         }
       });
     },

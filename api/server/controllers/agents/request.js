@@ -66,6 +66,7 @@ const {
   getSteerRecoveryFailure,
   deleteAgentCheckpoint,
   createMCPRuntimeRequestBody,
+  isLetibotFollowRequest,
   resolveRunCodeWorkspaces,
   logGenerationStartFailure,
   isAgentEventRetentionActive,
@@ -77,6 +78,7 @@ const {
   findAgentEventAppliedAction,
   createAgentEventActionRecorder,
   canEventActorPause,
+  isAskUserQuestionAdminDisabled,
   resolveAgentTurnExecutionPlan,
   logAgentMemorySnapshot,
   getCodeWorkspaceSelectionErrorDetails,
@@ -136,6 +138,10 @@ const {
 const { logViolation } = require('~/cache');
 const { recordScheduleOutcome, isScheduleLive } = require('~/server/services/Schedules');
 const settleTriggeredRun = require('~/server/services/Events/settle');
+/** The run sees only the MCP runtime's body, never the chat request: a letibot follow-on turn,
+ *  which the request marks, carries its marker on that body or the endpoint is asked for a prompt. */
+const withFollowMarker = (body, req) =>
+  isLetibotFollowRequest(req.body) ? { ...body, letibot: req.body.letibot } : body;
 const {
   saveMessage,
   getPersistedPrivateTextId,
@@ -1843,18 +1849,21 @@ async function continueRequest({
       getEpoch: () => GenerationJobManager.getGenerationEpoch(streamId),
       getJob: () => GenerationJobManager.getJob(streamId),
     }));
-    const mcpRequestBody = createMCPRuntimeRequestBody({
-      messageId: preallocatedResponseMessageId,
-      conversationId: effectiveConversationId,
-      codeEnvironmentMode: req.body.codeEnvironmentMode,
-      codeWorkspaces: resolveRunCodeWorkspaces({
+    const mcpRequestBody = withFollowMarker(
+      createMCPRuntimeRequestBody({
+        messageId: preallocatedResponseMessageId,
         conversationId: effectiveConversationId,
-        requestedSelections: req.body.codeWorkspaces,
-        conversation: req.resolvedConversation,
+        codeEnvironmentMode: req.body.codeEnvironmentMode,
+        codeWorkspaces: resolveRunCodeWorkspaces({
+          conversationId: effectiveConversationId,
+          requestedSelections: req.body.codeWorkspaces,
+          conversation: req.resolvedConversation,
+        }),
+        parentMessageId:
+          editedContent != null ? preallocatedResponseMessageId : preallocatedUserMessageId,
       }),
-      parentMessageId:
-        editedContent != null ? preallocatedResponseMessageId : preallocatedUserMessageId,
-    });
+      req,
+    );
     logger.debug(`[ResumableAgentController] Creating job`, {
       streamId,
       conversationId,
@@ -2338,15 +2347,18 @@ async function continueRequest({
     });
     startupTelemetry?.mark('client_initialized');
     client = result.client;
-    const normalizedMCPRequestBody = createMCPRuntimeRequestBody({
-      messageId: mcpRequestBody.messageId,
-      conversationId: mcpRequestBody.conversationId,
-      codeEnvironmentMode: req.body.codeEnvironmentMode,
-      codeWorkspaces: req.body.codeWorkspaces,
-      ...(Object.prototype.hasOwnProperty.call(mcpRequestBody, 'parentMessageId') && {
-        parentMessageId: mcpRequestBody.parentMessageId,
+    const normalizedMCPRequestBody = {
+      ...createMCPRuntimeRequestBody({
+        messageId: mcpRequestBody.messageId,
+        conversationId: mcpRequestBody.conversationId,
+        codeEnvironmentMode: req.body.codeEnvironmentMode,
+        codeWorkspaces: req.body.codeWorkspaces,
+        ...(Object.prototype.hasOwnProperty.call(mcpRequestBody, 'parentMessageId') && {
+          parentMessageId: mcpRequestBody.parentMessageId,
+        }),
       }),
-    });
+      ...(mcpRequestBody.letibot !== undefined && { letibot: mcpRequestBody.letibot }),
+    };
     const initializedMetadata = getInitializedAgentJobMetadata(
       req,
       mcpRequestBody,
@@ -2423,7 +2435,14 @@ async function continueRequest({
       client?.options?.agent,
       ...(client?.agentConfigs?.values?.() ?? []),
     ].filter(Boolean);
-    const eventActorMayPause = canEventActorPause(req, eventActorAgents);
+    /* Ask is offered by default only on a person's own turn: a scheduled fire or an agent
+     * trigger has nobody to answer, so there only an agent that declares ask may pause. */
+    const askDefaultOn = scheduleId == null && req._isAgentTrigger !== true;
+    const eventActorMayPause =
+      canEventActorPause(req, eventActorAgents) ||
+      (askDefaultOn &&
+        !isAskUserQuestionAdminDisabled(req.config) &&
+        eventActorAgents.length > 0);
     const turnExecutionPlan = resolveAgentTurnExecutionPlan({
       conversationId,
       parentMessageId,
@@ -3326,6 +3345,12 @@ async function continueRequest({
             ...(stepLimitReached && {
               finish_reason: Constants.TOOL_CALL_LIMIT_FINISH_REASON,
             }),
+            /** The same mark the abort route writes, so a stopped turn reads as stopped
+             *  whichever of the two saves lands last. */
+            ...(terminalWasAborted &&
+              !stepLimitReached && {
+                finish_reason: 'incomplete',
+              }),
           },
           {
             context: responseIsUnfinished
@@ -3443,6 +3468,7 @@ async function continueRequest({
               ...(stepLimitReached && {
                 finish_reason: Constants.TOOL_CALL_LIMIT_FINISH_REASON,
               }),
+              ...(terminalWasAborted && !stepLimitReached && { finish_reason: 'incomplete' }),
             },
             ...(pendingSteers.length > 0 && { pendingSteers }),
             ...(promotedSteers.length > 0 && { promotedSteers }),

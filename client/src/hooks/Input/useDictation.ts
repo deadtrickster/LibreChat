@@ -1,10 +1,28 @@
 import { useRef, useMemo, useState, useEffect, useCallback } from 'react';
 import { useToastContext } from '@librechat/client';
 import { isFocusedChatPane } from '@librechat/chat';
+import type { MicError } from './useSpeechToTextExternal';
 import type { TAskFunction } from '~/common';
+import { MAX_TAKE_SECONDS } from './pushToTalk';
 import useSpeechToText from './useSpeechToText';
 import { globalAudioId } from '~/common';
 import useLocalize from '../useLocalize';
+
+/** A take added to the draft it was spoken into: one space between, never a replacement. */
+export function appendDictation(existing: string, text: string): string {
+  const draft = existing.replace(/\s+$/, '');
+  if (draft === '') {
+    return text;
+  }
+  const take = text.replace(/^\s+/, '');
+  return take === '' ? draft : `${draft} ${take}`;
+}
+
+/** A transcript worth sending: at least two letters or digits. Less is a cough or the engine's
+ *  noise, and it stays in the composer for the person to keep or clear. */
+export function isSendableTranscript(text: string): boolean {
+  return (text.match(/[\p{L}\p{N}]/gu) ?? []).length >= 2;
+}
 
 /** How the in-flight transcription should be spent once recording ends. */
 type StopMode = 'compose' | 'send' | 'cancel';
@@ -43,6 +61,10 @@ export interface Dictation {
   stopToComposer: () => void;
   /** Transcribe and send in one action. */
   stopAndSend: () => void;
+  /** End the take the way the mic button's release does: send or compose, per the setting. */
+  finish: () => void;
+  /** Why the microphone could not be opened on the last start. */
+  micError: MicError | null;
 }
 
 /**
@@ -67,6 +89,9 @@ export default function useDictation({
   speechToText,
   shortcut = true,
   index = 0,
+  sendOnRelease = false,
+  maxSeconds = MAX_TAKE_SECONDS,
+  sttPrompt,
 }: {
   ask: TAskFunction;
   /** Optional host route for a take that completes while generation is active. */
@@ -92,6 +117,12 @@ export default function useDictation({
   shortcut?: boolean;
   /** The chat pane this composer belongs to; only the focused pane answers the shortcut. */
   index?: number;
+  /** Releasing the mic button sends the take instead of leaving it in the composer. */
+  sendOnRelease?: boolean;
+  /** A take stops by itself after this many seconds. */
+  maxSeconds?: number;
+  /** Names Whisper should spell for this take: the chat's personas and its bot. */
+  sttPrompt?: () => string | null | undefined;
 }): Dictation {
   const { setValue, reset, getValues } = methods;
   const localize = useLocalize();
@@ -133,6 +164,11 @@ export default function useDictation({
       if (spentRef.current || !text) {
         return;
       }
+      if (!isSendableTranscript(text)) {
+        spentRef.current = true;
+        setValue('text', text, { shouldValidate: true });
+        return;
+      }
       if (disabledRef.current) {
         /** Retain the transcript for manual send; lifting the hold must not replay this take. */
         spentRef.current = true;
@@ -169,7 +205,7 @@ export default function useDictation({
       reset({ text: '' });
       existingTextRef.current = '';
     },
-    [ask, reset, showToast, localize],
+    [ask, reset, setValue, showToast, localize],
   );
   const onTranscriptionComplete = useCallback(
     (text: string, takeId?: number) => {
@@ -191,8 +227,9 @@ export default function useDictation({
         return;
       }
 
-      /* Both engines report only the dictated words, not the draft before them. */
-      const finalText = existingTextRef.current ? `${existingTextRef.current} ${text}` : text;
+      /* Both engines report only the dictated words, not the draft before them: a take is
+         appended to the draft it was spoken into. */
+      const finalText = appendDictation(existingTextRef.current, text);
 
       if (mode === 'compose' && !autoSendEnabled) {
         if (finalText) {
@@ -218,7 +255,7 @@ export default function useDictation({
       if (text) {
         heardRef.current = true;
       }
-      setValue('text', existingTextRef.current ? `${existingTextRef.current} ${text}` : text, {
+      setValue('text', appendDictation(existingTextRef.current, text), {
         shouldValidate: true,
       });
     },
@@ -231,8 +268,21 @@ export default function useDictation({
       setSettling(false);
     }
   }, []);
-  const { isListening, isLoading, startRecording, stopRecording, abortRecording, unavailable } =
-    useSpeechToText(setText, onTranscriptionComplete, onTranscriptionSettled, autoSendText);
+  const {
+    isListening,
+    isLoading,
+    startRecording,
+    stopRecording,
+    abortRecording,
+    unavailable,
+    micError,
+  } = useSpeechToText(
+    setText,
+    onTranscriptionComplete,
+    onTranscriptionSettled,
+    autoSendText,
+    sttPrompt,
+  );
 
   const active = isListening === true;
   /* With Auto-transcribe on, the browser's recognizer listens on after a sent take, and would
@@ -357,6 +407,27 @@ export default function useDictation({
 
   const stopToComposer = useCallback(() => stopWith('compose'), [stopWith]);
   const stopAndSend = useCallback(() => stopWith('send'), [stopWith]);
+  const finish = useCallback(
+    () => stopWith(sendOnRelease ? 'send' : 'compose'),
+    [sendOnRelease, stopWith],
+  );
+
+  /* A held button or a forgotten toggle must not record forever. Once per take. */
+  const limitedTakeRef = useRef(-1);
+  useEffect(() => {
+    if (!active || maxSeconds <= 0 || elapsed < maxSeconds) {
+      return;
+    }
+    if (limitedTakeRef.current === takeIdRef.current) {
+      return;
+    }
+    limitedTakeRef.current = takeIdRef.current;
+    showToast({
+      message: localize('com_ui_speech_max_length', { 0: String(maxSeconds) }),
+      status: 'info',
+    });
+    finish();
+  }, [active, elapsed, maxSeconds, finish, showToast, localize]);
 
   useEffect(() => {
     if (!shortcut) {
@@ -404,6 +475,8 @@ export default function useDictation({
       cancel,
       stopToComposer,
       stopAndSend,
+      finish,
+      micError: micError ?? null,
     }),
     [
       active,
@@ -422,6 +495,8 @@ export default function useDictation({
       cancel,
       stopToComposer,
       stopAndSend,
+      finish,
+      micError,
     ],
   );
 }

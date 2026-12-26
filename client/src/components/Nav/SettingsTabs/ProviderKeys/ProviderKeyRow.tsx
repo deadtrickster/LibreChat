@@ -81,6 +81,7 @@ export default function ProviderKeyRow({
           userProvideURL={
             archive?.userProvideURL ?? getEndpointField(endpointsConfig, endpoint, 'userProvideURL')
           }
+          letibotPairing={getEndpointField(endpointsConfig, endpoint, 'letibotPairing')}
           userProvideAccessKeyId={getEndpointField(
             endpointsConfig,
             endpoint,

@@ -54,7 +54,7 @@ export const composerSubmitClasses = (): string =>
     'size-theme-control touch:size-theme-control-touch',
     'rounded-theme-composer-action bg-surface-inverted p-theme-compact text-text-inverted',
     'outline-offset-4 transition-[color,background-color,border-color,opacity] duration-theme-normal motion-reduce:transition-none',
-    'disabled:cursor-not-allowed disabled:text-text-secondary disabled:opacity-10',
+    'disabled:cursor-not-allowed disabled:text-text-secondary disabled:opacity-40',
     disabledFillClasses,
   );
 

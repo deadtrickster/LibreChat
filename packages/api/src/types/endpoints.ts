@@ -30,6 +30,12 @@ export type GetUserKeyValuesFunction = (params: {
   name: string;
 }) => Promise<UserKeyValues>;
 
+/** Function type for getting a stored user key's expiry: a date, `'never'`, or `null` when unset. */
+export type GetUserKeyExpiryFunction = (params: {
+  userId: string;
+  name: string;
+}) => Promise<{ expiresAt: Date | 'never' | null }>;
+
 /**
  * Database methods required for endpoint initialization
  * These are passed in at invocation time to allow for dependency injection
@@ -60,6 +66,12 @@ interface InitializeParamsBase {
   inferenceParameters?: Record<string, unknown>;
   /** Database methods for user key operations */
   db: EndpointDbMethods;
+  /**
+   * A call no person is waiting on (title, memory, compaction, labels). A self-hosted
+   * model server is asked to schedule it behind interactive turns; a cloud endpoint is
+   * never marked.
+   */
+  background?: boolean;
   /**
    * Catalog client and cache for checking a stored reasoning effort against the selected
    * OpenRouter model. Omitted, no check is made and the stored effort is sent as saved.

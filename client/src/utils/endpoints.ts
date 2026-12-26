@@ -97,6 +97,21 @@ export function mapEndpoints(endpointsConfig: t.TEndpointsConfig) {
   );
 }
 
+/** Whether the server has any provider greyed out right now, which is what makes the picker worth
+ *  asking again: a provider the server re-probes can come back with nobody reloading the page.
+ *  Read from the endpoint config, or from the rows it was mapped into: a query's interval sees
+ *  whichever the observer hands it. */
+export function anyEndpointUnavailable(endpoints: unknown): boolean {
+  if (endpoints == null || typeof endpoints !== 'object') {
+    return false;
+  }
+  return Object.values(endpoints).some(
+    (endpoint) =>
+      (endpoint as { availability?: { unavailable?: boolean } })?.availability?.unavailable ===
+      true,
+  );
+}
+
 const firstLocalConvoKey = LocalStorageKeys.LAST_CONVO_SETUP + '_0';
 
 /**

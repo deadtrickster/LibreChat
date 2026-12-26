@@ -216,6 +216,20 @@ function ExpandedPanel({
   const { active, setActive } = useActivePanel();
   const effectiveActive = resolveActivePanel(active, links);
   const isInsightsRoute = isPagePath(location.pathname, INSIGHTS_PATH);
+  /** Builder and library panels open from the account menu, so the rail keeps the daily ones. */
+  const railLinks = useMemo(() => links.filter((link) => !link.inMenu), [links]);
+  const menuLinks = useMemo(() => links.filter((link) => link.inMenu), [links]);
+  const openPanel = useCallback(
+    (id: string) => {
+      setActive(id);
+      if (!expanded) {
+        onExpand?.();
+      } else if (isInsightsRoute) {
+        onLeaveInsights?.();
+      }
+    },
+    [setActive, expanded, onExpand, isInsightsRoute, onLeaveInsights],
+  );
   /** The marketplace entry marks itself there, so no panel entry is current alongside it. */
   const isMarketplaceRoute = isPagePath(location.pathname, MARKETPLACE_PATH);
   const hasAgentsLink = links.some((link) => link.id === EModelEndpoint.agents);
@@ -235,9 +249,9 @@ function ExpandedPanel({
     if (!coreReady) {
       return [];
     }
-    let cutoff = links.length;
+    let cutoff = railLinks.length;
     if (!parametersReady) {
-      const tailIndex = links.findIndex(
+      const tailIndex = railLinks.findIndex(
         (link) => link.id === 'mcp-builder' || link.id === 'insights',
       );
       if (tailIndex >= 0) {
@@ -245,13 +259,13 @@ function ExpandedPanel({
       }
     }
     if (!mcpReady) {
-      const insightsIndex = links.findIndex((link) => link.id === 'insights');
+      const insightsIndex = railLinks.findIndex((link) => link.id === 'insights');
       if (insightsIndex >= 0) {
         cutoff = Math.min(cutoff, insightsIndex);
       }
     }
-    return cutoff === links.length ? links : links.slice(0, cutoff);
-  }, [coreReady, parametersReady, mcpReady, links]);
+    return cutoff === railLinks.length ? railLinks : railLinks.slice(0, cutoff);
+  }, [coreReady, parametersReady, mcpReady, railLinks]);
 
   const routePanel = workspacePanel(location.pathname);
   const selectedPanel = workspace ? routePanel : effectiveActive;
@@ -371,9 +385,22 @@ function ExpandedPanel({
             <Skeleton className={showLabels ? 'h-12 w-full rounded-xl' : 'h-9 w-9 rounded-lg'} />
           }
         >
-          <AccountSettings collapsed={!showLabels} />
+          <AccountSettings collapsed={!showLabels} panels={menuLinks} onOpenPanel={openPanel} />
         </Suspense>
       </div>
+      {/* The panel shortcuts find a panel by its rail button; a menu panel keeps a hidden one. */}
+      {menuLinks.map((link) => (
+        <button
+          key={link.id}
+          type="button"
+          hidden
+          tabIndex={-1}
+          data-testid={`nav-panel-${link.id}`}
+          aria-pressed={!isInsightsRoute && link.id === effectiveActive}
+          disabled={link.disabled}
+          onClick={() => openPanel(link.id)}
+        />
+      ))}
     </div>
   );
 }

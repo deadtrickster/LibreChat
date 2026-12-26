@@ -18,6 +18,7 @@ import useOpenConversationId from '~/hooks/Conversations/useOpenConversationId';
 import { runPlaygroundAction } from '~/components/Chat/Playground/state';
 import { useChatContext, useLiveAnnouncer } from '~/Providers';
 import { useLocalize, useNewConvo } from '~/hooks';
+import useTrashUndo from '~/hooks/Conversations/useTrashUndo';
 import { NotificationSeverity } from '~/common';
 
 export type ConvoMenuHandlers = {
@@ -80,18 +81,15 @@ function ConvoMenuController({
   const pinConvoMutation = usePinConversationMutation();
   const markUnreadMutation = useMarkConversationUnreadMutation();
 
+  const announceDelete = useTrashUndo();
   const deleteMutation = useDeleteConversationMutation({
-    onSuccess: () => {
+    onSuccess: (data) => {
       if (getOpenConversationId() === conversationId) {
         newConversation();
         navigate('/c/new', { replace: true });
       }
       retainView();
-      showToast({
-        message: localize('com_ui_convo_delete_success'),
-        severity: NotificationSeverity.SUCCESS,
-        showIcon: true,
-      });
+      announceDelete(data, conversationId ? [conversationId] : []);
     },
     onError: () => {
       showToast({

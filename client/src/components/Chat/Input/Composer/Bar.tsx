@@ -1,6 +1,6 @@
 import React, { memo, useRef, useMemo, useState, useCallback } from 'react';
 import * as Ariakit from '@ariakit/react';
-import { Mic, Check, Square, ChevronDown } from 'lucide-react';
+import { Check, ChevronDown } from 'lucide-react';
 import { ComposerTool as Tool } from '@librechat/chat/components';
 import { useElementSize, useElementSizeSelect } from '@librechat/chat/react';
 import { IconButton, TooltipAnchor, SendIcon, useMenuEscape } from '@librechat/client';
@@ -17,7 +17,9 @@ import { useBadgeRowContext } from '~/Providers';
 import TokenUsage from '../TokenUsage';
 import { useLocalize } from '~/hooks';
 import Thinking from './Thinking';
+import MicButton from './MicButton';
 import Palette from '../Palette';
+import LetibotVerbMenu from '~/components/Letibot/Verbs';
 import { cn } from '~/utils';
 
 /** Stable identity so the memo below is not defeated when tools are hidden. */
@@ -397,7 +399,7 @@ function Bar({
   };
 
   return (
-    <div ref={rootRef} className={barClass}>
+    <div ref={rootRef} className={barClass} data-composer-bar="">
       {/* Full-width rows, so the chips run right across the composer including
           the corner the `+` sits in. Labelled the same as the row below: one
           set of tools that happens to need two rows to fit.
@@ -459,6 +461,8 @@ function Bar({
             anchorRef={anchorRef}
           />
         </span>
+        {/* Session commands, on a letibot chat only: run from here or the header, never by typing. */}
+        <LetibotVerbMenu endpoint={endpoint} model={conversation?.model} anchorRef={anchorRef} />
         {/* A box rather than `contents` so it has something to move: the split
             only puts chips here when they all fit on this line, so wrapping as
             one unit and wrapping as siblings come to the same layout. */}
@@ -535,28 +539,7 @@ function Bar({
           <span role="status" aria-live="polite" className="sr-only">
             {dictationStatus}
           </span>
-          {showSpeech && (
-            <RoundButton
-              label={dictating ? localize('com_ui_stop') : localize('com_ui_use_micrphone')}
-              onClick={dictating ? dictation.stopToComposer : dictation.start}
-              unavailable={dictating ? null : dictation.unavailable}
-              /* Once the take is handed to the transcriber there is nothing left
-                 to stop, and pressing either of these again would only rewrite
-                 how a take that has already been committed gets spent. Cancel,
-                 on the `+`, stays live: an external transcription in flight can
-                 still be thrown away. */
-              disabled={
-                dictation.transcribing ||
-                (!dictating && (speechDisabled || dictation.startDisabled))
-              }
-            >
-              {dictating ? (
-                <Square className="size-4 fill-current" aria-hidden="true" />
-              ) : (
-                <Mic className="size-5" aria-hidden="true" />
-              )}
-            </RoundButton>
-          )}
+          {showSpeech && <MicButton dictation={dictation} disabled={speechDisabled} />}
           {dictating ? (
             <RoundButton
               primary

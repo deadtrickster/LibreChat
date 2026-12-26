@@ -1,17 +1,11 @@
 import { SettingsTabValues } from 'librechat-data-provider';
 import type { SettingEntry } from './types';
 import {
-  unseenTabBadgeAtom,
-  replyNotificationsAtom,
-  replyNotificationSoundAtom,
-  unlockReplyNotificationSound,
-  requestReplyNotificationPermission,
-} from '~/hooks';
-import {
   TextToSpeechSwitch,
   VoiceDropdown,
   CacheTTSSwitch,
   AutomaticPlaybackSwitch,
+  PersonaAutoReadSwitch,
   CloudBrowserVoicesSwitch,
   PlaybackRate,
 } from '../SettingsTabs/Speech/TTS';
@@ -21,8 +15,16 @@ import {
   AutoTranscribeAudioSwitch,
   AutoSendTextSelector,
   DecibelSelector,
+  SendOnReleaseSwitch,
 } from '../SettingsTabs/Speech/STT';
 import { EngineSTTSetting, EngineTTSSetting, SpeechInputPresetSetting } from './SpeechControls';
+import {
+  unseenTabBadgeAtom,
+  replyNotificationsAtom,
+  replyNotificationSoundAtom,
+  unlockReplyNotificationSound,
+  requestReplyNotificationPermission,
+} from '~/hooks';
 import EnableTwoFactorItem from '../SettingsTabs/Account/TwoFactorAuthentication';
 import NotificationPosition from '../SettingsTabs/General/NotificationPosition';
 import ClockFormatSelector from '../SettingsTabs/General/ClockFormatSelector';
@@ -31,6 +33,9 @@ import AnalyticsConsentToggle from '../SettingsTabs/Data/AnalyticsConsent';
 import WeekStartSelector from '../SettingsTabs/General/WeekStartSelector';
 import SavedMemories from '~/components/SidePanel/Memories/SavedMemories';
 import { autoScrollAtom, followResponseAtom } from '~/store/autoScroll';
+import PushNotifications from '../SettingsTabs/General/PushNotifications';
+import FamilySettings from '~/components/Assistant/FamilySettings';
+import LetibotSignalSchedules from '~/components/Letibot/Attention/Schedules';
 import { ArchiveAllChats } from '../SettingsTabs/Data/ArchiveAllChats';
 import { toggleControl, ThemeSetting, LangSetting } from './controls';
 import BackupCodesItem from '../SettingsTabs/Account/BackupCodesItem';
@@ -39,6 +44,7 @@ import { sessionRailAutoOpen } from '~/components/Chat/Session/state';
 import HandsFreeSwitch from '../SettingsTabs/Speech/HandsFreeSwitch';
 import Integrations from '../SettingsTabs/Integrations/Integrations';
 import FontSizeSelector from '../SettingsTabs/Chat/FontSizeSelector';
+import ToolVerbositySelector from '../SettingsTabs/Chat/ToolVerbositySelector';
 import ChatTitleInTab from '../SettingsTabs/General/ChatTitleInTab';
 import SidebarContent from '../SettingsTabs/General/SidebarContent';
 import { ArchivedChats } from '../SettingsTabs/Data/ArchivedChats';
@@ -51,13 +57,16 @@ import ChatDirection from '../SettingsTabs/Chat/ChatDirection';
 import { DeleteCache } from '../SettingsTabs/Data/DeleteCache';
 import { ManageFiles } from '../SettingsTabs/Data/ManageFiles';
 import { smoothStreamingAtom } from '~/store/smoothStreaming';
+import { steadyStreamingAtom } from '~/store/steadyStreaming';
 import ChangeEmail from '../SettingsTabs/Account/ChangeEmail';
 import { RevokeKeys } from '../SettingsTabs/Data/RevokeKeys';
 import { ClearChats } from '../SettingsTabs/Data/ClearChats';
+import { TrashSettings } from '../SettingsTabs/Data/TrashModal';
 import { TokenCredits, AutoRefill } from './BillingControls';
 import AdminPanel from '../SettingsTabs/General/AdminPanel';
 import SharedLinks from '../SettingsTabs/Data/SharedLinks';
 import ImageResize from '../SettingsTabs/Chat/ImageResize';
+import QuietChatArchiveDays from './QuietChatArchiveDays';
 import Passkeys from '../SettingsTabs/Account/Passkeys';
 import { showThinkingAtom } from '~/store/showThinking';
 import ProviderKeys from '../SettingsTabs/ProviderKeys';
@@ -67,6 +76,7 @@ import Avatar from '../SettingsTabs/Account/Avatar';
 import CodeEnvironments from './CodeEnvironments';
 import About from '../SettingsTabs/About/About';
 import ApiKeys from '../SettingsTabs/ApiKeys';
+import ChatsPageSize from './ChatsPageSize';
 import MemoryToggle from './MemoryToggle';
 import DisplayName from './DisplayName';
 import store from '~/store';
@@ -232,6 +242,19 @@ export const registry: SettingEntry[] = [
     }),
   },
   {
+    id: 'railLabels',
+    tab: GENERAL,
+    section: 'layout',
+    labelKey: 'com_nav_rail_labels_setting',
+    keywords: ['sidebar', 'icons', 'labels', 'rail', 'touch', 'tablet'],
+    Component: toggleControl({
+      stateAtom: store.railLabels,
+      localizationKey: 'com_nav_rail_labels_setting',
+      hoverCardText: 'com_nav_rail_labels_setting_info',
+      switchId: 'railLabels',
+    }),
+  },
+  {
     id: 'chatTitleInTab',
     tab: GENERAL,
     section: 'layout',
@@ -240,6 +263,23 @@ export const registry: SettingEntry[] = [
     Component: ChatTitleInTab,
   },
   // General · Notifications
+  {
+    id: 'webPush',
+    tab: GENERAL,
+    section: 'notifications',
+    show: (ctx) => ctx.webPushEnabled,
+    labelKey: 'com_nav_push_notifications',
+    keywords: ['push', 'notifications', 'phone', 'desktop', 'mentions', 'cards'],
+    Component: PushNotifications,
+  },
+  {
+    id: 'letibotSignals',
+    tab: GENERAL,
+    section: 'notifications',
+    labelKey: 'com_nav_letibot_signals',
+    keywords: ['letibot', 'digest', 'quiet', 'schedule', 'morning', 'signals'],
+    Component: LetibotSignalSchedules,
+  },
   {
     id: 'unseenTabBadge',
     tab: GENERAL,
@@ -473,6 +513,19 @@ export const registry: SettingEntry[] = [
     }),
   },
   {
+    id: 'steadyStreaming',
+    tab: CHAT,
+    section: 'messages',
+    labelKey: 'com_nav_steady_streaming',
+    keywords: ['steady', 'streaming', 'buffer', 'stall', 'pace', 'smooth'],
+    Component: toggleControl({
+      stateAtom: steadyStreamingAtom,
+      localizationKey: 'com_nav_steady_streaming',
+      switchId: 'steadyStreaming',
+      hoverCardText: 'com_nav_info_steady_streaming',
+    }),
+  },
+  {
     id: 'copyRichText',
     tab: CHAT,
     section: 'messages',
@@ -484,6 +537,14 @@ export const registry: SettingEntry[] = [
       switchId: 'copyRichText',
       hoverCardText: 'com_nav_info_copy_rich_text',
     }),
+  },
+  {
+    id: 'toolDetailDefault',
+    tab: CHAT,
+    section: 'messages',
+    labelKey: 'com_nav_tool_detail_default',
+    keywords: ['tools', 'verbosity', 'detail', 'raw', 'payload', 'collapse', 'group'],
+    Component: ToolVerbositySelector,
   },
   {
     id: 'autoExpandTools',
@@ -560,6 +621,22 @@ export const registry: SettingEntry[] = [
     labelKey: 'com_ui_fork_default',
     keywords: ['fork', 'branch', 'split'],
     Component: ForkSettings,
+  },
+  {
+    id: 'chatsPageSize',
+    tab: CHAT,
+    section: 'conversations',
+    labelKey: 'com_nav_chats_per_page',
+    keywords: ['sidebar', 'history', 'pagination', 'more', 'list'],
+    Component: ChatsPageSize,
+  },
+  {
+    id: 'quietChatArchiveDays',
+    tab: CHAT,
+    section: 'conversations',
+    labelKey: 'com_nav_quiet_chat_archive',
+    keywords: ['archive', 'quick', 'sidebar', 'history', 'old chats'],
+    Component: QuietChatArchiveDays,
   },
   // Chat · Prompts
   {
@@ -647,6 +724,13 @@ export const registry: SettingEntry[] = [
     keywords: ['conversation mode', 'voice', 'microphone'],
     Component: HandsFreeSwitch,
   },
+  {
+    id: 'sendOnRelease',
+    tab: SPEECH,
+    section: 'stt',
+    labelKey: 'com_nav_send_on_release',
+    Component: SendOnReleaseSwitch,
+  },
 
   // Speech · Text-to-speech
   {
@@ -676,6 +760,15 @@ export const registry: SettingEntry[] = [
     section: 'tts',
     labelKey: 'com_nav_automatic_playback',
     Component: AutomaticPlaybackSwitch,
+  },
+  {
+    id: 'personaAutoRead',
+    tab: SPEECH,
+    section: 'tts',
+    labelKey: 'com_nav_persona_auto_read',
+    keywords: ['persona', 'voice', 'read aloud'],
+    show: (ctx) => ctx.engineTTS === TTSEndpoints.external,
+    Component: PersonaAutoReadSwitch,
   },
   {
     id: 'cloudBrowserVoices',
@@ -770,6 +863,14 @@ export const registry: SettingEntry[] = [
     labelKey: 'com_nav_archived_chats',
     keywords: ['archive', 'archived', 'unarchive', 'restore', 'history', 'chats'],
     Component: ArchivedChats,
+  },
+  {
+    id: 'trash',
+    tab: DATA,
+    section: 'data',
+    labelKey: 'com_ui_settings_label_trash',
+    keywords: ['trash', 'bin', 'deleted', 'restore', 'undo', 'recycle'],
+    Component: TrashSettings,
   },
   {
     id: 'archiveAllChats',
@@ -885,6 +986,16 @@ export const registry: SettingEntry[] = [
     keywords: ['email', 'address', 'account'],
     show: (ctx) => ctx.isLocalProvider && ctx.emailEnabled && ctx.allowEmailChange,
     Component: ChangeEmail,
+  },
+  // Account · Family and assistant
+  {
+    id: 'assistantFamily',
+    tab: ACCOUNT,
+    section: 'family',
+    show: (ctx) => ctx.assistantEnabled === true,
+    labelKey: 'com_ui_settings_section_family',
+    keywords: ['assistant', 'family', 'kids', 'children', 'safety', 'parent', 'reminders'],
+    Component: FamilySettings,
   },
   // Account · Security
   {

@@ -62,6 +62,7 @@
     "@redis/client": "5.10.0",
     "@smithy/node-http-handler": "^4.4.5",
     "ai-tokenizer": "^1.0.6",
+    "arangojs": "^10.7.0",
     "axios": "^1.22.0",
     "bcryptjs": "^2.4.3",
     "compression": "^1.8.2",

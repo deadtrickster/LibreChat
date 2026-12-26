@@ -5,6 +5,7 @@ import type { ReactNode } from 'react';
 import type { ErrorPayload, ErrorSource } from '../../core/errors';
 import useExpandCollapse from '../parts/useExpandCollapse';
 import { formatNumber } from '../../core/errors';
+import { useAgentBuilderAccess } from '../../react/errors';
 
 export type ErrorRendererProps = {
   /** The payload parsed out of the message text. */
@@ -83,35 +84,73 @@ export function ErrorDetails({
 const INLINE_DETAIL_LENGTH = 240;
 
 /**
- * A headline plus the failure's own words, the way every provider-produced error reads: what is
- * known first, the reported text second. A single sentence stays in place, where a reader gets it
- * without acting; a body of text collapses under `label` unless `inline` says the detail is the
- * instruction the reader needs, as a gateway's explanation of a spent budget is.
+ * Whether this reader sees a failure's technical side (status, the provider's own words): an
+ * administrator, or a reader who keeps the credentials the failure is about.
+ */
+export function useShowErrorDetails(userProvidesCredentials?: boolean): boolean {
+  const { isAdmin } = useAgentBuilderAccess();
+  return isAdmin || userProvidesCredentials === true;
+}
+
+const HTML_BODY = /<\s*(?:!doctype|html|head|body|title)\b/i;
+
+/** A provider body as words: an HTML error page is reduced to its title, or its text. */
+export function readableDetail(detail: string): string {
+  if (!HTML_BODY.test(detail)) {
+    return detail.trim();
+  }
+  const title = /<title[^>]*>([^<]*)<\/title>/i.exec(detail)?.[1]?.trim();
+  if (title) {
+    return title;
+  }
+  return detail
+    .replace(/<(script|style)[^>]*>[\s\S]*?<\/\1>/gi, ' ')
+    .replace(/<[^>]+>/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+/**
+ * A headline plus the failure's own words. Readers `useShowErrorDetails` allows also see the
+ * provider's text (or the bare status): a sentence in place, a body collapsed under `label`
+ * unless `inline` says the detail is the instruction the reader needs. HTML never renders as markup.
  */
 export function ErrorWithDetail({
   headline,
   detail,
   label,
   inline = false,
+  status,
+  userProvidesCredentials,
+  forEveryone = false,
 }: {
   headline: string;
   detail?: string;
   label: string;
   inline?: boolean;
+  status?: number;
+  userProvidesCredentials?: boolean;
+  /** The detail is this app's own words (a limit it enforces), not the provider's. */
+  forEveryone?: boolean;
 }): ReactNode {
-  if (detail == null) {
+  const localize = useLocalize();
+  const showDetails = useShowErrorDetails(userProvidesCredentials) || forEveryone || inline;
+  const words =
+    (detail != null ? readableDetail(detail) : '') ||
+    (status != null ? localize('com_error_details_status', { 0: status }) : '');
+  if (!showDetails || words === '') {
     return <>{headline}</>;
   }
 
   return (
     <ErrorBody>
       <div className="min-w-0 wrap-anywhere">{headline}</div>
-      {inline || (detail.length <= INLINE_DETAIL_LENGTH && !/[\r\n]/.test(detail)) ? (
+      {inline || (words.length <= INLINE_DETAIL_LENGTH && !/[\r\n]/.test(words)) ? (
         <div className="text-text-secondary min-w-0 wrap-anywhere whitespace-pre-wrap">
-          {detail}
+          {words}
         </div>
       ) : (
-        <ErrorDetails label={label}>{detail}</ErrorDetails>
+        <ErrorDetails label={label}>{words}</ErrorDetails>
       )}
     </ErrorBody>
   );
@@ -144,7 +183,7 @@ export function ErrorAction({
       variant={variant}
       onClick={onClick}
       disabled={disabled}
-      className="h-auto min-h-9 max-w-full text-center whitespace-normal"
+      className="h-auto min-h-9 max-w-full text-center whitespace-normal max-md:min-h-10"
     >
       <span className="py-1.5">{children}</span>
     </Button>

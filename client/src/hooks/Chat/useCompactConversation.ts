@@ -1,8 +1,15 @@
 import { useCallback, useEffect, useRef } from 'react';
 import { useMutation } from '@tanstack/react-query';
 import { useToastContext } from '@librechat/client';
+import { supportsCompaction as supportsUpstreamCompaction } from '@librechat/chat';
 import { atom, useAtom, useAtomValue, useSetAtom } from 'jotai';
-import { Constants, isCompactedLeaf, MutationKeys, dataService } from 'librechat-data-provider';
+import {
+  Constants,
+  LETIBOT_ENDPOINT,
+  isCompactedLeaf,
+  MutationKeys,
+  dataService,
+} from 'librechat-data-provider';
 import {
   activeGenerationCreatedAtByConvoId,
   recordCompactionAtom,
@@ -28,7 +35,12 @@ const pickLeaf = (tail: TMessage | null): { messageId: string; compactable: bool
     compactable: tail.parentMessageId != null && !isCompactedLeaf(tail),
   };
 
-export { supportsCompaction } from '@librechat/chat';
+/**
+ * A letibot session keeps its own context and compacts it with its own `/compact`, so the
+ * action is hidden there on top of upstream's rules.
+ */
+export const supportsCompaction = (endpoint?: string | null): boolean =>
+  endpoint !== LETIBOT_ENDPOINT && supportsUpstreamCompaction(endpoint);
 
 /**
  * Manual context compaction. Submits a summarize-only turn hung off the

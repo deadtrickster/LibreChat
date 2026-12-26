@@ -20,6 +20,18 @@ jest.mock('~/hooks', () => ({
   useLocalize: () => (key: string) => key,
 }));
 
+const mockClientBuild = {
+  commit: null as string | null,
+  commitShort: null as string | null,
+  branch: null as string | null,
+  buildDate: null as string | null,
+};
+jest.mock('~/lib/pwa/clientBuild', () => ({
+  get clientBuildInfo() {
+    return mockClientBuild;
+  },
+}));
+
 jest.mock('@librechat/client', () => ({
   ...jest.requireActual('@librechat/client'),
   useLocalize: () => (key: string) => key,
@@ -36,6 +48,10 @@ beforeEach(() => {
   mockCopy.mockReset();
   mockCopy.mockReturnValue(true);
   mockUseGetStartupConfig.mockReturnValue({ data: { buildInfo: populatedBuildInfo } });
+  mockClientBuild.commit = '1111111111111111111111111111111111111111';
+  mockClientBuild.commitShort = '1111111';
+  mockClientBuild.branch = 'main';
+  mockClientBuild.buildDate = '2026-04-01T00:00:00Z';
 });
 
 describe('About', () => {
@@ -156,6 +172,48 @@ describe('About', () => {
     });
   });
 
+  describe('the client bundle answering for itself', () => {
+    it("shows the commit this page was built from, not the server's", () => {
+      render(<About />);
+
+      expect(screen.getByText('1111111')).toBeInTheDocument();
+      expect(screen.getByText('abcdef1')).toBeInTheDocument();
+    });
+
+    it('marks the page as behind the server when the two builds differ', () => {
+      render(<About />);
+
+      expect(screen.getByText(/com_nav_about_client_stale/i)).toBeInTheDocument();
+    });
+
+    it("does not mark the page stale when it runs the server's build", () => {
+      mockClientBuild.commit = populatedBuildInfo.commit ?? null;
+      mockClientBuild.commitShort = populatedBuildInfo.commitShort ?? null;
+      render(<About />);
+
+      expect(screen.queryByText(/com_nav_about_client_stale/i)).not.toBeInTheDocument();
+    });
+
+    it('puts the client build in the copied diagnostics blob', async () => {
+      const user = userEvent.setup();
+      render(<About />);
+
+      await user.click(screen.getByRole('button', { name: /com_nav_about_diagnostics_copy/i }));
+
+      const [blob] = mockCopy.mock.calls[0] as [string];
+      expect(blob).toContain('Client commit: 1111111111111111111111111111111111111111');
+      expect(blob).toContain(`Commit: ${populatedBuildInfo.commit}`);
+    });
+
+    it('reports an unknown client build when the page carries none', () => {
+      mockClientBuild.commit = null;
+      mockClientBuild.commitShort = null;
+      render(<About />);
+
+      expect(screen.queryByText(/com_nav_about_client_stale/i)).not.toBeInTheDocument();
+    });
+  });
+
   describe('status live region', () => {
     it('announces the copied state via a dedicated sr-only live region', async () => {
       const user = userEvent.setup();
@@ -166,6 +224,60 @@ describe('About', () => {
 
       await user.click(screen.getByRole('button', { name: /com_nav_about_diagnostics_copy/i }));
       expect(status.textContent).toMatch(/com_ui_copied/);
+    });
+  });
+
+  describe('Android app', () => {
+    it('hides the link when the server has no app to hand out', () => {
+      render(<About />);
+      expect(screen.queryByTestId('about-android-app')).not.toBeInTheDocument();
+
+      mockUseGetStartupConfig.mockReturnValue({ data: { androidApp: false } });
+      render(<About />);
+      expect(screen.queryByTestId('about-android-app')).not.toBeInTheDocument();
+    });
+
+    it('links to the download page when the server has the app', () => {
+      mockUseGetStartupConfig.mockReturnValue({
+        data: { buildInfo: populatedBuildInfo, androidApp: true },
+      });
+      render(<About />);
+      const link = screen.getByRole('link', { name: 'com_nav_about_android_app' });
+      expect(link).toHaveAttribute('href', '/download/android');
+    });
+
+    describe('inside the app', () => {
+      afterEach(() => {
+        delete (window as unknown as { __letichat?: unknown }).__letichat;
+      });
+
+      it('shows the installed version and checks for an update instead of the link', async () => {
+        const checkUpdate = jest.fn().mockResolvedValue({ available: true, versionName: '0.3.0' });
+        (window as unknown as { __letichat: unknown }).__letichat = {
+          version: '0.2.0',
+          checkUpdate,
+        };
+        mockUseGetStartupConfig.mockReturnValue({
+          data: { buildInfo: populatedBuildInfo, androidApp: true },
+        });
+        render(<About />);
+        expect(screen.queryByTestId('about-android-app')).not.toBeInTheDocument();
+        expect(screen.getByTestId('about-android-installed')).toHaveTextContent(
+          'com_nav_about_android_installed',
+        );
+        await userEvent.click(screen.getByTestId('about-android-check'));
+        expect(checkUpdate).toHaveBeenCalledTimes(1);
+        expect(await screen.findByText('com_nav_about_android_update_ready')).toBeInTheDocument();
+      });
+
+      it('says updates come by themselves when the app cannot be asked', () => {
+        (window as unknown as { __letichat: unknown }).__letichat = { version: '0.2.0' };
+        mockUseGetStartupConfig.mockReturnValue({ data: { androidApp: true } });
+        render(<About />);
+        expect(screen.queryByTestId('about-android-app')).not.toBeInTheDocument();
+        expect(screen.queryByTestId('about-android-check')).not.toBeInTheDocument();
+        expect(screen.getByText('com_nav_about_android_updates_auto')).toBeInTheDocument();
+      });
     });
   });
 });

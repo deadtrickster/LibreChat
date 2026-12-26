@@ -2,6 +2,7 @@ import { Constants } from 'librechat-data-provider';
 import type { EventSubmission, TConversation, TMessage } from 'librechat-data-provider';
 import {
   mergeErrorMessages,
+  keepArrivedMessages,
   buildRecoveryPreset,
   startedAsNewConversation,
   keepLocalCodeApprovalMode,
@@ -289,6 +290,44 @@ describe('mergeErrorMessages', () => {
 
     expect(merged.map(({ messageId }) => messageId)).toEqual(['user-1', 'assistant-1']);
     expect(merged[1]).toEqual(errorMessage);
+  });
+});
+
+describe('keepArrivedMessages', () => {
+  const message = (messageId: string) =>
+    ({
+      messageId,
+      conversationId: 'conversation-1',
+      isCreatedByUser: false,
+      text: messageId,
+    }) as TMessage;
+
+  it('keeps a refusal row that arrived on the live stream while the turn failed', () => {
+    const submission = {
+      userMessage: message('user-1'),
+      initialResponse: message('response-1'),
+    } as unknown as EventSubmission;
+    const merged = keepArrivedMessages({
+      finalMessages: [message('user-1'), message('error-1')],
+      cachedMessages: [message('user-1'), message('response-1'), message('refused-1')],
+      submission,
+    });
+
+    expect(merged.map(({ messageId }) => messageId)).toEqual(['user-1', 'error-1', 'refused-1']);
+  });
+
+  it('leaves the merged list alone when nothing else arrived', () => {
+    const finalMessages = [message('user-1'), message('error-1')];
+    const merged = keepArrivedMessages({
+      finalMessages,
+      cachedMessages: [message('user-1'), message('response-1')],
+      submission: {
+        userMessage: message('user-1'),
+        initialResponse: message('response-1'),
+      } as unknown as EventSubmission,
+    });
+
+    expect(merged).toEqual(finalMessages);
   });
 });
 

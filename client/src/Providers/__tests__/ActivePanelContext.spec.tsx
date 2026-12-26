@@ -1,9 +1,10 @@
 import React from 'react';
-import { getDefaultStore } from 'jotai';
+import { Provider, createStore, getDefaultStore } from 'jotai';
 import { act, render, fireEvent, screen } from '@testing-library/react';
 import '@testing-library/jest-dom/extend-expect';
 import {
   DEFAULT_PANEL,
+  ACTIVE_PANEL_KEY,
   activePanelAtom,
   useActivePanel,
   resolveActivePanel,
@@ -29,10 +30,20 @@ const dispatchPageShow = (persisted: boolean) =>
 
 describe('ActivePanelContext', () => {
   beforeEach(() => {
+    getDefaultStore().set(activePanelAtom, DEFAULT_PANEL);
     localStorage.clear();
     sessionStorage.clear();
-    getDefaultStore().set(activePanelAtom, DEFAULT_PANEL);
   });
+
+  /** A fresh store is a fresh document: nothing chosen yet, only what storage kept. */
+  const renderFreshDocument = () =>
+    render(
+      <Provider store={createStore()}>
+        <ActivePanelProvider>
+          <TestConsumer />
+        </ActivePanelProvider>
+      </Provider>,
+    );
 
   const renderProvider = () =>
     render(
@@ -42,14 +53,23 @@ describe('ActivePanelContext', () => {
     );
 
   it('lands a first visit on conversations', () => {
-    renderProvider();
+    renderFreshDocument();
     expect(screen.getByTestId('active')).toHaveTextContent('conversations');
+  });
+
+  it('lands a reload on the panel chosen before it', () => {
+    const first = renderFreshDocument();
+    fireEvent.click(screen.getByTestId('switch-btn'));
+    first.unmount();
+
+    renderFreshDocument();
+    expect(screen.getByTestId('active')).toHaveTextContent('bookmarks');
   });
 
   it('ignores a panel persisted by an earlier version and leaves it for older tabs', () => {
     localStorage.setItem(LEGACY_KEY, 'skills');
     sessionStorage.setItem(LEGACY_KEY, 'skills');
-    renderProvider();
+    renderFreshDocument();
     expect(screen.getByTestId('active')).toHaveTextContent('conversations');
     expect(localStorage.getItem(LEGACY_KEY)).toBe('skills');
   });
@@ -63,21 +83,19 @@ describe('ActivePanelContext', () => {
     expect(screen.getByTestId('active')).toHaveTextContent('bookmarks');
   });
 
-  it('returns to conversations when the page is restored from the back-forward cache', () => {
+  it('keeps the chosen panel when the page is restored from the back-forward cache', () => {
     renderProvider();
     fireEvent.click(screen.getByTestId('switch-btn'));
-
-    dispatchPageShow(false);
-    expect(screen.getByTestId('active')).toHaveTextContent('bookmarks');
 
     dispatchPageShow(true);
-    expect(screen.getByTestId('active')).toHaveTextContent('conversations');
+    expect(screen.getByTestId('active')).toHaveTextContent('bookmarks');
   });
 
-  it('setActive updates state without writing to Web Storage', () => {
+  it('setActive keeps the choice under its own key, not the legacy one', () => {
     renderProvider();
     fireEvent.click(screen.getByTestId('switch-btn'));
     expect(screen.getByTestId('active')).toHaveTextContent('bookmarks');
+    expect(localStorage.getItem(ACTIVE_PANEL_KEY)).toBe('bookmarks');
     expect(localStorage.getItem(LEGACY_KEY)).toBeNull();
     expect(sessionStorage.getItem(LEGACY_KEY)).toBeNull();
   });

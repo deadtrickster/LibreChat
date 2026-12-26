@@ -146,7 +146,7 @@ export interface ApprovalResumeHost {
   submitToolApproval: (
     body: ApprovalResumeFields & {
       actionId: string;
-      decisions: Agents.ToolApprovalResolution[];
+      decisions: Agents.ToolApprovalWireResolution[];
     },
     callbacks: ApprovalResumeCallbacks,
   ) => void;

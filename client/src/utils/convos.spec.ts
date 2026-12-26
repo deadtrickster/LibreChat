@@ -1,5 +1,9 @@
 import { QueryClient, InfiniteData } from '@tanstack/react-query';
-import { EModelEndpoint, UNSEEN_REPLY_WATERMARK } from 'librechat-data-provider';
+import {
+  EModelEndpoint,
+  NEW_CHAT_BAND_RANK,
+  UNSEEN_REPLY_WATERMARK,
+} from 'librechat-data-provider';
 import type { TConversation } from 'librechat-data-provider';
 import type { ConversationCursorData } from './convos';
 import {
@@ -1788,5 +1792,200 @@ describe('conversation snapshot read authority', () => {
     expect(fresh.superseded).toBe(false);
     endConvoSnapshot(client, 'convo', fresh);
     client.clear();
+  });
+});
+
+describe('groupConversations ordered by importance', () => {
+  const ranked = [
+    {
+      conversationId: 'long',
+      title: 'Long chat',
+      importanceRank: 40,
+      updatedAt: '2026-12-01T10:00:00.000Z',
+    },
+    {
+      conversationId: 'fresh',
+      title: 'Fresh question',
+      importanceRank: 3,
+      updatedAt: '2026-12-20T10:00:00.000Z',
+    },
+  ] as TConversation[];
+
+  /** A chat the server put in the new-chat band: one key for every row in it. */
+  const banded = (conversationId: string, updatedAt: string) =>
+    ({
+      conversationId,
+      title: conversationId,
+      importanceRank: NEW_CHAT_BAND_RANK,
+      updatedAt,
+    }) as TConversation;
+
+  it('keeps the server ranking in one list with no date headings', () => {
+    const grouped = groupConversations(ranked, { field: 'importance', direction: 'desc' });
+    expect(grouped).toHaveLength(1);
+    expect(grouped[0][0]).toBe('');
+    expect(grouped[0][1].map((convo) => convo.conversationId)).toEqual(['long', 'fresh']);
+  });
+
+  it('puts a new chat above the scored ones however small its score is', () => {
+    /* The rows arrive as the server sent them; the grouping is where a row the client wrote
+       optimistically takes its place, so this is also the shape after a turn ends. */
+    const withNew = [...ranked, banded('second-question', '2026-12-21T10:00:00.000Z')];
+
+    expect(
+      groupConversations(withNew, { field: 'importance' })[0][1].map((c) => c.conversationId),
+    ).toEqual(['second-question', 'long', 'fresh']);
+  });
+
+  it('orders the new band by activity, since its rows share one key', () => {
+    const rows = [
+      banded('older-question', '2026-12-19T10:00:00.000Z'),
+      banded('newest-question', '2026-12-21T10:00:00.000Z'),
+      ...ranked,
+    ];
+
+    expect(
+      groupConversations(rows, { field: 'importance' })[0][1].map((c) => c.conversationId),
+    ).toEqual(['newest-question', 'older-question', 'long', 'fresh']);
+  });
+
+  it('sends a row the server has not ranked last, where its sort puts a missing key', () => {
+    const unranked = { conversationId: 'legacy', updatedAt: '2026-12-22T10:00:00.000Z' };
+
+    expect(
+      groupConversations([unranked as TConversation, ...ranked], { field: 'importance' })[0][1].map(
+        (c) => c.conversationId,
+      ),
+    ).toEqual(['long', 'fresh', 'legacy']);
+  });
+
+  it('reverses the ranking when the list is asked ascending', () => {
+    const rows = [...ranked, banded('question', '2026-12-21T10:00:00.000Z')];
+
+    expect(
+      groupConversations(rows, { field: 'importance', direction: 'asc' })[0][1].map(
+        (c) => c.conversationId,
+      ),
+    ).toEqual(['fresh', 'long', 'question']);
+  });
+
+  it('keeps pinned chats out of the ranked list unless asked', () => {
+    const withPin = [
+      ranked[0],
+      { ...ranked[1], conversationId: 'pinned', pinned: true },
+    ] as TConversation[];
+    expect(
+      groupConversations(withPin, { field: 'importance' })[0][1].map((c) => c.conversationId),
+    ).toEqual(['long']);
+    expect(
+      groupConversations(withPin, { field: 'importance', includePinned: true })[0][1].map(
+        (c) => c.conversationId,
+      ),
+    ).toEqual(['long', 'pinned']);
+  });
+
+  it('still groups by date when another sort is chosen', () => {
+    const grouped = groupConversations(ranked, { field: 'updatedAt', direction: 'desc' });
+    expect(grouped.length).toBeGreaterThan(0);
+    expect(grouped.map(([, convos]) => convos.length)).toContain(1);
+  });
+});
+
+describe('a ranked list cache the client writes to', () => {
+  const listKey = ['allConversations', { sortBy: 'importance' }];
+  let queryClient: QueryClient;
+  const band = (conversationId: string, updatedAt: string) =>
+    ({ conversationId, importanceRank: NEW_CHAT_BAND_RANK, updatedAt }) as TConversation;
+  const scored = (conversationId: string, importanceRank: number, updatedAt: string) =>
+    ({ conversationId, importanceRank, updatedAt }) as TConversation;
+
+  const page = () => queryClient.getQueryData<InfiniteData<any>>(listKey)!;
+  const rows = () =>
+    page().pages.flatMap((p: any) => p.conversations.map((c: any) => c.conversationId));
+
+  beforeEach(() => {
+    queryClient = new QueryClient();
+    queryClient.setQueryData(listKey, {
+      pages: [
+        {
+          conversations: [
+            band('question-2', '2026-12-21T10:00:00.000Z'),
+            band('question-1', '2026-12-20T10:00:00.000Z'),
+            scored('long', 40, '2026-12-19T10:00:00.000Z'),
+          ],
+          nextCursor: 'cursor-1',
+        },
+        {
+          conversations: [scored('short', 3, '2026-12-18T10:00:00.000Z')],
+          nextCursor: null,
+        },
+      ],
+      pageParams: [null, 'cursor-1'],
+    });
+  });
+
+  it('keeps a first turn above the scored chats it would have scored below', () => {
+    /* The turn that ends is the chat's first: its score lands under `long`, but its key is still
+       the band, so the row stays among the new chats — ordered by activity, which is now it. */
+    upsertConvoInAllQueries(queryClient, {
+      conversationId: 'question-1',
+      importanceRank: NEW_CHAT_BAND_RANK,
+      importanceScore: 9,
+      userTurnCount: 1,
+      updatedAt: '2026-12-21T12:00:00.000Z',
+    } as TConversation);
+
+    expect(rows()).toEqual(['question-1', 'question-2', 'long', 'short']);
+  });
+
+  it('gives the row its scored place when its third turn ends the band', () => {
+    upsertConvoInAllQueries(queryClient, {
+      conversationId: 'question-1',
+      importanceRank: 20,
+      importanceScore: 20,
+      userTurnCount: 3,
+      updatedAt: '2026-12-21T12:00:00.000Z',
+    } as TConversation);
+
+    expect(rows()).toEqual(['question-2', 'long', 'question-1', 'short']);
+    /* Nothing was added or removed, so both pages keep the size they were fetched with and the
+       cursor each hands the next request still names the row the next page starts after. */
+    expect(page().pages.map((p: any) => p.conversations.length)).toEqual([3, 1]);
+  });
+
+  it('puts a brand-new chat at the head of the list instead of waiting for a refetch', () => {
+    /* Before the band, an importance list could not be written optimistically at all: the row
+       only appeared through the Running group, then landed wherever its first score said. */
+    addConvoToAllQueries(queryClient, {
+      conversationId: 'brand-new',
+      importanceRank: NEW_CHAT_BAND_RANK,
+      updatedAt: '2026-12-21T13:00:00.000Z',
+    } as TConversation);
+
+    expect(rows()).toEqual(['brand-new', 'question-2', 'question-1', 'long', 'short']);
+    expect(page().pages.map((p: any) => p.conversations.length)).toEqual([3, 2]);
+  });
+
+  it('keeps the cached rank when the payload says nothing about it', () => {
+    /* A rename carries the chat's own state, not the list's key. Without the rank in the flags
+       the sidebar owns, the row would read as unranked and fall to the bottom of the list. */
+    updateConvoInAllQueries(
+      queryClient,
+      'question-1',
+      () =>
+        ({
+          conversationId: 'question-1',
+          title: 'Renamed mid-scroll',
+          updatedAt: '2026-12-21T11:00:00.000Z',
+        }) as TConversation,
+    );
+
+    const row = page()
+      .pages.flatMap((p: any) => p.conversations)
+      .find((c: any) => c.conversationId === 'question-1');
+    expect(row.importanceRank).toBe(NEW_CHAT_BAND_RANK);
+    /* Still in the band, and the band is ordered by activity: the rename touched the chat, so it
+       comes before the other new one instead of falling out of the band as unscored. */
+    expect(rows()).toEqual(['question-1', 'question-2', 'long', 'short']);
   });
 });

@@ -24,6 +24,8 @@ import { artifactLine, isArtifactWriter } from '../../../core/parts/exhibit';
 import { getSubmittedAskAnswer } from '../../../core/parts/questions';
 import { firstErrorLine } from '../../../core/parts/output';
 import { ASK_USER_QUESTION } from '../../../core/ask';
+import { plainThoughtText } from '../../../core/parts/toolPhrases';
+import type { ToolLabelTitles } from '../../../core/parts/toolLabels';
 
 /** How often a live fold's header may repaint. A streamed intent moves the
  *  newest line on nearly every delta; the header is a glanceable status, not a
@@ -137,13 +139,20 @@ function toolCallLine(
   localize: Localize,
   serverNames: readonly string[],
   span: SpanSummary,
+  titles?: ToolLabelTitles,
 ): ToolLine {
   const intent = getToolCallIntent(toolCall.args);
   /** The verdict comes from the resolver the group header uses, so a collapsed
    *  row can never read as a success while the card it hides shows a failure
    *  or a stop — whichever channel reported it. */
   const meta = span.metaOf(part);
-  const label = meta?.label ?? getToolDisplayLabel(toolCall.name ?? '', localize, serverNames);
+  const label = getToolDisplayLabel(
+    toolCall.name ?? '',
+    localize,
+    serverNames,
+    titles,
+    meta?.label,
+  );
   if (meta?.cancelled === true) {
     return { text: localize('com_ui_cancelled'), generic: false };
   }
@@ -248,20 +257,24 @@ const LETTER = /\p{L}/u;
  * or a resumed snapshot can move them without starting a new thought.
  */
 function lastReasoningSentence(reasoning: string): string | undefined {
-  const text = reasoning
-    .slice(-REASONING_TAIL_CHARS)
-    .replace(/^\s*<think>\s*/, '')
-    .replace(/\s*<\/think>\s*$/, '');
-  /** Anchors sit right after the mark they cite, so they are removed before
-   *  the marks are read. */
-  const tail = withoutMarkers(text).trimEnd();
+  /* Anchors sit right after the mark they cite, so they are removed before the marks are read.
+   * Markdown is read as words next, so a list number is no sentence mark; a line that ends (a
+   * heading, a list item) ends its sentence. */
+  const tail = plainThoughtText(
+    withoutMarkers(
+      reasoning
+        .slice(-REASONING_TAIL_CHARS)
+        .replace(/^\s*<think>\s*/, '')
+        .replace(/\s*<\/think>\s*$/, ''),
+    ),
+  ).trimEnd();
   if (!tail) {
     return undefined;
   }
   /** A Latin mark closes a sentence only when followed by space or the end
-   *  of the text, so "3.5" and "v2.1" stay whole; CJK marks need no space.
-   *  The next sentence starts where the space after a mark ends. */
-  const boundary = /[.!?](?:\s+|$)|[。！？]\s*/g;
+   *  of the text, so "3.5" and "v2.1" stay whole; CJK marks need no space; a line break ends a
+   *  sentence. The next sentence starts where the space after a mark ends. */
+  const boundary = /[.!?](?:\s+|$)|[。！？]\s*|\n+/g;
   const marks: number[] = [];
   const starts: number[] = [0];
   for (let match = boundary.exec(tail); match != null; match = boundary.exec(tail)) {
@@ -380,6 +393,7 @@ function newestLine(
   serverNames: readonly string[],
   span: SpanSummary,
   preferLabels: boolean,
+  titles?: ToolLabelTitles,
 ): Pick<
   LiveActivity,
   'text' | 'source' | 'pendingToolCallId' | 'comboCount' | 'isBackgroundTaskCheck'
@@ -446,7 +460,7 @@ function newestLine(
       continue;
     }
     if (toolCall != null) {
-      const line = toolCallLine(part, toolCall, localize, serverNames, span);
+      const line = toolCallLine(part, toolCall, localize, serverNames, span, titles);
       return {
         text: line.text,
         /** Provider ids repeat across batches, so the position is part of the
@@ -492,10 +506,11 @@ export function getLiveActivity(
    *  of those is the text of a row. For a header whose rows are on screen,
    *  where quoting any of them back is repetition. */
   preferLabels = false,
+  titles?: ToolLabelTitles,
 ): LiveActivity {
   const span = summarizeSpan(parts, attachmentsById);
   return {
-    ...newestLine(parts, localize, serverNames, span, preferLabels),
+    ...newestLine(parts, localize, serverNames, span, preferLabels, titles),
     outcome: { failed: span.failed, cancelled: span.cancelled },
     total: span.total,
     iconNames: getSpanIconNames(parts),
@@ -523,6 +538,7 @@ export function getFailedLines(
   localize: Localize,
   serverNames: readonly string[],
   attachmentsById?: Record<string, TAttachment[] | undefined>,
+  titles?: ToolLabelTitles,
 ): FailedLine[] {
   const span = summarizeSpan(parts, attachmentsById);
   const lines: FailedLine[] = [];
@@ -536,14 +552,11 @@ export function getFailedLines(
       continue;
     }
     /** Named as the ROW names itself, since the peek stands in for the row:
-     *  the model's intent, else the bare tool for an MCP call (`ToolCall`
-     *  shows the server as a subtitle), else the tool's display label. The
-     *  live ticker names the server instead, as its group header does. */
-    const parsed = parseToolName(toolCall.name ?? '', serverNames);
+     *  the model's intent, else the tool's display label — the same resolver
+     *  `ToolCall` and the live ticker use, the call's own words included. */
     const subject =
       getToolCallIntent(toolCall.args) ??
-      meta.label ??
-      (parsed.mcpServer ? parsed.toolName : getToolDisplayLabel(parsed.raw, localize, serverNames));
+      getToolDisplayLabel(toolCall.name ?? '', localize, serverNames, titles, meta.label);
     const failedAt =
       toolCall.backgroundTask?.settledAt ??
       (meta.background != null || toolCall.backgrounded ? undefined : toolCall.runStepClosedAt);

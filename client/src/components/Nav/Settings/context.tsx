@@ -10,6 +10,7 @@ import {
 import type { SettingsContextValue } from './types';
 import { useGetStartupConfig, usePullRequestConnectionStatus } from '~/data-provider';
 import { useDiscordApplications } from '~/components/Channels/discord/queries';
+import { useAssistantMeQuery } from '~/data-provider/Assistant';
 import useProviderKeys from '../SettingsTabs/ProviderKeys/useProviderKeys';
 import { useHasAccess, useAuthContext, useGetAgentsConfig } from '~/hooks';
 import usePersonalizationAccess from '~/hooks/usePersonalizationAccess';
@@ -105,6 +106,11 @@ export function useSettingsContext(): SettingsContextValue {
     replyConfigLoaded && replyNotificationsConfig?.desktop !== false;
   const replyNotificationSoundAllowed =
     replyConfigLoaded && replyNotificationsConfig?.sound !== false;
+  /* Offered only when the server holds a VAPID key pair, so a deployment without push never
+     shows a row that could not work. */
+  const webPushEnabled = Boolean(
+    startupConfig?.webPush?.enabled === true && startupConfig?.webPush?.vapidPublicKey,
+  );
   /* No toggle when the deployment granted consent for everyone: there is no choice to change. */
   const analyticsConfigured =
     hasAnalyticsGtmId(startupConfig?.analyticsGtmId) &&
@@ -117,6 +123,7 @@ export function useSettingsContext(): SettingsContextValue {
   const providerKeys = useProviderKeys();
   const hasUserProvidedEndpoints =
     providerKeys.length > 0 || !!startupConfig?.archiveFileKeys?.length;
+  const assistantEnabled = useAssistantMeQuery(Boolean(user)).isSuccess;
   const hasStatefulCodeSessions =
     agentsConfig?.capabilities.includes(AgentCapabilities.stateful_code_sessions) ?? false;
 
@@ -153,7 +160,9 @@ export function useSettingsContext(): SettingsContextValue {
       replyTabBadgeAllowed,
       replyNotificationsAllowed,
       replyNotificationSoundAllowed,
+      webPushEnabled,
       analyticsConfigured,
+      assistantEnabled,
     }),
     [
       discordManagement,
@@ -187,7 +196,9 @@ export function useSettingsContext(): SettingsContextValue {
       replyTabBadgeAllowed,
       replyNotificationsAllowed,
       replyNotificationSoundAllowed,
+      webPushEnabled,
       analyticsConfigured,
+      assistantEnabled,
     ],
   );
 }

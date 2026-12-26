@@ -46,6 +46,8 @@ export function createHistoryPrompt({
   userName,
   assistantName,
   isVisionModel,
+  prepareRow,
+  decorate,
 }: Omit<HistoryContextInput, 'messages'> & {
   messages: readonly HistoryRow[];
   encoding: Parameters<typeof countFormattedMessageTokens>[1];
@@ -53,6 +55,10 @@ export function createHistoryPrompt({
   userName?: string;
   assistantName?: string;
   isVisionModel?: boolean;
+  /** Rewrites a stored row before formatting, for the prompt and the memory copy alike. */
+  prepareRow?: (row: HistoryRow) => HistoryRow;
+  /** Adds prompt-only text to a formatted row (an author line, parts read as text). */
+  decorate?: (message: PromptRow, row: HistoryRow, index: number) => void;
 }): {
   format: (
     row: HistoryRow,
@@ -83,7 +89,11 @@ export function createHistoryPrompt({
   let needsMemory = false;
 
   function base(row: HistoryRow): PromptRow {
-    const message = formatMessage({ message: row, userName, assistantName }) as PromptRow;
+    const message = formatMessage({
+      message: prepareRow ? prepareRow(row) : row,
+      userName,
+      assistantName,
+    }) as PromptRow;
     const id = row.messageId ?? row.id;
     if (typeof id === 'string' && id.length > 0) message.messageId = id;
     return message;
@@ -103,6 +113,7 @@ export function createHistoryPrompt({
       if (hasFile) prependFileContext(message, row.fileContext);
       const hasQuotes = Array.isArray(row.quotes) && row.quotes.length > 0;
       if (hasQuotes) prependQuotes(message, row.quotes);
+      decorate?.(message, row, i);
       const event = appendEvent(message, row.trigger);
       applyAttachmentOnlyText(message, files);
 

@@ -1,7 +1,6 @@
 import { useMemo, memo, type FC, useCallback, useEffect, useRef } from 'react';
 import { useDrop } from 'react-dnd';
 import { useAtomValue } from 'jotai';
-import throttle from 'lodash/throttle';
 import { useRecoilValue } from 'recoil';
 import { List, CellMeasurer, CellMeasurerCache } from 'react-virtualized';
 import { Shimmer, Spinner, EmptyState, useRemScale, buttonVariants } from '@librechat/client';
@@ -133,13 +132,16 @@ const ChatsHeader: FC<ChatsHeaderProps> = memo(({ isExpanded, onToggle, trailing
   return (
     <div
       className={cn(
-        'flex h-8 w-full items-center pe-1',
+        'flex h-8 w-full items-center pe-1 max-md:h-10',
         highlight && 'bg-surface-nav-selected rounded-lg',
       )}
     >
       <button
         onClick={onToggle}
-        className={cn(buttonVariants({ variant: 'section-header' }), 'group min-w-0 flex-1')}
+        className={cn(
+          buttonVariants({ variant: 'section-header' }),
+          'group min-w-0 flex-1 max-md:min-h-10',
+        )}
         type="button"
         aria-expanded={isExpanded}
       >
@@ -208,6 +210,7 @@ DateLabel.displayName = 'DateLabel';
 type FlattenedItem =
   | { type: 'header'; groupName: string; count?: number }
   | { type: 'convo'; convo: TConversation }
+  | { type: 'more' }
   | { type: 'loading' };
 
 /** Baseline heights (px at 1rem = 16px) matching `Convo` (`h-12 md:h-9`),
@@ -309,7 +312,6 @@ const Conversations: FC<ConversationsProps> = ({
     ref: listWindowRef,
     height: windowHeight,
     scrollTop: windowScrollTop,
-    isOnScreen: isListOnScreen,
   } = useOuterScrollWindow(scrollViewport, scrollContent);
 
   /** One element is both the width source and the window anchor; a stable
@@ -358,7 +360,8 @@ const Conversations: FC<ConversationsProps> = ({
    *  or filter result that grew rows it did not match would stop reading as that result. */
   const isUnnarrowed =
     !search.query && !isArchivedView && filterTags.length === 0 && facetFilterCount === 0;
-  const listsNewestFirst = sort.field === 'updatedAt' && sort.direction === 'desc';
+  const listsNewestFirst =
+    (sort.field === 'updatedAt' || sort.field === 'importance') && sort.direction === 'desc';
   const runningIdsToFetch = useMemo(
     () =>
       isUnnarrowed && isChatsExpanded && listsNewestFirst
@@ -431,20 +434,25 @@ const Conversations: FC<ConversationsProps> = ({
     const items: FlattenedItem[] = [];
     if (isChatsExpanded) {
       groupedConversations.forEach(([groupName, convos]) => {
-        items.push({
-          type: 'header',
-          groupName,
-          count: isStatusGroup(groupName) ? convos.length : undefined,
-        });
+        /* The importance ranking is one list: an empty group name means no heading. */
+        if (groupName !== '') {
+          items.push({
+            type: 'header',
+            groupName,
+            count: isStatusGroup(groupName) ? convos.length : undefined,
+          });
+        }
         items.push(...convos.map((convo) => ({ type: 'convo' as const, convo })));
       });
 
-      if (isLoading) {
+      if (hasNextPage) {
+        items.push({ type: 'more' });
+      } else if (isLoading) {
         items.push({ type: 'loading' } as any);
       }
     }
     return items;
-  }, [groupedConversations, isLoading, isChatsExpanded]);
+  }, [groupedConversations, isLoading, isChatsExpanded, hasNextPage]);
 
   // Store flattenedItems in a ref for keyMapper to access without recreating cache
   const flattenedItemsRef = useRef(flattenedItems);
@@ -469,6 +477,9 @@ const Conversations: FC<ConversationsProps> = ({
           }
           if (item.type === 'loading') {
             return 'loading';
+          }
+          if (item.type === 'more') {
+            return 'more';
           }
           return `unknown-${index}`;
         },
@@ -532,6 +543,25 @@ const Conversations: FC<ConversationsProps> = ({
         );
       }
 
+      if (item.type === 'more') {
+        return (
+          <MeasuredRow key={key} {...rowProps}>
+            <div className="flex justify-center py-1">
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                data-testid="convo-list-more"
+                disabled={isLoading}
+                onClick={loadMoreConversations}
+              >
+                {isLoading ? <Spinner className="m-0 size-3" /> : localize('com_ui_load_more')}
+              </Button>
+            </div>
+          </MeasuredRow>
+        );
+      }
+
       if (item.type === 'header') {
         const headerKey = `header-${item.groupName}-${index === 0 ? 'first' : 'sub'}`;
         return (
@@ -568,7 +598,17 @@ const Conversations: FC<ConversationsProps> = ({
 
       return null;
     },
-    [cache, flattenedItems, moveToTop, toggleNav, activeJobIds, sort.field],
+    [
+      cache,
+      flattenedItems,
+      moveToTop,
+      toggleNav,
+      activeJobIds,
+      sort.field,
+      isLoading,
+      loadMoreConversations,
+      localize,
+    ],
   );
 
   const getRowHeight = useCallback(
@@ -586,34 +626,6 @@ const Conversations: FC<ConversationsProps> = ({
     [cache, convoHeight, remScale],
   );
 
-  const throttledLoadMore = useMemo(
-    () => throttle(loadMoreConversations, 300),
-    [loadMoreConversations],
-  );
-
-  const handleRowsRendered = useCallback(
-    ({ stopIndex }: { stopIndex: number }) => {
-      /** Reaching the end of what is rendered only means the reader is near the
-       *  end of the list when the reader can see it. A list still below the
-       *  fold renders its first row to keep a height, and on a page whose chats
-       *  are nearly all pinned that row is already within the threshold — which
-       *  would spend another request on chats nobody has looked at. The list
-       *  fills the moment it comes into view instead; a page holding no chats
-       *  at all is drained by the separate all-pin effect above.
-       *
-       *  Asked here rather than read from the last frame: a commit that swaps
-       *  what the sidebar holds — leaving a search restores the sections and
-       *  the unfiltered page together — reports its rows before any observer
-       *  has seen the new layout. */
-      if (!isListOnScreen()) {
-        return;
-      }
-      if (stopIndex >= flattenedItems.length - 8) {
-        throttledLoadMore();
-      }
-    },
-    [flattenedItems.length, throttledLoadMore, isListOnScreen],
-  );
   const isListError =
     isChatsExpanded &&
     isError &&
@@ -677,7 +689,6 @@ const Conversations: FC<ConversationsProps> = ({
         aria-readonly={false}
         className="outline-hidden"
         aria-label={localize('com_ui_chats')}
-        onRowsRendered={handleRowsRendered}
         tabIndex={-1}
         containerRole="rowgroup"
       />

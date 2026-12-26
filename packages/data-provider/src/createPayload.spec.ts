@@ -1,6 +1,7 @@
 import type { TSubmission } from './types';
 import type { TMessage } from './schemas';
 import createPayload from './createPayload';
+import { LETIBOT_FOLLOW_TURN } from './letibot';
 import { EModelEndpoint } from './schemas';
 
 const previewedResponse = {
@@ -51,5 +52,42 @@ describe('createPayload', () => {
     expect(serialized).not.toContain('outputTruncated');
     expect(payload).not.toHaveProperty('content');
     expect(payload).not.toHaveProperty('messages');
+  });
+});
+
+const letibotSubmission = (over: Partial<TSubmission> = {}) =>
+  ({
+    userMessage: {
+      messageId: 'response-2_',
+      conversationId: 'convo-1',
+      parentMessageId: 'response-1',
+      isCreatedByUser: true,
+      text: '',
+    },
+    conversation: { conversationId: 'convo-1', endpoint: 'letibot' },
+    endpointOption: { endpoint: 'letibot', model: 'session@host' },
+    messages: [],
+    isTemporary: false,
+    ...over,
+  }) as unknown as TSubmission;
+
+describe('createPayload letibot', () => {
+  it('carries the follow marker so the endpoint streams the turn a card unblocked', () => {
+    const { payload } = createPayload(letibotSubmission({ letibot: LETIBOT_FOLLOW_TURN }));
+    expect(payload.letibot).toEqual({ follow: true });
+    expect(payload.text).toBe('');
+  });
+
+  it('never sends the regenerate shape a follow borrows for its stream handlers', () => {
+    const { payload } = createPayload(
+      letibotSubmission({ letibot: LETIBOT_FOLLOW_TURN, isRegenerate: true }),
+    );
+    expect(payload.isRegenerate).toBeUndefined();
+    expect(payload.letibot).toEqual({ follow: true });
+  });
+
+  it('sends no marker on an ordinary prompt', () => {
+    const { payload } = createPayload(letibotSubmission());
+    expect(payload.letibot).toBeUndefined();
   });
 });

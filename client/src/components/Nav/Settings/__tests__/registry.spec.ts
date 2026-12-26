@@ -38,6 +38,7 @@ const settingsContext: SettingsContextValue = {
   replyTabBadgeAllowed: true,
   replyNotificationsAllowed: true,
   replyNotificationSoundAllowed: true,
+  webPushEnabled: false,
   analyticsConfigured: false,
 };
 

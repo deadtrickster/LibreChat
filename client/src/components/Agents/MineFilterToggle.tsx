@@ -24,7 +24,7 @@ const MineFilterToggle: React.FC<MineFilterToggleProps> = ({
           aria-label={localize('com_agents_my_agents')}
           size={iconOnly ? 'icon-sm' : 'compact'}
           aria-pressed={checked}
-          className="max-w-full min-w-0"
+          className="touch:min-h-10 touch:min-w-10 max-w-full min-w-0"
           onClick={() => onCheckedChange(!checked)}
         >
           <MorphIcon

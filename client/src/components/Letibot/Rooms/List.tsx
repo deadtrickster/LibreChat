@@ -1,0 +1,378 @@
+import { useState } from 'react';
+import type { ReactNode } from 'react';
+import { ChevronRight, MessageSquare } from 'lucide-react';
+import { cn, Skeleton } from '@librechat/client';
+import { useLocalize } from '~/hooks';
+import type { LetibotRoom, LetibotSeat } from '~/data-provider/Letibot/rooms';
+import { capabilityChip, capabilitySentence } from '~/data-provider/Letibot/capability';
+import SeatCapability from '../SeatCapability';
+import type { DmThread, SeatSections } from './model';
+import {
+  digestNumber,
+  gatekeeperProject,
+  infraKind,
+  roomKey,
+  roomName,
+  roomUnread,
+  seatBox,
+  seatDetail,
+  unreadBadge,
+} from './model';
+
+/** Stands in for the rows on their way: the shape of a row, without its words. */
+export function RoomListSkeleton() {
+  return (
+    <li aria-hidden="true" className="flex items-center gap-2 px-2 py-2">
+      <div className="flex-1">
+        <Skeleton className="h-3.5 w-2/3 rounded" />
+        <Skeleton className="mt-1 h-3 w-1/3 rounded" />
+      </div>
+    </li>
+  );
+}
+
+const ROW =
+  'hover:bg-surface-hover focus-visible:ring-text-primary flex w-full min-w-0 items-center gap-2 rounded-lg px-2 py-2 text-left outline-hidden focus-visible:ring-2';
+
+function Badge({ count, testId }: { count: number; testId: string }) {
+  const localize = useLocalize();
+  const text = unreadBadge(count);
+  if (text === '') {
+    return null;
+  }
+  return (
+    <span
+      data-testid={testId}
+      aria-label={localize('com_ui_letibot_rooms_unread_label', { count })}
+      className="bg-status-warning-subtle text-status-warning shrink-0 rounded-full px-2 text-xs tabular-nums"
+    >
+      {text}
+    </span>
+  );
+}
+
+export function SectionHeading({ children, testId }: { children: string; testId: string }) {
+  return (
+    <h3
+      data-testid={testId}
+      className="text-text-secondary px-2 pt-3 pb-1 text-xs font-semibold tracking-wide uppercase"
+    >
+      {children}
+    </h3>
+  );
+}
+
+function RoomRow({
+  room,
+  newHead,
+  onOpen,
+}: {
+  room: LetibotRoom;
+  newHead: boolean;
+  onOpen: (room: string) => void;
+}) {
+  const localize = useLocalize();
+  const unread = roomUnread(room, newHead);
+  const name = roomName(room);
+  /* The project key is an id nobody reads: it stays in the name's tooltip. */
+  const key = name !== room.room ? roomKey(room) : '';
+  const detail = [
+    room.room === 'host' ? localize('com_ui_letibot_rooms_host_detail') : '',
+    localize('com_ui_letibot_rooms_members', { count: room.members }),
+  ]
+    .filter(Boolean)
+    .join(' · ');
+  return (
+    <li data-testid="letibot-room-row" data-room={room.room} data-unread={unread}>
+      <button type="button" onClick={() => onOpen(room.room)} className={ROW}>
+        <span className="min-w-0 flex-1">
+          <span
+            data-testid="letibot-room-name"
+            className="text-text-primary block truncate text-sm font-medium"
+            title={key !== '' ? `${room.room} · ${key}` : room.room}
+          >
+            {name}
+          </span>
+          <span
+            data-testid="letibot-room-members"
+            className="text-text-secondary block truncate text-xs"
+          >
+            {detail}
+          </span>
+        </span>
+        <Badge count={unread} testId="letibot-room-unread" />
+      </button>
+    </li>
+  );
+}
+
+function SeatRow({
+  seat,
+  title,
+  onMessage,
+}: {
+  seat: LetibotSeat;
+  /** A readable name for a seat whose handle is an id; the handle stays the dm address. */
+  title?: string;
+  /** Absent for plumbing: nobody talks to a room coordinator or a digest. */
+  onMessage?: (seat: string) => void;
+}) {
+  const localize = useLocalize();
+  /* A seat that cannot act says why on its second line; one that can says what it is doing. */
+  const chip = capabilityChip(seat, Date.now());
+  const sentence = chip?.tone === 'warn' ? capabilitySentence(seat) : '';
+  const seen = seatDetail(seat);
+  /* A seat named by its session title has nothing more to say under it. */
+  const detail = sentence || (seen === title ? '' : seen);
+  return (
+    <li
+      data-testid="letibot-seat-row"
+      data-seat={seat.name}
+      data-kind={seat.kind}
+      data-can-act={seat.can_act == null ? undefined : String(seat.can_act)}
+      className="flex min-w-0 items-center gap-2 px-2 py-1"
+    >
+      <span className="min-w-0 flex-1">
+        <span className="text-text-primary block truncate text-sm font-medium" title={seat.name}>
+          {title ?? seat.name}
+        </span>
+        {/* The handle keeps its line; the chip leads the second one, before what it is doing. */}
+        {(chip != null || detail !== '') && (
+          <span className="flex min-w-0 items-center gap-1.5">
+            <SeatCapability seat={seat} />
+            {detail !== '' && (
+              <span className="text-text-secondary min-w-0 truncate text-xs" title={detail}>
+                {detail}
+              </span>
+            )}
+          </span>
+        )}
+      </span>
+      {onMessage != null && (
+        <button
+          type="button"
+          data-testid="letibot-seat-message"
+          onClick={() => onMessage(seat.name)}
+          aria-label={localize('com_ui_letibot_rooms_message_seat', { seat: seat.name })}
+          className="border-border-medium text-text-primary hover:bg-surface-hover focus-visible:ring-text-primary inline-flex min-h-10 min-w-10 shrink-0 items-center justify-center gap-1 rounded-lg border px-2 text-xs font-medium outline-hidden focus-visible:ring-2"
+        >
+          <MessageSquare className="size-3.5" aria-hidden="true" />
+          <span className="hidden sm:inline">{localize('com_ui_letibot_rooms_message')}</span>
+        </button>
+      )}
+    </li>
+  );
+}
+
+/** A folded group: its heading is the button, and what it holds renders only when open. */
+export function Fold({
+  label,
+  testId,
+  defaultOpen = false,
+  children,
+}: {
+  label: string;
+  testId: string;
+  defaultOpen?: boolean;
+  children: ReactNode;
+}) {
+  const [open, setOpen] = useState(defaultOpen);
+  return (
+    <li data-testid={testId} data-open={open}>
+      <button
+        type="button"
+        aria-expanded={open}
+        onClick={() => setOpen((value) => !value)}
+        className="text-text-secondary hover:text-text-primary focus-visible:ring-text-primary flex min-h-10 w-full items-center gap-1 rounded-lg px-2 text-left text-xs font-medium outline-hidden focus-visible:ring-2"
+      >
+        <ChevronRight
+          className={cn('size-3.5 shrink-0 transition-transform', open && 'rotate-90')}
+          aria-hidden="true"
+        />
+        <span className="truncate">{label}</span>
+      </button>
+      {open && <ul className="space-y-0.5">{children}</ul>}
+    </li>
+  );
+}
+
+function DmRow({ thread, onOpen }: { thread: DmThread; onOpen: (peer: string) => void }) {
+  return (
+    <li data-testid="letibot-dm-row" data-peer={thread.peer} data-unread={thread.unread}>
+      <button type="button" onClick={() => onOpen(thread.peer)} className={ROW}>
+        <span className="min-w-0 flex-1">
+          <span className="text-text-primary block truncate text-sm font-medium">
+            {thread.peer}
+          </span>
+          <span className="text-text-secondary block truncate text-xs">{thread.last.text}</span>
+        </span>
+        <Badge count={thread.unread} testId="letibot-dm-unread" />
+      </button>
+    </li>
+  );
+}
+
+/** A session seat whose handle is its id (`s-8c1d@box1`): it reads by its title, else as untitled. */
+export function sessionSeatTitle(
+  seat: LetibotSeat,
+  localize: ReturnType<typeof useLocalize>,
+): string | undefined {
+  if (!/^s-[0-9a-f]{4,}(?:@|$)/i.test(seat.name)) {
+    return undefined;
+  }
+  const label = seat.label.trim();
+  if (label !== '') {
+    return label;
+  }
+  return localize('com_ui_letibot_rooms_untitled_session', {
+    box: seatBox(seat) || localize('com_ui_letibot_rooms_unknown_box'),
+  });
+}
+
+/** A readable name for a plumbing seat, with its box: its handle is an id nobody reads. */
+export function infraTitle(seat: LetibotSeat, localize: ReturnType<typeof useLocalize>): string {
+  const box = seatBox(seat) || localize('com_ui_letibot_rooms_unknown_box');
+  switch (infraKind(seat)) {
+    case 'coordinator':
+      return localize('com_ui_letibot_rooms_infra_coordinator', { box });
+    case 'digest':
+      return localize('com_ui_letibot_rooms_infra_digest', { number: digestNumber(seat), box });
+    case 'gatekeeper':
+      return localize('com_ui_letibot_rooms_infra_gatekeeper', {
+        project: gatekeeperProject(seat),
+        box,
+      });
+    default:
+      return seat.name;
+  }
+}
+
+/**
+ * The rooms area's list: people and agents to message, the dm conversations, the rooms in use
+ * newest first, and the quiet rooms folded under them. An older head sends no seats, and both go.
+ */
+export default function RoomList({
+  rooms,
+  quiet,
+  newHead,
+  sections,
+  peopleLoaded,
+  dms,
+  onOpen,
+  onOpenDm,
+}: {
+  rooms: LetibotRoom[];
+  quiet: LetibotRoom[];
+  newHead: boolean;
+  sections: SeatSections | null;
+  peopleLoaded: boolean;
+  dms: DmThread[];
+  onOpen: (room: string) => void;
+  onOpenDm: (peer: string) => void;
+}) {
+  const localize = useLocalize();
+  return (
+    <div data-testid="letibot-room-list" className="px-2 pb-2">
+      {sections != null && sections.people.length > 0 && (
+        <section data-testid="letibot-people">
+          <SectionHeading testId="letibot-people-heading">
+            {localize('com_ui_letibot_rooms_people')}
+          </SectionHeading>
+          <ul className="space-y-0.5">
+            {sections.people.map((seat) => (
+              <SeatRow key={seat.name} seat={seat} onMessage={onOpenDm} />
+            ))}
+          </ul>
+        </section>
+      )}
+      {sections != null && (
+        <section data-testid="letibot-agents">
+          <SectionHeading testId="letibot-agents-heading">
+            {localize('com_ui_letibot_rooms_agents')}
+          </SectionHeading>
+          {peopleLoaded && sections.agents.length === 0 && (
+            <p className="text-text-secondary px-2 py-1 text-xs">
+              {localize('com_ui_letibot_rooms_no_people')}
+            </p>
+          )}
+          <ul className="space-y-0.5">
+            {sections.agents.map((group) =>
+              group.home ? (
+                group.seats.map((seat) => (
+                  <SeatRow
+                    key={seat.name}
+                    seat={seat}
+                    title={sessionSeatTitle(seat, localize)}
+                    onMessage={onOpenDm}
+                  />
+                ))
+              ) : (
+                <Fold
+                  key={group.box}
+                  testId="letibot-agents-box"
+                  label={localize('com_ui_letibot_rooms_other_box', {
+                    box:
+                      group.box === '' ? localize('com_ui_letibot_rooms_unknown_box') : group.box,
+                    count: group.seats.length,
+                  })}
+                >
+                  {group.seats.map((seat) => (
+                    <SeatRow
+                      key={seat.name}
+                      seat={seat}
+                      title={sessionSeatTitle(seat, localize)}
+                      onMessage={onOpenDm}
+                    />
+                  ))}
+                </Fold>
+              ),
+            )}
+            {sections.infra.length > 0 && (
+              <Fold
+                testId="letibot-agents-infra"
+                label={localize('com_ui_letibot_rooms_infra', { count: sections.infra.length })}
+              >
+                {sections.infra.map((seat) => (
+                  <SeatRow key={seat.name} seat={seat} title={infraTitle(seat, localize)} />
+                ))}
+              </Fold>
+            )}
+          </ul>
+        </section>
+      )}
+      {dms.length > 0 && (
+        <section data-testid="letibot-dms">
+          <SectionHeading testId="letibot-dms-heading">
+            {localize('com_ui_letibot_rooms_dms')}
+          </SectionHeading>
+          <ul className="space-y-0.5">
+            {dms.map((thread) => (
+              <DmRow key={thread.peer} thread={thread} onOpen={onOpenDm} />
+            ))}
+          </ul>
+        </section>
+      )}
+      <section data-testid="letibot-rooms-section">
+        <SectionHeading testId="letibot-rooms-heading">
+          {localize('com_ui_letibot_rooms_rooms')}
+        </SectionHeading>
+        <ul className="space-y-0.5">
+          {rooms.map((room) => (
+            <RoomRow key={room.room} room={room} newHead={newHead} onOpen={onOpen} />
+          ))}
+          {quiet.length > 0 && (
+            <Fold
+              testId="letibot-rooms-quiet"
+              label={localize('com_ui_letibot_rooms_quiet', { count: quiet.length })}
+              defaultOpen={rooms.length === 0}
+            >
+              {quiet.map((room) => (
+                <RoomRow key={room.room} room={room} newHead={newHead} onOpen={onOpen} />
+              ))}
+            </Fold>
+          )}
+        </ul>
+      </section>
+    </div>
+  );
+}

@@ -451,9 +451,17 @@ export interface ValidateAgentModelParams {
   role?: string;
   /**
    * Loads the model catalog entry for an endpoint. Only the agent's own provider is requested,
-   * so a request never loads the model lists of endpoints none of its agents use.
+   * so a request never loads the model lists of endpoints none of its agents use. `refresh`
+   * reloads the list from the provider instead of reading a cached one.
    */
-  getEndpointModels: (endpoint: string) => Promise<TModelsConfig>;
+  getEndpointModels: (endpoint: string, options?: { refresh?: boolean }) => Promise<TModelsConfig>;
+  /**
+   * The error for an endpoint whose per-user credential the requesting user cannot supply (a
+   * `user_provided` custom endpoint's key missing, unreadable or expired), or `null` when the
+   * endpoint asks for no such credential. A list fetched without it falls back to the declared
+   * defaults, so the model check would refuse the model the user can reach once they add the key.
+   */
+  getUserKeyError?: (endpoint: string) => Promise<EndpointUserKeyError | null>;
   reportViolation?: ReportViolation;
 }
 
@@ -462,6 +470,20 @@ interface ValidateAgentModelResult {
   error?: {
     message: string;
   };
+}
+
+export interface EndpointUserKeyError {
+  type: string;
+  expiredAt?: string;
+}
+
+/** Payload for a refusal that names the user's credential, in the shape the client's error renders. */
+function userKeyErrorMessage(error: EndpointUserKeyError, endpoint: string): string {
+  const fields = [`"type": "${error.type}"`, `"info": "${endpoint}"`, `"endpoint": "${endpoint}"`];
+  if (error.expiredAt) {
+    fields.push(`"expiredAt": "${error.expiredAt}"`);
+  }
+  return `{ ${fields.join(', ')} }`;
 }
 
 /**
@@ -487,10 +509,11 @@ function runsOnA2A({
 export async function validateAgentModel(
   params: ValidateAgentModelParams,
 ): Promise<ValidateAgentModelResult> {
-  const { config, agent, getEndpointModels, reportViolation } = params;
+  const { config, agent, getEndpointModels, getUserKeyError, reportViolation } = params;
   if (runsOnA2A(params)) return { isValid: true };
   return checkAgentModel(agent, getEndpointModels, {
     config,
+    getUserKeyError,
     onMismatch: async () => {
       const { ILLEGAL_MODEL_REQ_SCORE: score = 1 } = process.env ?? {};
       const type = ViolationTypes.ILLEGAL_MODEL_REQUEST;
@@ -502,8 +525,13 @@ export async function validateAgentModel(
 async function checkAgentModel(
   agent: Agent,
   getEndpointModels: ValidateAgentModelParams['getEndpointModels'],
-  options: { config?: AppConfig | null; onMismatch?: () => Promise<void> } = {},
+  options: {
+    config?: AppConfig | null;
+    getUserKeyError?: ValidateAgentModelParams['getUserKeyError'];
+    onMismatch?: () => Promise<void>;
+  } = {},
 ): Promise<ValidateAgentModelResult> {
+  const { getUserKeyError } = options;
   const { model, provider: endpoint } = agent;
 
   if (!model) {
@@ -512,6 +540,18 @@ async function checkAgentModel(
       error: {
         message: `{ "type": "${ErrorTypes.MISSING_MODEL}", "info": "${endpoint}" }`,
       },
+    };
+  }
+
+  /**
+   * A credential the requesting user has not stored is refused as itself, not as a model the
+   * endpoint's list lacks: without the key the fetch answers 401 and serves `models.default`.
+   */
+  const userKeyError = await getUserKeyError?.(endpoint);
+  if (userKeyError) {
+    return {
+      isValid: false,
+      error: { message: userKeyErrorMessage(userKeyError, endpoint) },
     };
   }
 
@@ -536,9 +576,10 @@ async function checkAgentModel(
     };
   }
 
-  const validModel = !!availableModels.find((availableModel) => availableModel === model);
+  const isListed = (models: string[] | undefined): boolean =>
+    Array.isArray(models) && models.includes(model);
 
-  if (validModel) {
+  if (isListed(availableModels)) {
     return { isValid: true };
   }
 
@@ -556,6 +597,18 @@ async function checkAgentModel(
 
   if (await isEndpointBlocked(options.config, catalogKey)) {
     return { isValid: false, error: { message: createBlockedAddressError().message } };
+  }
+
+  /**
+   * The catalog may have been cached before the provider listed this model (a model
+   * exposed or renamed while the app runs). Ask the provider once more before refusing.
+   */
+  const refreshedConfig = await getEndpointModels(endpoint, { refresh: true });
+  if (refreshedConfig) {
+    const refreshedModels = refreshedConfig[resolveModelCatalogKey(endpoint, refreshedConfig)];
+    if (isListed(refreshedModels)) {
+      return { isValid: true };
+    }
   }
 
   await options.onMismatch?.();

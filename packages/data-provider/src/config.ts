@@ -337,6 +337,8 @@ export const excludedKeys = new Set([
   'lastResponseIsManual',
   'isMarkedUnread',
   'lastSeenAt',
+  'collabOwner',
+  'collabReplies',
 ]);
 
 export enum SettingsViews {
@@ -1889,6 +1891,12 @@ export const toolApprovalPolicySchema = z
     allow: z.array(z.string()).optional(),
     deny: z.array(z.string()).optional(),
     ask: z.array(z.string()).optional(),
+    /**
+     * Tools that need a value only the person has (a password, a token) to run. A paused call of
+     * one asks for it in a masked field; the value reaches that call once, out of its arguments,
+     * and is kept in no message, log or export. Such a call is never offered "Always allow".
+     */
+    valueEntry: z.array(z.string()).optional(),
     /** Optional reason template surfaced in the prompt; `{tool}` is interpolated. */
     reason: z.string().optional(),
     /**
@@ -3857,6 +3865,12 @@ export const endpointSchema = baseEndpointSchema.merge(
        * own slice of its catalog. Requires `fetch`.
        */
       filter: z.boolean().optional(),
+      /**
+       * Fetch this endpoint's list fresh instead of serving the cached one: no cache read or
+       * write on the model queries, and validation reloads once when a model is missing. For
+       * lists that change while the app runs (models exposed, renamed or removed upstream).
+       */
+      fetchNoCache: z.boolean().optional(),
       userIdQuery: z.boolean().optional(),
     }),
     vision: visionSchema,
@@ -3900,6 +3914,12 @@ export const endpointSchema = baseEndpointSchema.merge(
         includeReasoningContent: z.boolean().optional(),
         /** Also reconstructs `reasoning_content` from persisted history across turns (implies `includeReasoningContent`). */
         includeReasoningHistory: z.boolean().optional(),
+        /**
+         * Resends history byte-stable so a server's prefix cache holds across turns: every past
+         * assistant turn keeps its reasoning (implies `includeReasoningHistory`), and time prompt
+         * variables resolve to the conversation's start. For local model servers.
+         */
+        stableHistory: z.boolean().optional(),
         paramDefinitions: z.array(paramDefinitionSchema).optional(),
         /**
          * Milliseconds to wait for each request when reading an OpenRouter endpoint's
@@ -3927,6 +3947,12 @@ export const endpointSchema = baseEndpointSchema.merge(
     directEndpoint: z.boolean().optional(),
     /** Marks all models on this custom endpoint as cost-free (zero prompt, completion, and cache rates). */
     freeOfCharge: z.boolean().optional(),
+    /**
+     * Link this endpoint to a letibot `head-api` by device code instead of pasting a key:
+     * the API-key dialog offers `/login chat <code>`, and the spoken approval lands the key
+     * as the user's key for this endpoint. The baseURL's `/pair/*` routes are head-api's.
+     */
+    letibotPairing: z.boolean().optional(),
     titleMessageRole: z.enum(['system', 'user', 'assistant']).optional(),
     /** Static per-model token config: context window and per-million-token rates */
     tokenConfig: z
@@ -4248,6 +4274,8 @@ const sttOpenaiSchema = z.object({
   model: z.string(),
   language: z.string().regex(STT_LANGUAGE_LOCALE_REGEX).optional(),
   extraParams: sttOpenaiExtraParamsSchema.optional(),
+  /** Whisper initial prompt, e.g. names the recognizer should spell a certain way. */
+  prompt: z.string().optional(),
 });
 
 /** Note: language and extraParams are only supported for the OpenAI provider. */
@@ -4847,6 +4875,14 @@ export const agentCategoriesSchema = z.object({
 
 export type TAgentCategoriesConfig = z.infer<typeof agentCategoriesSchema>;
 
+/** Expiry choices of the "Set API key" dialog, named by `interface.userKeyExpiry`. */
+export const userKeyExpiryValues = ['never', '30m', '2h', '12h', '1d', '7d', '30d'] as const;
+export const userKeyExpirySchema = z.enum(userKeyExpiryValues);
+export type TUserKeyExpiry = z.infer<typeof userKeyExpirySchema>;
+/** A user-provided key is stored without an expiry by default: the Key collection's TTL index
+ *  on `expiresAt` deleted the old 12-hour default before the next day. */
+export const DEFAULT_USER_KEY_EXPIRY: TUserKeyExpiry = 'never';
+
 export const interfaceSchema = z
   .object({
     theme: deploymentThemeSchema.optional(),
@@ -4881,6 +4917,9 @@ export const interfaceSchema = z
      *  false for a deployment where every chat uses the same one and the icon only adds noise. A
      *  running or unread status still shows on the row. */
     conversationIcons: z.boolean().optional(),
+    /** What the "Set API key" dialog offers by default: `never` (the default), or `30m`, `2h`,
+     *  `12h`, `1d`, `7d`, `30d`. The dropdown stays, so a user may still pick a shorter one. */
+    userKeyExpiry: userKeyExpirySchema.default(DEFAULT_USER_KEY_EXPIRY),
     mcpServers: mcpServersSchema.optional(),
     modelSelect: z.boolean().optional(),
     /** Set to false during a rolling upgrade, until every API replica supports title ownership and old title jobs drain. */
@@ -5318,6 +5357,7 @@ export const interfaceSchema = z
     landingFooter: true,
     messageAuthor: 'always',
     conversationIcons: true,
+    userKeyExpiry: DEFAULT_USER_KEY_EXPIRY,
     remoteAgents: {
       use: false,
       create: false,
@@ -5747,6 +5787,17 @@ export type TStartupConfig = {
    *  switch that governs the automatic detour. */
   compactionEnabled?: boolean;
   queuedCompactionEnabled?: boolean;
+  /** The model a chat is offered to move to when the provider it ran is out, resolved from
+   *  `letibot.fallbackModelSpec`. Absent when the deployment names none — which is what keeps the
+   *  offer out of the chat entirely. */
+  fallbackModel?: {
+    endpoint: string;
+    /** `custom` when the endpoint is a custom one, null otherwise: the conversation's own field. */
+    endpointType?: string | null;
+    model: string;
+    spec?: string;
+    label: string;
+  };
   /** Conversation-owned code-environment decision protocol supported by the API.
    * Clients must not emit selection-less decisions unless this is advertised. */
   codeEnvironmentDecisionVersion?: typeof CODE_ENVIRONMENT_DECISION_VERSION;
@@ -5872,6 +5923,16 @@ export type TStartupConfig = {
     buildDate?: string | null;
   };
   fileUploadSseEnabled?: boolean;
+  /** Whether this server can publish artifacts to artifactd (its URL and token are set). */
+  artifactdShareEnabled?: boolean;
+  /** Whether this server hands out the Android app at `/download/android`. */
+  androidApp?: boolean;
+  /** Web push is offered only when this server holds a VAPID key pair; absent otherwise. */
+  webPush?: {
+    enabled: boolean;
+    /** The public half of the VAPID pair: what `pushManager.subscribe` takes. */
+    vapidPublicKey: string;
+  };
   endpointsDropParamsMap?: EndpointsDropParamsMap;
 };
 
@@ -7539,6 +7600,15 @@ export const configSchema = z.object({
       enabled: z.boolean().optional(),
     })
     .optional(),
+  /** The deployment's own answer to a provider that is out. */
+  letibot: z
+    .object({
+      /** A model spec name, or `Endpoint::model`, that a chat whose provider died is offered to
+       *  switch to. Unset means the chat offers no switch. */
+      fallbackModelSpec: z.string().trim().min(1).optional(),
+    })
+    .strict()
+    .optional(),
 });
 
 /**
@@ -8359,6 +8429,10 @@ export enum ErrorTypes {
    * Provider accepted the request, then sent nothing for longer than the model response timeout
    */
   MODEL_STREAM_STALLED = 'model_stream_stalled',
+  /**
+   * Provider finished the stream normally but sent no answer: no text and no tool call
+   */
+  MODEL_EMPTY_RESPONSE = 'model_empty_response',
   /**
    * An agent model provider failed and the run could not recover.
    */

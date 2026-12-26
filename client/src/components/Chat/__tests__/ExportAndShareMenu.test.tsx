@@ -3,9 +3,11 @@ import { render, screen, act } from '@testing-library/react';
 import '@testing-library/jest-dom';
 import ExportAndShareMenu from '../ExportAndShareMenu';
 
-const mockOptions = { show: true, hasSharedLink: false };
+const mockOptions = { show: true, hasSharedLink: false, dialogOpen: false };
 const mockUseChatOptions = jest.fn();
-const mockDropdown: { current?: { setIsOpen: (open: boolean) => void } } = {};
+const mockDropdown: {
+  current?: { setIsOpen: (open: boolean) => void; isOpen?: boolean };
+} = {};
 
 jest.mock('@ariakit/react', () => ({
   MenuButton: ({ children, ...props }: React.ButtonHTMLAttributes<HTMLButtonElement>) => (
@@ -14,7 +16,11 @@ jest.mock('@ariakit/react', () => ({
 }));
 
 jest.mock('@librechat/client', () => ({
-  DropdownPopup: (props: { trigger: React.ReactNode; setIsOpen: (open: boolean) => void }) => {
+  DropdownPopup: (props: {
+    trigger: React.ReactNode;
+    isOpen?: boolean;
+    setIsOpen: (open: boolean) => void;
+  }) => {
     mockDropdown.current = props;
     return props.trigger;
   },
@@ -38,6 +44,7 @@ describe('ExportAndShareMenu link status', () => {
   beforeEach(() => {
     mockOptions.show = true;
     mockOptions.hasSharedLink = false;
+    mockOptions.dialogOpen = false;
     mockUseChatOptions.mockClear();
   });
 
@@ -77,6 +84,16 @@ describe('ExportAndShareMenu link status', () => {
     expect(mockUseChatOptions).toHaveBeenLastCalledWith(
       expect.objectContaining({ isMenuOpen: true }),
     );
+  });
+
+  it('hides the open menu while one of its dialogs is open', () => {
+    const { rerender } = render(<ExportAndShareMenu isSharedButtonEnabled={true} />);
+    act(() => mockDropdown.current?.setIsOpen(true));
+    expect(mockDropdown.current?.isOpen).toBe(true);
+
+    mockOptions.dialogOpen = true;
+    rerender(<ExportAndShareMenu isSharedButtonEnabled={true} />);
+    expect(mockDropdown.current?.isOpen).toBe(false);
   });
 
   it('renders nothing for a conversation that has not been saved', () => {

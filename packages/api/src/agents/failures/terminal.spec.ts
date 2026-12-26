@@ -43,7 +43,11 @@ describe('terminal agent-run error logging', () => {
       ),
     ).toBe(
       'The model provider could not complete this request.\n' +
-        JSON.stringify({ type: 'upstream_model_error', status: 500 }),
+        JSON.stringify({
+          type: 'upstream_model_error',
+          status: 500,
+          reason: 'provider_down',
+        }),
     );
 
     expect(logger.error).toHaveBeenCalledWith('[Agent API] Upstream model error', {
@@ -106,9 +110,88 @@ describe('terminal agent-run error logging', () => {
         JSON.stringify({
           type: 'upstream_model_error',
           status: 502,
+          reason: 'provider_down',
           message: 'Bad gateway from proxy',
         }),
     );
+  });
+
+  /** One word per failure class, so a reader's copy can say what to do and not only a status. */
+  it.each([
+    [402, 'out_of_balance', '402 Insufficient Balance'],
+    [401, 'invalid_key', '401 Authentication Fails, Your api key: ****1234 is invalid'],
+    [403, 'invalid_key', '403 Forbidden'],
+    [429, 'busy', '429 Rate limit reached for requests'],
+    [503, 'provider_down', '503 Service Unavailable'],
+  ])('names a %i as %s', (status, reason, message) => {
+    const observer = createTerminalRunErrorObserver({
+      logger: { error: jest.fn() },
+      source: '[Agent API]',
+      protectionEnabled: false,
+    });
+    const providerError = Object.assign(new Error(message), { status });
+    observer.modelCallback.handleLLMError(providerError);
+
+    const text = observer.getUserFacingError(
+      new Error('graph failed', { cause: providerError }),
+      () => 'fallback',
+    );
+    expect(text.split('\n')[0]).toBe('The model provider could not complete this request.');
+    expect(JSON.parse(text.slice(text.indexOf('\n') + 1))).toEqual({
+      type: 'upstream_model_error',
+      status,
+      reason,
+      message,
+    });
+  });
+
+  it('keeps the class when provider text is withheld, and leaves a 400 unclassed', () => {
+    const observer = createTerminalRunErrorObserver({
+      logger: { error: jest.fn() },
+      source: '[Agent API]',
+      protectionEnabled: true,
+    });
+    const spent = Object.assign(new Error('402 Insufficient Balance'), { status: 402 });
+    observer.modelCallback.handleLLMError(spent);
+    const rejected = Object.assign(new Error('400 Bad request'), { status: 400 });
+    observer.modelCallback.handleLLMError(rejected);
+
+    const payload = (error: Error) =>
+      JSON.parse(
+        observer
+          .getUserFacingError(error, () => 'fallback')
+          .split('\n')
+          .slice(1)
+          .join('\n'),
+      );
+    expect(payload(spent)).toEqual({
+      type: 'upstream_model_error',
+      status: 402,
+      reason: 'out_of_balance',
+    });
+    expect(payload(rejected)).toEqual({ type: 'upstream_model_error', status: 400 });
+  });
+
+  /** A request that never reached the provider carries no status at all. */
+  it.each([
+    Object.assign(new Error('Connection error.'), { lc_error_code: 'API_CONNECTION_ERROR' }),
+    new Error('fetch failed', {
+      cause: Object.assign(new Error('connect ECONNREFUSED 127.0.0.1:9'), { code: 'ECONNREFUSED' }),
+    }),
+  ])('names a refused connection unreachable: %s', (providerError) => {
+    const observer = createTerminalRunErrorObserver({
+      logger: { error: jest.fn() },
+      source: '[Agent API]',
+      protectionEnabled: false,
+    });
+    observer.modelCallback.handleLLMError(providerError);
+
+    const text = observer.getUserFacingError(providerError, () => 'fallback');
+    expect(JSON.parse(text.slice(text.indexOf('\n') + 1))).toEqual({
+      type: 'upstream_model_error',
+      reason: 'unreachable',
+      message: (providerError as Error).message,
+    });
   });
 
   it.each([true, undefined])(
@@ -463,7 +546,13 @@ describe('terminal agent-run error logging', () => {
     observer.modelCallback.handleLLMError(failure);
 
     const userError = observer.getUserFacingError(failure, () => 'fallback');
-    expect(userError).toContain(JSON.stringify({ type, ...(status >= 400 ? { status } : {}) }));
+    expect(userError).toContain(
+      JSON.stringify({
+        type,
+        ...(status >= 400 ? { status } : {}),
+        ...(status >= 500 ? { reason: 'provider_down' } : {}),
+      }),
+    );
     expect(userError).not.toContain('terminated');
     observer.log(failure);
     expect(logger.error).toHaveBeenCalledWith(

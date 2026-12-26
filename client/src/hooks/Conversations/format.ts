@@ -1,5 +1,10 @@
 import { getActivityLabelPart, getActivityLabelText } from '@librechat/chat';
-import { ContentTypes, ToolCallTypes, stripOpaqueReasoning } from 'librechat-data-provider';
+import {
+  ContentTypes,
+  ToolCallTypes,
+  cardLineText,
+  stripOpaqueReasoning,
+} from 'librechat-data-provider';
 import type { StoredContentPart, TMessage, TMessageContentParts } from 'librechat-data-provider';
 import type { LocalizeFunction } from '~/common';
 
@@ -37,6 +42,10 @@ export const handledExportContentTypes = [
   ContentTypes.STEER,
   ContentTypes.ACTIVITY_LABEL,
   ContentTypes.ERROR,
+  ContentTypes.CARD,
+  ContentTypes.NOTICE,
+  ContentTypes.CHANGED_FILES,
+  ContentTypes.MEDIA,
 ] satisfies readonly ContentTypes[];
 
 const getTextValue = (value: TextValue): string => {
@@ -62,6 +71,7 @@ const exportLabelKeys = {
   fileSearch: 'com_ui_export_file_search',
   agentUpdate: 'com_ui_export_agent_update',
   activityLabel: 'com_ui_export_activity_label',
+  card: 'com_ui_export_card',
 } satisfies Record<string, Parameters<LocalizeFunction>[0]>;
 
 const stripThinkTags = (reasoning: string): string =>
@@ -124,6 +134,34 @@ export function formatMessageContent({
 
   if (content.type === ContentTypes.ERROR) {
     return [sender, content.error ?? getTextValue(content.text)];
+  }
+
+  /* A remote turn's file list and a call's media read as the lines the head writes for them. */
+  if (content.type === ContentTypes.CHANGED_FILES) {
+    const files = content.changed_files ?? [];
+    if (files.length === 0) {
+      return [];
+    }
+    const rows = files.map((file) => `${file.path} (+${file.added} -${file.removed})`);
+    return [sender, `Files changed: ${rows.join(', ')}`];
+  }
+
+  if (content.type === ContentTypes.MEDIA) {
+    const names = (content.tool_media ?? []).map((item) => item.filename).filter(Boolean);
+    if (names.length === 0) {
+      return [];
+    }
+    return [sender, names.join(', ')];
+  }
+
+  /* A notice is a sentence the run said about itself, and the reader wants it whole - the level is
+   * how it looked on screen, not something a plain export has a shape for. */
+  if (content.type === ContentTypes.NOTICE) {
+    const text = content.notice?.text ?? '';
+    if (text.trim().length === 0) {
+      return [];
+    }
+    return [sender, text];
   }
 
   if (content.type === ContentTypes.TEXT) {
@@ -207,6 +245,14 @@ export function formatMessageContent({
       return [];
     }
     return [localize(exportLabelKeys.activityLabel), text];
+  }
+
+  if (content.type === ContentTypes.CARD) {
+    const text = cardLineText(content.card);
+    if (text.trim().length === 0) {
+      return [];
+    }
+    return [localize(exportLabelKeys.card), text];
   }
 
   return [sender, stringify(content)];

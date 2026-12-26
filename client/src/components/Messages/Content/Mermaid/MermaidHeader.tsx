@@ -1,7 +1,7 @@
 import React, { memo, useState, useCallback, useRef, useEffect } from 'react';
 import { Eye, Code2 } from 'lucide';
 import copy from 'copy-to-clipboard';
-import { Expand } from 'lucide-react';
+import { Expand, MousePointerClick } from 'lucide-react';
 import { MorphIcon, TooltipAnchor } from '@librechat/client';
 import { CopyButton, NAV_CLEARANCE } from '@librechat/chat/components';
 import type { MermaidDimensions } from '~/utils/diagram/export';
@@ -22,10 +22,16 @@ interface MermaidHeaderProps {
   exportFilename?: string;
   onExpand?: () => void;
   onToggleCode: () => void;
+  /** Select mode: shown only where the diagram belongs to a chat message. */
+  selectMode?: boolean;
+  onToggleSelect?: () => void;
 }
 
 const iconBtnClass =
-  'flex items-center justify-center rounded-lg p-1.5 text-text-secondary transition-colors hover:bg-surface-hover hover:text-text-primary focus-visible:outline focus-visible:outline-2 focus-visible:outline-focus-subtle';
+  'flex items-center justify-center rounded-lg p-1.5 touch:size-10 text-text-secondary transition-colors hover:bg-surface-hover hover:text-text-primary focus-visible:outline focus-visible:outline-2 focus-visible:outline-focus-subtle';
+
+/** Narrow screens are touched: every header button is a 40px target there. */
+const touchTarget = 'max-md:min-h-10 max-md:min-w-10';
 
 const MermaidHeader: React.FC<MermaidHeaderProps> = memo(
   ({
@@ -41,6 +47,8 @@ const MermaidHeader: React.FC<MermaidHeaderProps> = memo(
     exportFilename,
     onExpand,
     onToggleCode,
+    selectMode = false,
+    onToggleSelect,
   }) => {
     const localize = useLocalize();
     const toggleLabel = showCode ? localize('com_ui_preview') : localize('com_ui_show_code');
@@ -79,6 +87,27 @@ const MermaidHeader: React.FC<MermaidHeaderProps> = memo(
           {localize('com_ui_mermaid')}
         </span>
         <div className={cn('flex items-center gap-1', actionsClassName)}>
+          {onToggleSelect && !showCode && (
+            <TooltipAnchor
+              description={localize('com_ui_selection_mode')}
+              render={
+                <button
+                  type="button"
+                  aria-label={localize('com_ui_selection_mode')}
+                  aria-pressed={selectMode}
+                  data-testid="mermaid-select-toggle"
+                  className={cn(
+                    iconBtnClass,
+                    touchTarget,
+                    selectMode && 'bg-surface-active text-text-primary',
+                  )}
+                  onClick={onToggleSelect}
+                >
+                  <MousePointerClick className="h-4 w-4" aria-hidden="true" />
+                </button>
+              }
+            />
+          )}
           {showExpandButton && onExpand && (
             <TooltipAnchor
               description={expandLabel ?? localize('com_ui_expand')}
@@ -87,7 +116,7 @@ const MermaidHeader: React.FC<MermaidHeaderProps> = memo(
                   ref={expandButtonRef}
                   type="button"
                   aria-label={expandLabel ?? localize('com_ui_expand')}
-                  className={iconBtnClass}
+                  className={cn(iconBtnClass, touchTarget)}
                   onClick={onExpand}
                 >
                   <Expand className="h-4 w-4" aria-hidden="true" />
@@ -100,6 +129,7 @@ const MermaidHeader: React.FC<MermaidHeaderProps> = memo(
               svg={exportSvg}
               dimensions={exportDimensions}
               filename={exportFilename}
+              buttonClassName={touchTarget}
             />
           )}
           <TooltipAnchor
@@ -110,14 +140,20 @@ const MermaidHeader: React.FC<MermaidHeaderProps> = memo(
                 type="button"
                 aria-label={toggleLabel}
                 aria-pressed={showCode}
-                className={iconBtnClass}
+                className={cn(iconBtnClass, touchTarget)}
                 onClick={handleToggleCode}
               >
                 <MorphIcon icon={showCode ? Eye : Code2} className="h-4 w-4" />
               </button>
             }
           />
-          <CopyButton ref={copyButtonRef} isCopied={isCopied} iconOnly onClick={handleCopy} />
+          <CopyButton
+            ref={copyButtonRef}
+            isCopied={isCopied}
+            iconOnly
+            onClick={handleCopy}
+            className="touch:size-10"
+          />
         </div>
       </div>
     );

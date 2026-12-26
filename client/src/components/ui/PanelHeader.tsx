@@ -5,6 +5,7 @@ import {
   WorkspaceSearch,
   useWorkspace,
 } from '~/components/Workspace/presentation';
+import useDrawerViewport from '~/hooks/Nav/useDrawerViewport';
 import { cn } from '~/utils';
 
 /**
@@ -30,6 +31,7 @@ export default function PanelHeader({
   search,
   children,
   className,
+  page = false,
 }: {
   title: string;
   /** Pass the id the surrounding region references, so the two cannot drift. */
@@ -42,9 +44,15 @@ export default function PanelHeader({
   /** Controls that belong to this panel alone, below the search. */
   children?: ReactNode;
   className?: string;
+  /** A page inside the panel (one project, one seat): the switcher names only the panel, so the
+   *  page's own title stays visible in the phone drawer too. */
+  page?: boolean;
 }) {
   const fallbackId = useId();
   const workspace = useWorkspace();
+  /* In the phone drawer the switcher above already names the panel: the heading stays for
+     screen readers and the row only holds an action. */
+  const inDrawer = useDrawerViewport() && !page;
 
   if (workspace) {
     return (
@@ -71,14 +79,22 @@ export default function PanelHeader({
   }
 
   const heading = (
-    <h2 id={titleId ?? fallbackId} className="text-text-primary truncate text-sm font-medium">
+    <h2
+      id={titleId ?? fallbackId}
+      className={cn('text-text-primary truncate text-sm font-medium', inDrawer && 'sr-only')}
+    >
       {title}
     </h2>
   );
 
   return (
     <div className={cn('shrink-0 space-y-2 px-3 pb-2', className)}>
-      <div className="flex h-9 items-center justify-between gap-2">
+      <div
+        className={cn(
+          'flex items-center justify-between gap-2',
+          inDrawer && action == null ? 'h-0' : 'h-9',
+        )}
+      >
         {heading}
         {action}
       </div>

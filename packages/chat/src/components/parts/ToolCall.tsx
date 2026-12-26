@@ -17,11 +17,12 @@ import {
   GeneratedToolLabelContext,
   toolPanelSpacingClassName,
 } from '../../react/parts/disclosure';
-import { isError, firstErrorLine, hasRenderableOutput } from '../../core/parts/output';
+import { isError, hasRenderableOutput } from '../../core/parts/output';
 import useLazyCollapseBody from '../../react/parts/useLazyCollapseBody';
 import { resolveToolCallPhase } from '../../core/parts/toolCallPhase';
-import { isToolCallPreparing } from '../../core/parts/preparation';
-import { getToolDisplayLabel } from '../../core/parts/toolLabels';
+import { getServerDisplayName, getToolDisplayLabel } from '../../core/parts/toolLabels';
+import { toolFamilyOf, toolRowPhrase } from '../../core/parts/toolPhrases';
+import { phraseArgKeys, useToolModelPhrase } from '../../react/parts/phrase';
 import { useToolCallIntent } from '../../react/parts/intent';
 import useProgress from '../../react/parts/useProgress';
 import { hasToolParams } from '../../core/parts/params';
@@ -36,6 +37,7 @@ import ToolCallInfo from './ToolCallInfo';
 import ProgressText from './ProgressText';
 import { TOOL_ROW_CLASSES } from './rows';
 import { ToolAuthWarning } from './auth';
+import ToolPayload from './ToolPayload';
 
 const INFO_PANEL_CLASS = `${toolPanelSpacingClassName} border-border-light bg-surface-secondary overflow-hidden rounded-lg border`;
 
@@ -55,7 +57,29 @@ export type ToolCallProps = {
   /** A line of ours below the parameters and output. */
   note?: string;
   args: string | Record<string, unknown>;
+  /**
+   * The row's own words for the call — its name, what it was aimed at and how it ended — set by a
+   * host that read them from a contract instead of a model-authored argument. The collapsed header
+   * shows this ahead of the `intent` parsed out of `args`, so a row cannot lose its label to the
+   * shape of an argument string it does not author.
+   */
+  headerLabel?: string;
   output?: string | null;
+  /** What the expanded panel holds, when the caller draws its own; absent uses the host's. */
+  infoBody?: ReactNode;
+  /** The part is a preview of a longer call (see `PartMetadata.truncated`). */
+  truncated?: boolean;
+  /** Bytes of the whole output the preview stands for. */
+  bytes?: number;
+  /** What reads the whole call back; the panel offers `Load full` for it. */
+  payloadRef?: string;
+  /** What the fence said the call was doing (`PartMetadata.label`): the row's title until the
+   *  catalog advertises one for the tool, and its fallback where the catalog never does. */
+  label?: string;
+  /** The head's own tool id (`PartMetadata.rawName`), kept beside the bridge for the label. */
+  rawName?: string;
+  /** What the call was aimed at (`PartMetadata.target`), the row's last resort for a title. */
+  target?: string;
   attachments?: TAttachment[];
   auth?: string;
   hideAttachments?: boolean;
@@ -84,7 +108,15 @@ export default function ToolCall({
   subtitle: ownSubtitle,
   note,
   args: _args = '',
+  headerLabel,
   output,
+  infoBody,
+  truncated = false,
+  bytes,
+  payloadRef,
+  label,
+  rawName,
+  target,
   attachments,
   auth,
   hideAttachments = false,
@@ -101,6 +133,7 @@ export default function ToolCall({
   const {
     localize,
     mcpServerNames,
+    labelTitles,
     mcpIconUrl: iconUrlForServer,
     mcpServerTitle: titleForServer,
     bindMCPOAuth,
@@ -176,17 +209,51 @@ export default function ToolCall({
     [info, matchInfo, name, function_name, domain],
   );
 
-  const displayFunctionName = useMemo(
-    () =>
-      /** `function_name` has already had the MCP delimiter and server stripped
-       *  above, so re-parsing it would classify an MCP function that happens to
-       *  share a built-in's name (`read_file`, `set_memory`) as that native
-       *  tool and show, and announce, an unrelated label. */
-      title != null || isMCPToolCall || clientToolCall
-        ? function_name
-        : getToolDisplayLabel(function_name, localize, mcpServerNames),
-    [function_name, title, isMCPToolCall, clientToolCall, localize, mcpServerNames],
-  );
+  const displayFunctionName = useMemo(() => {
+    /** A remote agent's step and a client tool name themselves; the parse above kept that name. */
+    if (title != null || clientToolCall) {
+      return function_name;
+    }
+    /** What the fence said the call was doing, when it said anything: it names the call where
+     *  the id only names the tool. The catalog's own title for the tool outranks it once the
+     *  title arrives, so both orders end at the same words the tool calls itself. */
+    const own = label?.trim() ?? '';
+    /** `oauth_mcp_<server>` is the sign-in placeholder an OAuth-gated server's call carries:
+     *  it names the server, not a tool. */
+    if (name.startsWith(`oauth${Constants.mcp_delimiter}`)) {
+      return own || getServerDisplayName(mcpServerName, labelTitles);
+    }
+    /** A call whose MCP-ness came from its auth URL alone carries a placeholder id too. */
+    if (isMCPToolCall && !name.includes(Constants.mcp_delimiter)) {
+      return own || getServerDisplayName(mcpServerName, labelTitles);
+    }
+    /** An action id is `<tool>_action_<domain>`: the domain is the row's subtitle, so the
+     *  tool half is what the label names. An MCP id resolves whole, so its per-tool title is found. */
+    const labelSource = name.includes(actionDelimiter) ? function_name : name;
+    const derived = getToolDisplayLabel(labelSource, localize, mcpServerNames, labelTitles, label);
+    if (derived.trim() !== '') {
+      return derived;
+    }
+    /** The catalogs are a refinement, never the title itself: the part carries its own words and
+     *  the row falls back to them, so a collapsed row has a title before any query answers. */
+    const fallback = [rawName, target, name]
+      .map((word) => word?.trim() ?? '')
+      .find((w) => w !== '');
+    return fallback ?? localize('com_ui_tool_call_time');
+  }, [
+    title,
+    clientToolCall,
+    label,
+    name,
+    function_name,
+    isMCPToolCall,
+    mcpServerName,
+    rawName,
+    target,
+    localize,
+    mcpServerNames,
+    labelTitles,
+  ]);
   const mcpIconUrl = isMCPToolCall ? iconUrlForServer(mcpServerName) : undefined;
 
   const actionId = useMemo(() => {
@@ -248,8 +315,9 @@ export default function ToolCall({
   }, [_args, logError]) as string | undefined;
 
   const hasInfo = useMemo(
-    () => (args?.length ?? 0) > 0 || (output?.length ?? 0) > 0 || note != null,
-    [args, output, note],
+    () =>
+      infoBody != null || (args?.length ?? 0) > 0 || (output?.length ?? 0) > 0 || note != null,
+    [infoBody, args, output, note],
   );
   /** The preference opens a card once it has output; a sole call opens on
    *  its arguments too, so a call that returned nothing still shows them. */
@@ -302,10 +370,16 @@ export default function ToolCall({
 
   const [expandedInfo, setShowInfo] = useToolExpansion(
     soleTool ? hasInfo : (output?.length ?? 0) > 0,
+    /* A previewed call draws the payload panel's own control: the whole is read when the reader
+       asks, not when the card opens. */
+    !(infoBody == null && truncated),
   );
   /** A generated title can replace even a named MCP or action row. */
   const generatedLabel = useContext(GeneratedToolLabelContext);
-  const intent = useToolCallIntent(title == null ? _args : undefined);
+  const streamedIntent = useToolCallIntent(title == null ? _args : undefined);
+  /** The host's label wins outright: `intent` is a regex over the argument buffer, and a row whose
+   *  host already named the call has no reason to depend on that parse to keep its label. */
+  const intent = headerLabel?.trim() ? headerLabel.trim() : streamedIntent;
   const isActionCall = domain != null && domain !== '';
   const loneGroup = useContext(LoneGroupContext);
   /** The cheap, identity and phase checks run first: a streaming call re-renders
@@ -316,10 +390,10 @@ export default function ToolCall({
     (generatedLabel ||
       ((soleTool || loneGroup) && !isMCPToolCall && !isActionCall && intent == null)) &&
     hasInfo &&
-    (hasToolParams(args) || hasRenderableOutput(output));
+    (infoBody != null || hasToolParams(args) || hasRenderableOutput(output));
   const showInfo = bare || expandedInfo;
   /** A bare panel is open without the reader expanding it, so it asks for the stored part too. */
-  useToolContentRequest(bare);
+  useToolContentRequest(bare && !(infoBody == null && truncated));
   const { style: expandStyle, ref: expandRef } = useExpandCollapse(showInfo);
   const rowRef = useRowHandoff(bare);
   const revealBareFailure = useCallback(
@@ -409,134 +483,70 @@ export default function ToolCall({
     setShowInfo(!showInfo);
   }, [mountBody, onExpand, setShowInfo, showInfo]);
 
-  /** A failed row spends its subtitle on the error's first line: what went
-   *  wrong is the fact the reader needs from that slot, ahead of which server
-   *  the call went through. */
-  const subtitle = useMemo(() => {
-    if (title != null) {
-      return ownSubtitle;
-    }
-    const errorLine = phase === 'failed' ? firstErrorLine(output) : '';
-    if (errorLine.length > 0) {
-      return errorLine;
-    }
-    if (isMCPToolCall && mcpServerName) {
-      return localize('com_ui_via_server', { 0: mcpServerName });
-    }
-    if (domain && domain.length !== Constants.ENCODED_DOMAIN_LENGTH) {
-      return localize('com_ui_via_server', { 0: domain });
-    }
-    return undefined;
-  }, [phase, output, title, ownSubtitle, isMCPToolCall, mcpServerName, domain, localize]);
+  /** A failed call's reason rides the phrase itself (`Couldn't read x - 403`), so the row keeps
+   *  no separate subtitle, and no server name either: the row says what happened. A remote
+   *  agent's step keeps the subtitle it sent. */
+  const subtitle = title != null ? ownSubtitle : undefined;
 
   /** Model-authored live label, streamed as the first args key (injected by
    *  the `tool_intents` capability); persists as the settled label.
    *  Completion is a UI state, not a tense change. */
   const preparationText = useToolPreparation();
-  const preparing = useMemo(
+  /** One call as the sentence the reader sees, out of the one phrase table every row shares:
+   *  present tense while it runs, past once it settled, "Couldn't …" when it failed or stopped.
+   *  A model's own wording stands in where no family template covers the tool. */
+  const modelWords = intent ?? preparationText;
+  /** A settled call no template covers and no model words name: the host's small model is asked
+   *  for a sentence, by the call's shape, and the table's fallback stands until it answers. */
+  const askable = modelWords == null && phase === 'completed' && toolFamilyOf(name) === 'unknown';
+  const phraseAsk = useMemo(
     () =>
-      title == null &&
-      isToolCallPreparing({
-        args: _args,
-        output,
-        progress: initialProgress,
-        toolPreparationStartedAt,
-        toolDispatchedAt,
-        runStepStatus,
-      }),
-    [
-      title,
-      _args,
-      output,
-      initialProgress,
-      toolPreparationStartedAt,
-      toolDispatchedAt,
-      runStepStatus,
-    ],
+      askable && name !== '' && title == null
+        ? { name, argKeys: phraseArgKeys(_args), target: target?.trim() ?? '' }
+        : null,
+    [askable, name, _args, target, title],
   );
-  const subject = intent ?? displayFunctionName;
-  let inProgressText =
-    intent ??
-    (displayFunctionName
-      ? localize('com_ui_running_var', { 0: displayFunctionName })
-      : localize('com_ui_running_action'));
-  if (toolDispatchedAt != null) {
-    inProgressText = localize('com_ui_tool_calling', { 0: subject });
-  } else if (preparing) {
-    inProgressText =
-      preparationText ??
-      (displayFunctionName
-        ? localize('com_ui_tool_preparing', { 0: displayFunctionName })
-        : localize('com_ui_preparing_action'));
-  }
-
+  const askedPhrase = useToolModelPhrase(phraseAsk);
+  const modelPhrase = modelWords != null ? { done: modelWords, running: modelWords } : askedPhrase;
+  const phrase = (running: boolean): string =>
+    toolRowPhrase({
+      name,
+      args: _args,
+      output,
+      target,
+      label,
+      displayTitle: displayFunctionName,
+      outcome: phase === 'failed' ? 'failed' : runStepStatus,
+      running,
+      cancelled: phase === 'cancelled',
+      modelPhrase,
+    });
+  const inProgressText = phrase(true);
   const getFinishedText = () => {
-    if (phase === 'cancelled') {
-      return localize('com_ui_cancelled');
-    }
-    /**
-     * Announced before the completion strings below: a terminal step that
-     * errored must not reach the live region as "completed", which would tell
-     * a screen-reader user the opposite of what the card shows.
-     */
-    if (phase === 'failed') {
-      /** The subject is the work the call named for itself, as on the live
-       *  header and the collapsed card's peek, so the same failure reads the
-       *  same wherever it is summarized. */
-      const failedSubject = intent ?? displayFunctionName;
-      return failedSubject
-        ? localize('com_ui_failed_subject', { 0: failedSubject })
-        : localize('com_ui_failed');
-    }
+    /** A client tool hands the call to the reader's app: it was requested, not run. */
     if (phase === 'delegated') {
       return localize('com_ui_client_tool_requested', { 0: displayFunctionName });
     }
-    if (intent != null) {
-      return intent;
-    }
     /** Nothing says that it ran: a remote agent can report a call that still waits for approval. */
-    if (title != null && output == null) {
+    if (title != null && output == null && phase === 'completed') {
       return title;
     }
-    if (isMCPToolCall === true) {
-      return localize('com_ui_completed_function', { 0: displayFunctionName });
-    }
-    if (domain != null && domain && domain.length !== Constants.ENCODED_DOMAIN_LENGTH) {
-      return localize('com_ui_completed_action', { 0: domain });
-    }
-    return localize('com_ui_completed_function', { 0: displayFunctionName });
+    return phrase(false);
   };
 
-  /** A failed row says so once, in its own suffix: the label only names the work.
-   *  The live region has no suffix, so it keeps the sentence that says it failed. */
-  const finishedText =
-    phase === 'failed' ? subject || localize('com_ui_tool_call') : getFinishedText();
-
-  if (!isLast && (!function_name || function_name.length === 0) && !output) {
+  /* A call the stream has barely named yet is not drawn; a part that carries its own rawName or
+     target already names it, so the row is drawn from those alone. */
+  if (!isLast && (!function_name || function_name.length === 0) && !rawName && !target && !output) {
     return null;
   }
 
   return (
     <>
-      {/* The live region gets a STABLE in-progress value: the streaming
-          intent grows on every delta, and an atomic polite region would
-          re-announce the whole sentence each time. The settled intent is
-          announced once via getFinishedText. */}
+      {/* The live region carries the same sentence the row shows: present tense while it runs,
+          settled once it ends, so a screen reader hears one phrase per state and never a
+          contradiction between "running" and "completed". */}
       <span className="sr-only" aria-live="polite" aria-atomic="true">
-        {(() => {
-          if (phase === 'running') {
-            if (toolDispatchedAt != null) {
-              return localize('com_ui_tool_calling', { 0: displayFunctionName });
-            }
-            if (preparing) {
-              return inProgressText;
-            }
-            return displayFunctionName
-              ? localize('com_ui_running_var', { 0: displayFunctionName })
-              : localize('com_ui_running_action');
-          }
-          return getFinishedText();
-        })()}
+        {phase === 'running' ? inProgressText : getFinishedText()}
       </span>
       {!bare && (
         <div
@@ -590,21 +600,31 @@ export default function ToolCall({
         <div className="min-h-0 overflow-hidden" ref={expandRef}>
           {hasInfo && shouldRenderBody && (
             <div className={INFO_PANEL_CLASS}>
-              {Info ? (
-                <Info
-                  name={name}
-                  args={args ?? ''}
-                  output={output}
-                  functionName={function_name}
-                  domain={domain || undefined}
-                />
-              ) : (
-                <ToolCallInfo
-                  input={args ?? ''}
-                  output={output}
-                  variant={title != null ? 'data' : 'default'}
-                />
-              )}
+              {infoBody ??
+                (truncated ? (
+                  <ToolPayload
+                    args={_args}
+                    output={output}
+                    truncated={truncated}
+                    bytes={bytes}
+                    payloadRef={payloadRef}
+                  />
+                ) : Info ? (
+                  <Info
+                    name={name}
+                    args={args ?? ''}
+                    output={output}
+                    functionName={function_name}
+                    domain={domain || undefined}
+                  />
+                ) : (
+                  <ToolCallInfo
+                    input={args ?? ''}
+                    output={output}
+                    name={title != null ? undefined : name}
+                    variant={title != null ? 'data' : 'default'}
+                  />
+                ))}
               {note && <p className="text-text-secondary px-3 pb-3 text-xs">{note}</p>}
             </div>
           )}

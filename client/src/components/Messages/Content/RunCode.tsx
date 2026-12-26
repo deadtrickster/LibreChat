@@ -20,8 +20,11 @@ const stateIcons: Record<RunState, IconNode> = {
   error: X,
 };
 
-const RunCode: React.FC<RunCodeProps> = React.memo(
-  ({ lang, codeRef, blockIndex, iconOnly = false }) => {
+/** The code bar's phone tap box lives with the bar in packages/chat; kept here for old importers. */
+export { CODE_BAR_TAP } from '@librechat/chat/components';
+
+const RunCode: React.FC<RunCodeProps & { className?: string }> = React.memo(
+  ({ lang, codeRef, blockIndex, iconOnly = false, className }) => {
     const localize = useLocalize();
     const { showToast } = useToastContext();
     const execute = useToolCallMutation(Tools.execute_code, {
@@ -114,6 +117,7 @@ const RunCode: React.FC<RunCodeProps> = React.memo(
           iconOnly
             ? 'rounded-lg p-1.5'
             : 'ms-auto gap-2 rounded-lg p-1.5 md:rounded-md md:px-2 md:py-1',
+          className,
         )}
       >
         <span

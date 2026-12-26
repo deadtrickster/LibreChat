@@ -34,6 +34,10 @@ jest.mock('~/server/services/Files/retention', () => ({ getRetentionExpiry: jest
 jest.mock('~/server/services/Files/process', () => ({
   saveBase64Image: jest.fn(),
 }));
+// That module reads the models, which read half the server as they load.
+jest.mock('~/server/services/Files/McpResources', () => ({
+  saveMcpResourceAttachment: jest.fn(),
+}));
 
 const { ModelEndHandler, contextualizeModelUsage } = require('../callbacks');
 

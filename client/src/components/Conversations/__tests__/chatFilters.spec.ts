@@ -4,6 +4,10 @@ import {
   chatFilterCountAtom,
   chatFilterStatusAtom,
   chatFilterTagsAtom,
+  chatSortAtom,
+  chatsPageSizeAtom,
+  DEFAULT_CHAT_SORT,
+  DEFAULT_CHATS_PAGE_SIZE,
   resetChatFiltersAtom,
   selectableBookmarks,
   showProjectChatsAtom,
@@ -25,6 +29,50 @@ describe('chatFilterCountAtom', () => {
     store.set(chatFilterTagsAtom, ['work', 'travel']);
     store.set(chatFilterStatusAtom, 'archived');
     expect(store.get(chatFilterCountAtom)).toBe(2);
+  });
+});
+
+describe('chatSortAtom', () => {
+  afterEach(() => {
+    localStorage.clear();
+  });
+
+  it('orders by most recent activity by default', () => {
+    expect(DEFAULT_CHAT_SORT).toEqual({ field: 'updatedAt', direction: 'desc' });
+    expect(createStore().get(chatSortAtom)).toEqual(DEFAULT_CHAT_SORT);
+  });
+
+  it('keeps a chosen importance direction', () => {
+    const store = createStore();
+    store.set(chatSortAtom, { field: 'importance', direction: 'asc' });
+    expect(store.get(chatSortAtom)).toEqual({ field: 'importance', direction: 'asc' });
+    expect(store.get(chatFilterCountAtom)).toBe(1);
+  });
+
+  it('resets to the default order when filters are reset', () => {
+    const store = createStore();
+    store.set(chatSortAtom, { field: 'title', direction: 'asc' });
+    store.set(resetChatFiltersAtom);
+    expect(store.get(chatSortAtom)).toEqual(DEFAULT_CHAT_SORT);
+  });
+});
+
+describe('chatsPageSizeAtom', () => {
+  afterEach(() => {
+    localStorage.clear();
+  });
+
+  it('bounds the sidebar list to 30 chats by default', () => {
+    expect(DEFAULT_CHATS_PAGE_SIZE).toBe(30);
+    expect(createStore().get(chatsPageSizeAtom)).toBe(30);
+  });
+
+  it('accepts the offered page sizes and falls back for anything else', () => {
+    const store = createStore();
+    store.set(chatsPageSizeAtom, 50);
+    expect(store.get(chatsPageSizeAtom)).toBe(50);
+    store.set(chatsPageSizeAtom, 17);
+    expect(store.get(chatsPageSizeAtom)).toBe(30);
   });
 });
 

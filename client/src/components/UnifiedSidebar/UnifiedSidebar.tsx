@@ -1,5 +1,6 @@
 import { useCallback, useState, useEffect, useRef, memo } from 'react';
-import { useAtom } from 'jotai';
+import { useAtom, useAtomValue } from 'jotai';
+import { useRecoilValue } from 'recoil';
 import { useForm } from 'react-hook-form';
 import { ChatProvider } from '@librechat/chat/react';
 import { useLocation, useNavigate } from 'react-router-dom';
@@ -10,6 +11,8 @@ import {
   COLLAPSED_WIDTH,
   LABELED_WIDTH,
   EXPANDED_MIN,
+  WIDE_PANEL_MIN,
+  WIDE_PANELS,
   TRANSITION_MS,
   EASING,
   MOBILE_DRAWER_TRANSITION,
@@ -25,16 +28,19 @@ import { MobileHeader, MobileBottomBar, MobileShortcutTargets } from './mobile';
 import AgentMarketplaceButton from '~/components/Nav/AgentMarketplaceButton';
 import { MyFilesModal } from '~/components/Chat/Input/Files/MyFilesModal';
 import useUnifiedSidebarLinks from '~/hooks/Nav/useUnifiedSidebarLinks';
-import { ChatFormProvider, ActivePanelProvider } from '~/Providers';
+import { ChatFormProvider, ActivePanelProvider, useActivePanel } from '~/Providers';
+import { activePanelAtom } from '~/Providers/ActivePanelContext';
 import SidebarIcon from '~/components/UnifiedSidebar/icons/Icon';
 import { createResizeMeasure, resizeTarget } from './resize';
 import useSidebarState from '~/hooks/Nav/useSidebarState';
+import usePanelRestore from '~/hooks/Nav/usePanelRestore';
 import SidePanelNav from '~/components/SidePanel/Nav';
 import { useLocalize } from '~/hooks';
 import Sidebar from './Sidebar';
 import { cn } from '~/utils';
 import './navigation.css';
 import { INSIGHTS_PATH, MARKETPLACE_PATH, isPagePath } from '~/components/Workspace/paths';
+import store from '~/store';
 
 function getInitialWidth(): number {
   const saved = localStorage.getItem('side:width');
@@ -54,6 +60,22 @@ function SidebarChatProvider({ children }: { children: ReactNode }) {
     <ChatFormProvider {...sidebarFormMethods}>
       <ChatProvider index={0}>{children}</ChatProvider>
     </ChatFormProvider>
+  );
+}
+
+/**
+ * The marketplace row above the drawer's panel. It is a destination for chats with agents, so the
+ * letibot panels (sessions, rooms, boards), which have nothing to do with it, do not carry it.
+ */
+function DrawerMarketplaceRow({ onNavigate }: { onNavigate: () => void }) {
+  const { active } = useActivePanel();
+  if (active.startsWith('letibot-')) {
+    return null;
+  }
+  return (
+    <div data-icon-motion-scope="sidebar" className="shrink-0 px-3 pt-2 empty:hidden">
+      <AgentMarketplaceButton layout="row" onNavigate={onNavigate} />
+    </div>
   );
 }
 
@@ -111,6 +133,7 @@ function UnifiedSidebar({
   }, [configSettled, allowLayoutTransition]);
 
   const links = useUnifiedSidebarLinks();
+  usePanelRestore(links, isSmallScreen, expanded);
   const isInsightsRoute = isPagePath(location.pathname, INSIGHTS_PATH);
   const isWorkspacePath = isWorkspaceRoute(location.pathname);
   const workspaceActiveId =
@@ -136,7 +159,10 @@ function UnifiedSidebar({
 
   /** Keep the handle's announced range in the same baseline units as stored widths. */
   const resizeMax = (viewportWidth * 0.4) / remScale + labelWidth;
-  const resizeMin = Math.min(EXPANDED_MIN + labelWidth, resizeMax);
+  /** A wide panel (boards, rooms) opens no narrower than it can draw its columns. */
+  const activePanel = useAtomValue(activePanelAtom);
+  const panelMin = WIDE_PANELS.includes(activePanel) ? WIDE_PANEL_MIN : EXPANDED_MIN;
+  const resizeMin = Math.min(panelMin + labelWidth, resizeMax);
   const openWidth = Math.min(Math.max(sidebarWidth + labelWidth, resizeMin), resizeMax);
   const resizeNow = panelExpanded ? openWidth : railWidth;
   const renderedWidth = pxToRem(resizeNow);
@@ -478,9 +504,7 @@ function UnifiedSidebar({
               destination like the panels themselves, not a row of whichever
               list happens to be showing, so it stays put while they change and
               does not scroll away with the chats. */}
-          <div data-icon-motion-scope="sidebar" className="shrink-0 px-3 pt-2 empty:hidden">
-            <AgentMarketplaceButton layout="row" onNavigate={handleCollapse} />
-          </div>
+          <DrawerMarketplaceRow onNavigate={handleCollapse} />
           <nav id="chat-history-nav" className="bg-surface-sidebar min-h-0 flex-1 overflow-hidden">
             {presentation === 'workspace' ? (
               <div

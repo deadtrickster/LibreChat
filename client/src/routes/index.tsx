@@ -10,6 +10,8 @@ import {
 } from '~/components/Auth';
 import { OAuthSuccess, OAuthError } from '~/components/OAuth';
 import { AuthContextProvider } from '~/hooks/AuthContext';
+import { ToolLabelTitlesProvider } from '~/Providers/ToolLabelTitlesContext';
+import { ToolPhraseProvider } from '~/Providers/ToolPhraseContext';
 import { importWithRecovery } from '~/lib/assets/lazy';
 import RouteErrorBoundary from './RouteErrorBoundary';
 import { stage } from '~/components/Events/pending';
@@ -21,15 +23,17 @@ import LoginLayout from './Layouts/Login';
 import dashboardRoutes from './Dashboard';
 import WithRum from '~/lib/rum/WithRum';
 import ShareEntry from './ShareEntry';
-import ChatRoute from './ChatRoute';
 import Moved from './Moved';
 import Home from './Home';
-import Root from './Root';
 
 const AuthLayout = () => (
   <AuthContextProvider>
     <WithRum>
-      <Outlet />
+      <ToolLabelTitlesProvider>
+        <ToolPhraseProvider>
+          <Outlet />
+        </ToolPhraseProvider>
+      </ToolLabelTitlesProvider>
     </WithRum>
   </AuthContextProvider>
 );
@@ -53,6 +57,21 @@ const loadWorkspace = () =>
  *  page, or the panel beside the chat. */
 const loadInsightsLink = () =>
   importWithRecovery(() => import('./InsightsLink')).then((m) => ({
+    Component: m.default,
+  }));
+
+const loadMindMapView = () =>
+  importWithRecovery(() => import('~/components/MindMap')).then((m) => ({
+    Component: m.default,
+  }));
+
+const loadLibraryView = () =>
+  importWithRecovery(() => import('~/components/Library')).then((m) => ({
+    Component: m.default,
+  }));
+
+const loadBoardsPage = () =>
+  importWithRecovery(() => import('~/components/Letibot/Boards/Page')).then((m) => ({
     Component: m.default,
   }));
 
@@ -97,13 +116,47 @@ const loadLibrary = () =>
     Component: m.default,
   }));
 
+const loadContacts = () =>
+  importWithRecovery(() => import('~/components/Social/ContactsView')).then((m) => ({
+    Component: m.default,
+  }));
+
 const loadSearch = () =>
   importWithRecovery(() => import('./Search')).then((m) => ({ Component: m.default }));
+
+/** The signed-in shell and the chat page load on first visit, so the sign-in pages download
+ *  only what they render. */
+const loadRoot = () =>
+  importWithRecovery(() => import('./Root')).then((m) => ({ Component: m.default }));
+
+const loadChatRoute = () =>
+  importWithRecovery(() => import('./ChatRoute')).then((m) => ({ Component: m.default }));
 
 /** Chooses between Marketplace v2 and the v1 page by the startup flag, so every
  *  `/workspace/marketplace` address has one owner. */
 const loadMarketplace = () =>
   importWithRecovery(() => import('./MarketplaceV2')).then((m) => ({ Component: m.default }));
+
+/** Sign-in by code: the TV's page and the phone's confirm page, outside the signed-in shell. */
+const loadDeviceLogin = () =>
+  importWithRecovery(() => import('~/components/Auth/DeviceLogin')).then((m) => ({
+    Component: m.DeviceLoginScreen,
+  }));
+
+const loadActivate = () =>
+  importWithRecovery(() => import('~/components/Auth/DeviceLogin')).then((m) => ({
+    Component: m.ActivateScreen,
+  }));
+
+/** The quick voice sheet the Android app opens over other apps; no sidebar, no chat shell. */
+const loadVoiceSheet = () =>
+  importWithRecovery(() => import('~/components/Assistant/VoiceSheet')).then((m) => ({
+    Component: m.default,
+  }));
+
+/** The living-room TV screen: its own sign-in by code, so it sits outside `AuthLayout`. */
+const loadTv = () =>
+  importWithRecovery(() => import('~/tv')).then((m) => ({ Component: m.default }));
 
 const baseEl = document.querySelector('base');
 const baseHref = baseEl?.getAttribute('href') || '/';
@@ -168,6 +221,21 @@ export const router = createBrowserRouter(
         importWithRecovery(() => import('~/components/Exhibit/public/Page')).then((m) => ({
           Component: m.default,
         })),
+      errorElement: <RouteErrorBoundary />,
+    },
+    {
+      path: 'device-login',
+      lazy: loadDeviceLogin,
+      errorElement: <RouteErrorBoundary />,
+    },
+    {
+      path: 'activate',
+      lazy: loadActivate,
+      errorElement: <RouteErrorBoundary />,
+    },
+    {
+      path: 'tv/*',
+      lazy: loadTv,
       errorElement: <RouteErrorBoundary />,
     },
     {
@@ -240,6 +308,7 @@ export const router = createBrowserRouter(
             },
             dashboardRoutes,
             codeSetupRoute,
+            { path: 'voice', lazy: loadVoiceSheet },
             {
               /** Fills the window like a shared link, so it sits outside the app's layout. */
               path: 'workspace/projects/:projectId/chats/:chatId',
@@ -254,7 +323,7 @@ export const router = createBrowserRouter(
             },
             {
               path: '/',
-              element: <Root />,
+              lazy: loadRoot,
               children: [
                 {
                   index: true,
@@ -262,7 +331,7 @@ export const router = createBrowserRouter(
                 },
                 {
                   path: 'c/:conversationId?',
-                  element: <ChatRoute />,
+                  lazy: loadChatRoute,
                 },
                 {
                   path: 'search',
@@ -349,6 +418,14 @@ export const router = createBrowserRouter(
                   element: <Moved to="/workspace/automations/activity" />,
                 },
                 {
+                  path: 'mindmap',
+                  lazy: loadMindMapView,
+                },
+                {
+                  path: 'library',
+                  lazy: loadLibraryView,
+                },
+                {
                   path: 'skills/new',
                   lazy: loadSkillsView,
                 },
@@ -361,12 +438,20 @@ export const router = createBrowserRouter(
                   lazy: loadSkillsView,
                 },
                 {
+                  path: 'boards',
+                  lazy: loadBoardsPage,
+                },
+                {
                   path: 'projects',
                   element: <Moved to="/workspace/projects" />,
                 },
                 {
                   path: 'projects/:projectId',
                   element: <Moved to="/workspace/projects/:projectId" />,
+                },
+                {
+                  path: 'contacts',
+                  lazy: loadContacts,
                 },
                 {
                   path: 'agents',

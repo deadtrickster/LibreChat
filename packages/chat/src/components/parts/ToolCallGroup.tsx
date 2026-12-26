@@ -1,6 +1,6 @@
 import { useState, useRef, useMemo, useEffect, useContext, useCallback } from 'react';
 import { cn, useLocalize } from '@librechat/client';
-import { ListChecks, MessageCircleQuestion, TriangleAlert, Users } from 'lucide-react';
+import { ListChecks, MessageCircleQuestion, TriangleAlert, Users, Wrench } from 'lucide-react';
 import { Tools, Constants, ContentTypes, resolveDisplayToolCall } from 'librechat-data-provider';
 import type { TAttachment, StoredContentPart } from 'librechat-data-provider';
 import type { CSSProperties } from 'react';
@@ -12,6 +12,8 @@ import {
   DisclosureReportContext,
   GeneratedToolLabelContext,
 } from '../../react/parts/disclosure';
+import { toolFamilyOf, toolGroupPhrase } from '../../core/parts/toolPhrases';
+import { groupOpensAt } from '../../core/parts/verbosity';
 import { useFoldPath, FoldRail, useRailHover, revealFoldHeader, FoldHeaderContext } from './rail';
 import { getBatchActivityLabelPart, getActivityLabelText } from '../../core/parts/activityLabels';
 import { scheduleMessageContentLayoutReconcile } from '../../react/messages/messageLayout';
@@ -23,7 +25,7 @@ import { getSubmittedAskAnswer } from '../../core/parts/questions';
 import { ToolAuthWarning, ToolAuthWarningContext } from './auth';
 import { FOLD_RAIL_CLASSES, ROW_GLYPH_SLOT } from './rows';
 import { mapAttachments } from '../../core/attachments';
-import { useMessagePartsHost } from '../../react/host';
+import { useHostToolVerbosity, useMessagePartsHost } from '../../react/host';
 import useServerIcons from '../../react/parts/icons';
 import useExpandCollapse from './useExpandCollapse';
 import { ASK_USER_QUESTION } from '../../core/ask';
@@ -31,6 +33,7 @@ import StackedToolIcons from './StackedToolIcons';
 import { HeaderActionSlotContext } from './slot';
 import { AttachmentGroup } from './Attachment';
 import { getSourceDomains } from './sources';
+import FileDiff, { fileEditsFromPart } from './FileDiff';
 import ToolGroupHeader from './group/Header';
 import SearchVerticals from './verticals';
 import ToolGroupBody from './group/Body';
@@ -99,7 +102,12 @@ export default function ToolCallGroup({
   const host = useMessagePartsHost();
   /** The host's preference, so an embedding host that turns smoothing off is honored. */
   const smoothStreaming = host.useSmoothStreaming();
+  /** The chat's level: `native` folds a settled run to its sentence, past it the run stays open,
+   *  and `raw` also opens the thoughts the rows sit between. */
+  const verbosity = useHostToolVerbosity(host);
+  const showThoughts = showThinking || verbosity === 'raw';
   const { names: mcpServerNames, icons: mcpIconMap } = useServerIcons();
+  const { labelTitles } = host.useToolCallChrome();
   const rootRef = useRef<HTMLDivElement | null>(null);
   useFoldParts(rootRef, parts);
   const headerRef = useRef<HTMLDivElement | null>(null);
@@ -220,7 +228,13 @@ export default function ToolCallGroup({
       if (!tool.name) {
         continue;
       }
-      const label = tool.label ?? getToolDisplayLabel(tool.name, localize, mcpServerNames);
+      const label = getToolDisplayLabel(
+        tool.name,
+        localize,
+        mcpServerNames,
+        labelTitles,
+        tool.label,
+      );
       toolLabels.add(label);
     }
 
@@ -243,7 +257,19 @@ export default function ToolCallGroup({
       executingCount,
       toolNameSummary,
     };
-  }, [toolMetadata, localize, mcpServerNames]);
+  }, [toolMetadata, localize, mcpServerNames, labelTitles]);
+
+  /** The run as one sentence from the phrase table (`Searched the web 6 times and read 1 page`).
+   *  It names kinds of work, so it stands only when every call is of a kind the table knows; a
+   *  tool it does not know is told apart by its title, and a call that carries its own words
+   *  (a fence label) still has them listed in the detail line. */
+  const groupSentence = useMemo(() => {
+    const named = toolMetadata.filter((tool) => tool.name);
+    if (named.length === 0 || named.some((tool) => toolFamilyOf(tool.name ?? '') === 'unknown')) {
+      return '';
+    }
+    return toolGroupPhrase(named.map((tool) => ({ name: tool.name ?? '' })));
+  }, [toolMetadata]);
 
   /** Reasoning interleaved with the tool calls renders inside the body but is
    *  hidden while collapsed. Note it in the header's accessible label so screen
@@ -326,12 +352,17 @@ export default function ToolCallGroup({
     toolMetadata[0]?.name != null &&
     parseToolName(toolMetadata[0].name, mcpServerNames).friendlyKey === 'com_ui_tool_name_code';
   const singleToolLabel = useMemo(() => {
-    const [tool] = toolMetadata;
-    const raw = tool?.label ?? getToolDisplayLabel(tool?.name ?? '', localize, mcpServerNames);
+    const raw = getToolDisplayLabel(
+      toolMetadata[0]?.name ?? '',
+      localize,
+      mcpServerNames,
+      labelTitles,
+      toolMetadata[0]?.label,
+    );
     return raw ? raw.charAt(0).toUpperCase() + raw.slice(1) : '';
-  }, [toolMetadata, localize, mcpServerNames]);
+  }, [toolMetadata, localize, mcpServerNames, labelTitles]);
 
-  const autoExpand = host.useAutoExpandTools();
+  const autoExpand = host.useAutoExpandTools() || groupOpensAt(verbosity);
   /** A labeled activity block is summarized by its header, so it collapses
    *  even at a single tool call — agent runs are full of one-call batches,
    *  and leaving those expanded defeats the grouping. */
@@ -344,7 +375,7 @@ export default function ToolCallGroup({
    *  hand (on reload the body is not even mounted). */
   const autoCollapse =
     !autoExpand &&
-    !(showThinking && hasReasoning) &&
+    !(showThoughts && hasReasoning) &&
     allCompleted &&
     (!isSubmitting || labelSettled || followedByAnswer) &&
     (count >= 1 || activityLabelText.length > 0);
@@ -377,6 +408,22 @@ export default function ToolCallGroup({
       notifyLayoutChange();
     }
   }, [isExpanded, notifyLayoutChange]);
+
+  /** A level chosen while the chat is open applies to the runs already on screen, over the
+   *  reader's earlier clicks: picking a level is the newer choice. */
+  const verbosityRef = useRef(verbosity);
+  useEffect(() => {
+    if (verbosityRef.current === verbosity) {
+      return;
+    }
+    verbosityRef.current = verbosity;
+    const open = groupOpensAt(verbosity);
+    setUserOverride(false);
+    if (open) {
+      setShouldRenderBody(true);
+    }
+    setIsExpanded(open);
+  }, [verbosity]);
 
   useEffect(() => {
     if (autoCollapse && !userOverride) {
@@ -534,6 +581,9 @@ export default function ToolCallGroup({
         groupDone ? 'com_ui_background_tasks_checked' : 'com_ui_background_tasks_checking',
       );
     }
+    if (count > 1 && groupDone && groupSentence !== '') {
+      return groupSentence;
+    }
     if (activitySummary.webSearchCount === count) {
       return localize(groupDone ? 'com_ui_web_searched' : 'com_ui_web_searching');
     }
@@ -592,7 +642,11 @@ export default function ToolCallGroup({
    *  it would without the feature. */
   const groupLabel = activityLabelText.length > 0 ? activityLabelText : resolveGroupLabel();
   const groupDetailParts: string[] = [];
-  if (searchesOnly && count > 1) {
+  /** The sentence counts each kind of work itself, so no list of tool names stands beside it. */
+  const namedBySentence = groupSentence !== '' && groupLabel === groupSentence;
+  if (namedBySentence) {
+    // Nothing to add.
+  } else if (searchesOnly && count > 1) {
     groupDetailParts.push(localize('com_ui_n_searches', { 0: String(count) }));
   } else if (allTaskChecks && count > 1) {
     groupDetailParts.push(localize('com_ui_background_tasks_n_checks', { 0: String(count) }));
@@ -640,8 +694,12 @@ export default function ToolCallGroup({
     .filter((part) => part && part !== failedNote)
     .join(' · ');
   /** Single category glyph for homogeneous groups (else StackedToolIcons). */
+  /** A run its sentence names wears the wrench, unless its sources' sites say more. */
+  const wrenched = namedBySentence && sourceDomains.length === 0;
   let CategoryIcon = ListChecks;
-  if (allSubagents) {
+  if (wrenched) {
+    CategoryIcon = Wrench;
+  } else if (allSubagents) {
     CategoryIcon = Users;
   } else if (allAskQuestions) {
     CategoryIcon = MessageCircleQuestion;
@@ -673,6 +731,17 @@ export default function ToolCallGroup({
     }
   }, [hasActiveToolCall, userOverride, suppressAutoExpand]);
 
+  /** The diffs the run's edits carry. A folded run still shows them under its sentence, as the
+   *  TUI does; opened, each edit row draws its own. */
+  const groupEdits = useMemo(
+    () =>
+      parts.flatMap(({ part }) =>
+        part.type === ContentTypes.TOOL_CALL ? fileEditsFromPart(part[ContentTypes.TOOL_CALL]) : [],
+      ),
+    [parts],
+  );
+  const showGroupEdits = !flattenGroup && !isExpanded && groupEdits.length > 0;
+
   return (
     <HeaderActionSlotContext.Provider value={flattenGroup ? parentActionSlot : actionSlot}>
       <div className="mt-1 mb-2" ref={rootRef} data-fold-root={flattenGroup ? undefined : ''}>
@@ -698,7 +767,8 @@ export default function ToolCallGroup({
                 <TriangleAlert className="text-status-warning size-4 shrink-0" aria-hidden="true" />
               )}
               {!partialMarkerFallback &&
-                (iconStatus == null && (allSubagents || allAskQuestions || allTaskChecks) ? (
+                (iconStatus == null &&
+                (wrenched || allSubagents || allAskQuestions || allTaskChecks) ? (
                   /** Homogeneous categories keep the same glyph as their individual
                    *  cards instead of stacking identical tool icons. */
                   <div
@@ -773,7 +843,7 @@ export default function ToolCallGroup({
                           parts={parts}
                           isSubmitting={isSubmitting}
                           isLast={isLast}
-                          showThinking={showThinking}
+                          showThinking={showThoughts}
                           smoothStreaming={smoothStreaming}
                           lastContentIdx={lastContentIdx}
                           thinkingLabel={localize('com_ui_thinking')}
@@ -790,6 +860,13 @@ export default function ToolCallGroup({
             </div>
           )}
         </div>
+        {showGroupEdits && (
+          <div data-testid="tool-group-diffs" className="mt-2 flex min-w-0 flex-col gap-2">
+            {groupEdits.map((edit, index) => (
+              <FileDiff key={`${edit.path}-${index}`} edit={edit} />
+            ))}
+          </div>
+        )}
         {groupAttachments && groupAttachments.length > 0 && (
           <>
             <SearchVerticals attachments={groupAttachments} />

@@ -99,6 +99,8 @@ export async function generateRunTitle(
     endpoint,
     model_parameters: { model, ...getAgentRegion(agent, endpoint) },
     db,
+    /** Nobody waits on a title: a self-hosted title model takes this call last. */
+    background: true,
   });
 
   let provider = options.provider ?? source.overrideProvider ?? agent.provider;

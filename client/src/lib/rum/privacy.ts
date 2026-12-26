@@ -91,6 +91,8 @@ const CREDENTIAL_ROUTES = [
   // A visitor's answer holds the signed address of the artifact, as does that of a shared chat.
   /\/api\/share\/artifact\/[^/]+\/?$/i,
   /\/api\/share\/[^/]+\/artifacts\/[^/]+\/versions\/[^/]+\/?$/i,
+  /* A push subscription carries the device's endpoint and keys: a credential, like a token. */
+  /\/api\/push(?:\/|$)/i,
 ];
 
 const SEARCH_BODY_ROUTE = /\/api\/(?:messages|convos)\/{0,2}$/i;

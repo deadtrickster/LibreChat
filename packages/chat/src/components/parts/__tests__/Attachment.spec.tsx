@@ -6,6 +6,7 @@ import { act, render, screen, fireEvent } from '@testing-library/react';
 import type { TAttachment } from 'librechat-data-provider';
 import type { ReactElement } from 'react';
 import type { FilesHost, AttachmentDownloadTarget } from '../../../react/files';
+import type { MessagePartsImageProps } from '../../../react/host';
 import { createMessagePartsHost } from '../../../__fixtures__/partsHost';
 import { MessagePartsHostProvider } from '../../../react/host';
 import Attachment, { AttachmentGroup } from '../Attachment';
@@ -14,6 +15,12 @@ import { initEnglish } from '../../../__fixtures__/i18n';
 import { HiddenAttachmentsContext } from '../media';
 
 beforeAll(initEnglish);
+
+/** jsdom ships an inert observer: the row is on screen or off it as each test says. */
+const mockVisibility = { current: true };
+jest.mock('../useInView', () => ({
+  useInView: () => [{ current: null }, mockVisibility.current],
+}));
 
 const baseHost: FilesHost = {
   renderEndpointIcon: () => null,
@@ -36,9 +43,13 @@ function file(overrides: Record<string, unknown> = {}): TAttachment {
   } as TAttachment;
 }
 
-function renderRow(ui: ReactElement, host?: Partial<FilesHost>) {
+function renderRow(
+  ui: ReactElement,
+  host?: Partial<FilesHost>,
+  parts?: Partial<Parameters<typeof createMessagePartsHost>[0]>,
+) {
   const tree = (
-    <MessagePartsHostProvider host={createMessagePartsHost()}>{ui}</MessagePartsHostProvider>
+    <MessagePartsHostProvider host={createMessagePartsHost(parts)}>{ui}</MessagePartsHostProvider>
   );
   if (host == null) {
     return render(tree);
@@ -159,6 +170,359 @@ describe('AttachmentGroup', () => {
 
     expect(screen.queryByRole('button', { name: /files$/ })).not.toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'results.zip' })).toBeInTheDocument();
+  });
+
+  it('draws a model file the host names as stl as its viewer, not a file chip', () => {
+    renderRow(
+      <AttachmentGroup
+        attachments={[
+          file({ file_id: 'stl-1', filename: 'e2e-cube.stl', filepath: '/files/e2e-cube.stl' }),
+          file({ file_id: 'scad-1', filename: 'e2e-cube.scad', filepath: '/files/e2e-cube.scad' }),
+        ]}
+      />,
+      {
+        classifyAttachment: (attachment) =>
+          attachment.filename?.endsWith('.stl') ? { kind: 'stl' } : null,
+        renderAttachmentArtifact: ({ attachment, artifact }) => (
+          <div data-testid="viewer">
+            {artifact.kind === 'stl' ? `stl:${attachment.filename}` : 'other'}
+          </div>
+        ),
+      },
+    );
+
+    expect(screen.getByTestId('viewer')).toHaveTextContent('stl:e2e-cube.stl');
+    expect(screen.getByRole('button', { name: 'e2e-cube.scad' })).toBeInTheDocument();
+  });
+});
+
+describe('media attachments', () => {
+  beforeEach(() => {
+    mockVisibility.current = true;
+  });
+
+  it('asks for nothing until the row is on screen, and keeps the clip’s box meanwhile', () => {
+    mockVisibility.current = false;
+    const { container } = renderRow(
+      <Attachment
+        attachment={file({
+          filename: 'clip.mp4',
+          type: 'video/mp4',
+          filepath: '/api/letibot/media/m-1?endpoint=letibot&model=session',
+        })}
+      />,
+    );
+
+    expect(container.querySelector('video')).toBeNull();
+    expect(screen.getByTestId('attachment-video')).toBeInTheDocument();
+  });
+
+  it('draws a clip as the browser’s player, fed from the path the attachment carries', () => {
+    const { container } = renderRow(
+      <Attachment
+        attachment={file({
+          filename: 'clip.mp4',
+          type: 'video/mp4',
+          filepath: '/api/letibot/media/m-1?endpoint=letibot&model=session',
+        })}
+      />,
+    );
+
+    const player = container.querySelector('video');
+    expect(player).not.toBeNull();
+    expect(player).toHaveAttribute('controls');
+    expect(player).toHaveAttribute('preload', 'metadata');
+    expect(player).toHaveAttribute('src', '/api/letibot/media/m-1?endpoint=letibot&model=session');
+    expect(screen.getByTestId('attachment-video')).toBeInTheDocument();
+  });
+
+  it('plays a clip from the source the host resolves, and keeps its box until that source lands', () => {
+    const asked: [string, boolean][] = [];
+    const pending = (src: string, enabled: boolean) => {
+      asked.push([src, enabled]);
+      return { src: '', failed: false };
+    };
+    const { container, rerender } = renderRow(
+      <Attachment
+        attachment={file({
+          filename: 'clip.mp4',
+          type: 'video/mp4',
+          filepath: '/api/letibot/media/m-1?endpoint=letibot&model=session',
+        })}
+      />,
+      undefined,
+      { useMediaSrc: pending },
+    );
+
+    // The bytes are on their way: the player waits in its own box rather than asking for the route.
+    expect(container.querySelector('video')).toBeNull();
+    expect(screen.getByTestId('attachment-video')).toBeInTheDocument();
+    expect(asked[asked.length - 1]).toEqual([
+      '/api/letibot/media/m-1?endpoint=letibot&model=session',
+      true,
+    ]);
+
+    rerender(
+      <MessagePartsHostProvider
+        host={createMessagePartsHost({
+          useMediaSrc: (src) => ({
+            src: src.startsWith('/api/letibot/media/') ? 'blob:clip' : src,
+            failed: false,
+          }),
+        })}
+      >
+        <Attachment
+          attachment={file({
+            filename: 'clip.mp4',
+            type: 'video/mp4',
+            filepath: '/api/letibot/media/m-1?endpoint=letibot&model=session',
+          })}
+        />
+      </MessagePartsHostProvider>,
+    );
+
+    expect(container.querySelector('video')).toHaveAttribute('src', 'blob:clip');
+  });
+
+  it('says in one quiet line that a clip the host could not read was not shown', () => {
+    const { container } = renderRow(
+      <Attachment
+        attachment={file({
+          filename: 'gone.mp4',
+          type: 'video/mp4',
+          filepath: '/api/letibot/media/m-7?endpoint=letibot&model=session',
+        })}
+      />,
+      undefined,
+      { useMediaSrc: (src) => ({ src, failed: true }) },
+    );
+
+    expect(screen.getByTestId('attachment-failed')).toHaveTextContent('gone.mp4 · not shown');
+    expect(container.querySelector('video')).toBeNull();
+  });
+
+  it('draws a sound as the browser’s player, and a picture with no pixels as a picture', () => {
+    const { container } = renderRow(
+      <AttachmentGroup
+        attachments={[
+          file({
+            file_id: 'sound-1',
+            filename: 'take.wav',
+            type: 'audio/wav',
+            filepath: '/api/letibot/media/m-2',
+          }),
+          file({
+            file_id: 'shot-1',
+            filename: 'shot.png',
+            type: 'image/png',
+            filepath: '/api/letibot/media/m-3',
+          }),
+        ]}
+      />,
+      undefined,
+      { renderImage: () => <div data-testid="host-image" /> },
+    );
+
+    expect(container.querySelector('audio')).toHaveAttribute('controls');
+    expect(screen.getByTestId('attachment-audio')).toBeInTheDocument();
+    expect(screen.getByTestId('host-image')).toBeInTheDocument();
+  });
+
+  it('writes the file’s size on its chip beside its kind', () => {
+    renderRow(
+      <Attachment
+        attachment={file({
+          filename: 'report.pdf',
+          type: 'application/pdf',
+          filepath: '/api/letibot/media/m-4',
+          bytes: 18432,
+        })}
+      />,
+    );
+
+    expect(screen.getByRole('button', { name: 'report.pdf' })).toHaveTextContent(
+      'Document · 18.0 KB',
+    );
+  });
+
+  it('says in one quiet line that a clip’s bytes could not be read', () => {
+    const { container } = renderRow(
+      <Attachment
+        attachment={file({
+          filename: 'gone.mp4',
+          type: 'video/mp4',
+          filepath: '/api/letibot/media/m-5',
+        })}
+      />,
+    );
+
+    fireEvent.error(container.querySelector('video') as HTMLVideoElement);
+
+    expect(screen.getByTestId('attachment-failed')).toHaveTextContent('gone.mp4 · not shown');
+    expect(container.querySelector('video')).toBeNull();
+  });
+
+  it('plays a tool’s clip inline, muted and looping, with its name, size and a download', () => {
+    const downloads: AttachmentDownloadTarget[] = [];
+    const clicked = jest.fn();
+    const { container } = renderRow(
+      <Attachment
+        attachment={file({
+          file_id: 'clip-1',
+          filename: 'orbit.mp4',
+          type: 'video/mp4',
+          filepath: '/uploads/user-1/orbit.mp4',
+          bytes: 1572864,
+        })}
+      />,
+      {
+        useAttachmentDownload: (target) => {
+          downloads.push(target);
+          return clicked;
+        },
+      },
+    );
+
+    const player = container.querySelector('video') as HTMLVideoElement;
+    expect(player).toHaveAttribute('controls');
+    expect(player).toHaveAttribute('loop');
+    expect(player).toHaveAttribute('playsinline');
+    expect(player.muted).toBe(true);
+    expect(player).not.toHaveAttribute('poster');
+    expect(screen.getByText('· 1.5 MB')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Download orbit.mp4' }));
+    expect(clicked).toHaveBeenCalledTimes(1);
+    expect(downloads[downloads.length - 1]).toMatchObject({
+      href: '/uploads/user-1/orbit.mp4',
+      filename: 'orbit.mp4',
+      fileId: 'clip-1',
+    });
+  });
+
+  it('takes the still the same tool call returned as the clip’s poster, and draws it once', () => {
+    const { container } = renderRow(
+      <AttachmentGroup
+        attachments={[
+          file({
+            file_id: 'still-1',
+            filename: 'still.png',
+            type: 'image/png',
+            filepath: '/images/user-1/still.png',
+            toolCallId: 'call-anim',
+          }),
+          file({
+            file_id: 'clip-1',
+            filename: 'orbit.mp4',
+            type: 'video/mp4',
+            filepath: '/uploads/user-1/orbit.mp4',
+            toolCallId: 'call-anim',
+          }),
+          file({
+            file_id: 'other-1',
+            filename: 'other.png',
+            type: 'image/png',
+            filepath: '/images/user-1/other.png',
+            toolCallId: 'call-other',
+          }),
+        ]}
+      />,
+      undefined,
+      { renderImage: ({ imagePath }) => <div data-testid="host-image">{imagePath}</div> },
+    );
+
+    const player = container.querySelector('video') as HTMLVideoElement;
+    expect(player.getAttribute('poster')).toMatch(/\/images\/user-1\/still\.png$/);
+    const pictures = screen.getAllByTestId('host-image').map((node) => node.textContent);
+    expect(pictures).toEqual(['/images/user-1/other.png']);
+  });
+
+  it('leaves the pictures alone when a tool call returned more than one beside its clip', () => {
+    const { container } = renderRow(
+      <AttachmentGroup
+        attachments={[
+          file({ file_id: 'a', filename: 'a.png', type: 'image/png', filepath: '/images/a.png' }),
+          file({ file_id: 'b', filename: 'b.png', type: 'image/png', filepath: '/images/b.png' }),
+          file({
+            file_id: 'c',
+            filename: 'c.webm',
+            type: 'video/webm',
+            filepath: '/uploads/c.webm',
+          }),
+        ]}
+      />,
+      undefined,
+      { renderImage: () => <div data-testid="host-image" /> },
+    );
+
+    expect(container.querySelector('video')).not.toHaveAttribute('poster');
+    expect(screen.getAllByTestId('host-image')).toHaveLength(2);
+  });
+
+  it('keeps the still and the download of a clip the browser cannot play', () => {
+    const { container } = renderRow(
+      <AttachmentGroup
+        attachments={[
+          file({
+            file_id: 'still-1',
+            filename: 'still.png',
+            type: 'image/png',
+            filepath: '/images/user-1/still.png',
+          }),
+          file({
+            file_id: 'clip-1',
+            filename: 'orbit.mp4',
+            type: 'video/mp4',
+            filepath: '/uploads/user-1/orbit.mp4',
+          }),
+        ]}
+      />,
+      {},
+    );
+
+    fireEvent.error(container.querySelector('video') as HTMLVideoElement);
+
+    expect(container.querySelector('video')).toBeNull();
+    expect(screen.getByTestId('attachment-video-still').getAttribute('src')).toMatch(
+      /\/images\/user-1\/still\.png$/,
+    );
+    expect(screen.getByTestId('attachment-failed')).toHaveTextContent('orbit.mp4 · not shown');
+    expect(screen.getByRole('button', { name: 'Download orbit.mp4' })).toBeInTheDocument();
+  });
+
+  it('hands a picture to the host renderer with its path and pixels, and takes an error back', () => {
+    const calls: MessagePartsImageProps[] = [];
+    render(
+      <MessagePartsHostProvider
+        host={createMessagePartsHost({
+          renderImage: (props) => {
+            calls.push(props);
+            return <div data-testid="host-image" />;
+          },
+        })}
+      >
+        <Attachment
+          attachment={file({
+            file_id: 'shot-1',
+            filename: 'shot.png',
+            type: 'image/png',
+            filepath: '/api/letibot/media/m-6',
+            width: 480,
+            height: 300,
+          })}
+        />
+      </MessagePartsHostProvider>,
+    );
+
+    expect(calls[calls.length - 1]).toMatchObject({
+      altText: 'shot.png',
+      imagePath: '/api/letibot/media/m-6',
+      width: 480,
+      height: 300,
+    });
+    // The bytes failing turns the picture into the quiet line, not a broken frame.
+    act(() => calls[calls.length - 1].onError?.());
+    expect(screen.getByTestId('attachment-failed')).toHaveTextContent('shot.png · not shown');
+    expect(screen.queryByTestId('host-image')).toBeNull();
   });
 });
 

@@ -64,7 +64,7 @@
   "com_agents_mcp_description_placeholder": "توی چند کلمه بگو چیکار می‌کنه",
   "com_agents_mcp_icon_size": "حداقل اندازه ۱۲۸ در ۱۲۸ پیکسل",
   "com_agents_mcp_name_placeholder": "ابزار سفارشی",
-  "com_agents_mcp_trust_subtext": "کانکتورهای سفارشی توسط LibreChat تأیید نشده‌اند",
+  "com_agents_mcp_trust_subtext": "اتصال‌دهنده‌های سفارشی توسط letichat تأیید نشده‌اند",
   "com_agents_missing_name": "لطفاً قبل از ساخت دستیار (Agents)، یه نام براش وارد کن.",
   "com_agents_missing_provider_model": "لطفاً قبل از ساخت دستیار (Agents)، سرویس‌دهنده و مدل رو انتخاب کن.",
   "com_agents_name_placeholder": "نام دستیار (Agents)",

@@ -34,6 +34,13 @@
   textarea::placeholder {
     color: theme(colors.gray.400);
   }
+
+  /* A placeholder names a session or a seat (`Message tooling@box2x1`), and Inter's contextual
+     alternates would draw that x as a multiplication sign. */
+  input::placeholder,
+  textarea::placeholder {
+    font-feature-settings: 'calt' 0;
+  }
 }
 
 /* Custom Variables */
@@ -683,6 +690,12 @@ html {
 /* Auto-height reveals over a grid (rows 0fr to 1fr) share the resize tween with
  * `Collapse`, `SignIn`, `MCPToolItem` and `McpSection`; pair with
  * `motion-reduce:transition-none`. */
+/* The transcript starts under the chat header (3.5rem) and under the card island's band, whose
+   height the island publishes while it is on a chat pane. */
+@utility transcript-top {
+  padding-top: calc(3.5rem + var(--card-island-h, 0px));
+}
+
 @utility resize-rows {
   transition-property: grid-template-rows;
   transition-duration: var(--resize-dur);
@@ -850,6 +863,32 @@ html[data-input-modality='keyboard']
   border-radius: var(--theme-radius-lg, 0.5rem);
   padding: 0.5rem;
   outline: none !important;
+}
+
+/* A dense form opts in: on a coarse pointer every control in it takes 40px. Switches,
+ * checkboxes and sliders keep their own touch area. */
+@media (any-pointer: coarse) {
+  .touch-floor
+    :is(
+      button,
+      a[href],
+      select,
+      [role='button'],
+      input:not([type='checkbox'], [type='radio'], [type='hidden'], [type='range'], [type='file'])
+    ):not([role='switch'], [role='checkbox'], [role='slider']) {
+    min-height: 2.5rem;
+  }
+  .touch-floor
+    :is(button, [role='button']):not([role='switch'], [role='checkbox'], [role='slider']) {
+    min-width: 2.5rem;
+  }
+}
+
+/* A finger needs 40px; a mouse keeps the compact row. */
+@media (any-pointer: coarse) {
+  .select-item {
+    min-height: 2.5rem;
+  }
 }
 
 .select-item[aria-disabled='true'] {
@@ -1084,6 +1123,193 @@ html[data-input-modality='keyboard'] .animate-popover-top-left {
       max-width: 100%;
       object-fit: contain;
       break-inside: avoid;
+    }
+  }
+}
+
+/* Selection as context: the inline mermaid drawing and its selected elements. */
+.mermaid-selectable > svg {
+  width: 100%;
+  height: 100%;
+  max-width: none !important;
+}
+.mermaid-selectable:focus-visible {
+  outline: 2px solid #2563eb;
+  outline-offset: 4px;
+}
+.mermaid-selectable[data-select-mode] [data-sel-path] {
+  cursor: pointer;
+}
+.mermaid-selectable [data-sel-on] {
+  filter: drop-shadow(0 0 3px rgb(37 99 235 / 0.9));
+}
+.mermaid-selectable g[data-sel-on] :is(rect, polygon, circle, ellipse, path),
+.mermaid-selectable :is(path, line, rect)[data-sel-on] {
+  stroke: #2563eb !important;
+  stroke-width: 3px !important;
+}
+.dark .mermaid-selectable [data-sel-on] {
+  filter: drop-shadow(0 0 3px rgb(96 165 250 / 0.9));
+}
+.dark .mermaid-selectable g[data-sel-on] :is(rect, polygon, circle, ellipse, path),
+.dark .mermaid-selectable :is(path, line, rect)[data-sel-on] {
+  stroke: #60a5fa !important;
+}
+
+/* Inter's contextual alternates draw the x in `box2x1` as a multiplication sign. Handles, box
+   names and session ids keep the letter they were typed with. */
+.letibot-ident {
+  font-feature-settings: 'calt' 0;
+}
+
+/* Sign-in by code on a TV: sizes follow the screen's short side, so the code stays readable
+ * across a room on 720p and 1080p alike and still fits a phone. */
+.device-login {
+  padding: 4vmin;
+}
+.device-login-main {
+  gap: 4vmin;
+}
+.device-login-text {
+  gap: 2.5vmin;
+}
+.device-login-title {
+  font-size: clamp(1.5rem, 5vmin, 3.5rem);
+}
+.device-login-step {
+  font-size: clamp(1rem, 3vmin, 2rem);
+}
+.device-login-code {
+  font-size: clamp(2.25rem, 11vmin, 8rem);
+  letter-spacing: 0.08em;
+}
+.device-login-status {
+  font-size: clamp(0.95rem, 2.6vmin, 1.75rem);
+}
+.device-login-actions {
+  gap: 2vmin;
+}
+.device-login-action {
+  padding: 1.2vmin 3vmin;
+  font-size: clamp(1rem, 2.6vmin, 1.75rem);
+}
+.device-login-action:focus-visible {
+  outline: max(3px, 0.5vmin) solid currentColor;
+  outline-offset: max(3px, 0.6vmin);
+}
+.device-login-qr-figure {
+  gap: 1.5vmin;
+}
+.device-login-qr {
+  width: clamp(150px, 42vmin, 460px);
+  padding: 1.5vmin;
+}
+.device-login-qr svg {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+.device-login-caption {
+  font-size: clamp(0.9rem, 2.4vmin, 1.5rem);
+}
+/* An element the newest edit changed, outlined for a moment. */
+@keyframes sel-echo {
+  from {
+    filter: drop-shadow(0 0 6px rgb(234 88 12 / 0.95));
+  }
+  to {
+    filter: none;
+  }
+}
+.mermaid-selectable [data-sel-echo] {
+  animation: sel-echo 2.4s ease-out;
+}
+@media (prefers-reduced-motion: reduce) {
+  .mermaid-selectable [data-sel-echo] {
+    animation: none;
+    outline: 2px dashed rgb(234 88 12);
+  }
+}
+/* A text span added to the prompt, painted without touching the DOM the selection lives in. */
+::highlight(sel-text) {
+  background-color: rgb(37 99 235 / 0.22);
+}
+.dark ::highlight(sel-text) {
+  background-color: rgb(96 165 250 / 0.3);
+}
+
+/* A landscape phone: the chat's stack above the composer is one row, and the composer one row
+   until its draft is focused, so the transcript keeps the height. */
+@media (max-height: 500px) {
+  body:has([data-testid='letibot-announce-pill'])
+    [data-testid='letibot-top-banners'][data-expanded='false']
+    :is([data-banner='announce'], [data-testid='letibot-banner-more']) {
+    display: none;
+  }
+
+  [data-testid='letibot-dock-row'] {
+    flex-direction: row;
+    align-items: stretch;
+    gap: 0.375rem;
+  }
+  [data-testid='letibot-dock-row'] > :not([data-sheet]) {
+    flex: 1 1 0%;
+    min-width: 0;
+    margin-bottom: 0.375rem;
+  }
+  [data-testid='letibot-dock-row'] [data-testid='notice'] {
+    padding-block: 0;
+  }
+  [data-testid='letibot-dock-row'] [data-testid='notice'] :has(> [data-testid='notice-body']) {
+    flex-wrap: nowrap;
+  }
+  [data-testid='letibot-dock-row'] [data-testid='notice-body'] > span:not([data-open]) {
+    -webkit-line-clamp: 1;
+    line-clamp: 1;
+  }
+  /* The notice is the row's only sentence: it takes the width the pills can spare, and a tap
+     opens it whole on a line of its own. */
+  [data-testid='letibot-dock-row'] {
+    flex-wrap: wrap;
+  }
+  [data-testid='letibot-dock-row'] > [data-testid='notice'] {
+    flex-grow: 2;
+  }
+  [data-testid='letibot-dock-row'] > [data-testid='notice'][data-open] {
+    flex-basis: 100%;
+    order: -1;
+  }
+  @container (max-width: 32rem) {
+    [data-testid='letibot-dock-row'] > [data-testid='letibot-announce-pill'],
+    [data-testid='letibot-dock-row'] > [data-testid='card-dock'][data-collapsed='true'] {
+      flex: 0 0 auto;
+    }
+    [data-testid='letibot-dock-row'] [data-testid='letibot-announce-pill-text'],
+    [data-testid='letibot-dock-row'] [data-testid='card-expand-title'] {
+      display: none;
+    }
+  }
+
+  /* A chat column too narrow for the draft beside its controls keeps the two rows. */
+  @container (min-width: 32rem) {
+    [data-testid='composer-surface'][data-focused='false'] {
+      flex-flow: row wrap;
+      align-items: center;
+    }
+    [data-testid='composer-surface'][data-focused='false'] > * {
+      flex: 1 0 100%;
+    }
+    [data-testid='composer-surface'][data-focused='false'] > [data-composer-field] {
+      flex: 1 1 0%;
+      min-width: 0;
+    }
+    [data-testid='composer-surface'][data-focused='false'] > [data-composer-bar] {
+      flex: 0 0 auto;
+      padding-bottom: 0;
+    }
+    [data-testid='composer-surface'][data-focused='false'] > [data-composer-bar] > :first-child,
+    [data-testid='composer-surface'][data-focused='false'] > [data-composer-bar] [role='list'] {
+      display: none;
     }
   }
 }

@@ -73,7 +73,7 @@ export default function CreateSkillMenu() {
               <Ariakit.MenuButton
                 aria-label={createLabel}
                 render={
-                  <Button type="button" variant="ghost" size="icon" className="size-8 shrink-0" />
+                  <Button type="button" variant="ghost" size="icon" className="touch:size-10 size-8 shrink-0" />
                 }
               >
                 <Plus className="size-4" aria-hidden="true" />

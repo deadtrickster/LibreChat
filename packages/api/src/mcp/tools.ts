@@ -14,8 +14,13 @@ import type { Tool } from '@modelcontextprotocol/sdk/types.js';
 import type { ToolFilter } from 'librechat-data-provider';
 import type { LCAvailableTools, LCFunctionTool, ParsedServerConfig } from './types';
 import type { MCPClientCapabilityProfile } from './capabilities';
-import { canUseAppConnection, isToolAllowed, requiresEphemeralUserConnection } from './utils';
 import { assertToolApprovalExecution, withToolApprovalTransport } from '~/tools/approval';
+import {
+  isToolAllowed,
+  canUseAppConnection,
+  mcpToolDisplayTitle,
+  requiresEphemeralUserConnection,
+} from './utils';
 import { normalizeJsonSchema, resolveJsonSchemaRefs } from './zod';
 import { STANDARD_MCP_CAPABILITY_PROFILE } from './capabilities';
 import { getMCPToolCatalogGeneration } from './toolsChanged';
@@ -71,9 +76,10 @@ export function createMCPStructuredTool(
   return tool;
 }
 
-/** `_meta` carries the MCP Apps `ui.visibility` used to hide app-only tools from the model. */
+/** `_meta` carries the MCP Apps `ui.visibility` used to hide app-only tools from the model;
+ *  `title`/`annotations.title` name the tool for the reader. */
 export type MCPToolInput = Pick<Tool, 'name' | 'description'> &
-  Partial<Pick<Tool, 'inputSchema' | '_meta'>>;
+  Partial<Pick<Tool, 'inputSchema' | '_meta' | 'title' | 'annotations'>>;
 
 export interface MCPToolCacheDeps {
   getCachedTools: (options?: {
@@ -148,11 +154,15 @@ export interface MCPToolCacheService {
   ) => Promise<LCAvailableTools | null>;
 }
 
-/** Converts an MCP tools/list response into LibreChat's server-qualified catalog format. */
+/**
+ * Converts an MCP tools/list response into LibreChat's server-qualified catalog format.
+ * `toolTitles` is the server entry's own, and names a tool over the title the server sent.
+ */
 export function formatMCPServerTools(
   serverName: string,
   tools: MCPToolInput[],
   toolFilter?: ToolFilter,
+  toolTitles?: Readonly<Record<string, string>>,
 ): LCAvailableTools {
   const serverTools: LCAvailableTools = {};
   const allowedTools = toolFilter
@@ -181,6 +191,10 @@ export function formatMCPServerTools(
     };
     if (keyToolName !== tool.name) {
       entry.serverToolName = tool.name;
+    }
+    const title = toolTitles?.[tool.name]?.trim() || mcpToolDisplayTitle(tool);
+    if (title) {
+      entry.title = title;
     }
     serverTools[name] = entry;
   }
@@ -334,7 +348,12 @@ export function createMCPToolCacheService(deps: MCPToolCacheDeps): MCPToolCacheS
       }
       const resolvedConfig = await resolveCacheConfig(userId, serverName, serverConfig);
       /** Cache keys are model-facing and must match runtime tool instance names. */
-      const serverTools = formatMCPServerTools(serverName, tools, resolvedConfig?.toolFilter);
+      const serverTools = formatMCPServerTools(
+        serverName,
+        tools,
+        resolvedConfig?.toolFilter,
+        resolvedConfig?.toolTitles,
+      );
       const configGeneration = resolvedConfig
         ? getMCPToolCatalogGeneration(resolvedConfig, capabilityProfile)
         : undefined;

@@ -90,6 +90,31 @@ jest.mock('~/server/services/Config', () => ({
 jest.mock('~/server/services/Files/process', () => ({
   processDeleteRequest: (...args) => mockProcessDeleteRequest(...args),
 }));
+// The models load the artifactd share store and the web-push store, each of which builds a
+// mongoose schema as it loads; this spec replaces mongoose, and nothing of either runs here.
+jest.mock('~/server/services/Artifacts/shareStore', () => ({
+  COLLECTION: 'artifactd_shares',
+  getShareModel: jest.fn(),
+  recordShare: jest.fn(),
+  getSharesForConversation: jest.fn(),
+  claimShareContent: jest.fn(),
+  revertShareHash: jest.fn(),
+  updateShareVersion: jest.fn(),
+}));
+jest.mock('~/server/services/Push/store', () => ({
+  SUBSCRIPTIONS: 'push_subscriptions',
+  PREFS: 'push_prefs',
+  subscriptionModel: jest.fn(),
+  prefsModel: jest.fn(),
+  store: {
+    listSubscriptions: jest.fn(),
+    upsertSubscription: jest.fn(),
+    removeSubscription: jest.fn(),
+    markOk: jest.fn(),
+    getPrefs: jest.fn(),
+    setPrefs: jest.fn(),
+  },
+}));
 jest.mock('~/server/services/Config/getCachedTools', () => ({
   invalidateCachedTools: (...args) => mockInvalidateCachedTools(...args),
 }));

@@ -33,6 +33,7 @@ const {
   createSlotLimiter,
   limiterCache,
   removePorts,
+  normaliseLetibotMessages,
 } = require('@librechat/api');
 const {
   logger,
@@ -58,6 +59,7 @@ const {
   getRoleByName,
 } = db;
 const { slotHandlers, chatArtifacts, chatArtifactHandlers } = require('~/server/services/Exhibits');
+const Collab = require('~/server/services/Collab');
 const { getStrategyFunctions } = require('~/server/services/Files/strategies');
 const { cleanFileName, getContentDisposition } = require('~/server/utils/files');
 const canAccessSharedLink = require('~/server/middleware/canAccessSharedLink');
@@ -251,10 +253,15 @@ if (allowSharedLinks) {
           langfuseSessionPromise,
         ]);
         if (share) {
+          /* A shared remote chat reads as its owner's view does: stored fences leave as parts,
+             never as text the browser would have to parse. */
+          const shared = Array.isArray(share.messages)
+            ? { ...share, messages: normaliseLetibotMessages(share.messages) }
+            : share;
           res.set('Cache-Control', 'private, no-store');
           res
             .status(200)
-            .json(langfuseSessionUrl == null ? share : { ...share, langfuseSessionUrl });
+            .json(langfuseSessionUrl == null ? shared : { ...shared, langfuseSessionUrl });
         } else {
           res.status(404).end();
         }
@@ -525,6 +532,9 @@ router.post(
         return res.status(400).json({ message: 'snapshotFiles must be a boolean' });
       }
 
+      if (await Collab.rejectIfShared(req, res, req.params.conversationId)) {
+        return;
+      }
       const expiredAt = await resolveSharedLinkExpiration(req, req.params.conversationId);
       if (expiredAt != null && !isActiveExpirationDate(expiredAt)) {
         return res.status(404).end();

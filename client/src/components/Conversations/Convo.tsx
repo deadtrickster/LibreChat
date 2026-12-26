@@ -25,7 +25,9 @@ import { useWorkspace } from '~/components/Workspace/presentation';
 import { leaveGuardAtom } from '~/components/Workspace/Page/guard';
 import ConversationEndpointIcon from './ConversationEndpointIcon';
 import useDrawerViewport from '~/hooks/Nav/useDrawerViewport';
-import { focusableInRow, resolveRowBeside } from './focus';
+import LetibotCardBadge from '~/components/Letibot/CardBadge';
+import SharedMarker from '~/components/Social/SharedMarker';
+import { focusableInRow, focusRowOutsidePinned, isNewChatControl, resolveRowBeside } from './focus';
 import { areConversationRenderPropsEqual } from './utils';
 import { withBasePath } from '~/utils/redirect';
 import { NotificationSeverity } from '~/common';
@@ -262,8 +264,22 @@ function Conversation({
             row?.isConnected === false &&
             (activeElement === document.body || activeElement === document.documentElement);
           if (successor?.isConnected && (focusInRow || rowRemovedFocus)) {
-            successor.focus();
+            if (isNewChatControl(successor)) {
+              focusRowOutsidePinned(conversationId, successor);
+            } else {
+              successor.focus();
+            }
           }
+          /* One keypress unpins, so the toast carries the way back. */
+          showToast({
+            message: localize('com_ui_unpinned_chat'),
+            showIcon: false,
+            duration: 6000,
+            action: {
+              label: localize('com_ui_undo'),
+              onClick: () => unpinMutation.mutate({ conversationId, pinned: true }),
+            },
+          });
         },
         onError: () => {
           showToast({
@@ -347,7 +363,7 @@ function Conversation({
    * badge, or pull-request mark. Where any pointer is coarse, keep the slot
    * visible and tappable without waiting for hover. */
   const shiftWide = !isPopoverActive && isActiveConvo && isShiftHeld && !isGenerating;
-  let actionWidthClassName = isSmallScreen ? 'w-9' : 'w-7';
+  let actionWidthClassName = isSmallScreen ? 'w-10' : 'w-7';
   if (shiftWide) {
     actionWidthClassName = 'w-[3.75rem]';
   }
@@ -476,7 +492,8 @@ function Conversation({
           href={withBasePath(`/c/${conversationId ?? Constants.NEW_CONVO}`)}
           isActiveConvo={isActiveConvo}
           isPopoverActive={isPopoverActive}
-          isHovered={isHovered}
+          /* The title scrolls on hover only; with the row's menu open it sits at its start. */
+          isHovered={isHovered && !isPopoverActive}
           isSharedBadgeVisible={isSharedBadgeVisible}
           isUnseen={isUnseen}
           isGenerating={isGenerating}
@@ -553,6 +570,8 @@ function Conversation({
         </ConvoLink>
       )}
       {workspace && leading}
+      <LetibotCardBadge conversationId={conversationId} />
+      <SharedMarker conversationId={conversationId} />
       {!workspace && sharedBadge}
       {!workspace && conversation.channel && (
         <span className="me-1 flex shrink-0 items-center">

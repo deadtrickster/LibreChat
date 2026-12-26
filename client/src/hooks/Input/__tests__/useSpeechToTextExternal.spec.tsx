@@ -154,7 +154,9 @@ let frameId = 0;
 function setup({
   autoSendText = -1,
   decibelValue = -45,
-}: { autoSendText?: number; decibelValue?: number } = {}) {
+  languageSTT = '',
+  prompt,
+}: { autoSendText?: number; decibelValue?: number; languageSTT?: string; prompt?: string } = {}) {
   localStorage.setItem('decibelValue', JSON.stringify(decibelValue));
   const setText = jest.fn();
   const onTranscriptionComplete = jest.fn();
@@ -164,6 +166,7 @@ function setup({
       initializeState={({ set }) => {
         set(store.speechToText, true);
         set(store.autoTranscribeAudio, true);
+        set(store.languageSTT, languageSTT);
       }}
     >
       {children}
@@ -176,6 +179,7 @@ function setup({
         onTranscriptionComplete,
         onTranscriptionSettled,
         autoSendText,
+        prompt == null ? undefined : () => prompt,
       ),
     { wrapper },
   );
@@ -528,7 +532,7 @@ describe('useSpeechToTextExternal', () => {
 
     expect(result.current.isListening).toBe(false);
     expect(toastsShown()).toEqual([
-      { message: textOf('com_ui_microphone_unavailable'), status: 'error' },
+      { message: textOf('com_ui_mic_denied'), status: 'error', duration: 8000 },
     ]);
   });
 
@@ -702,9 +706,8 @@ describe('useSpeechToTextExternal', () => {
 
     act(() => mockProcessAudio.mock.calls[0]?.[1]?.onError?.(new Error('Request failed')));
 
-    expect(translationDe).toHaveProperty('com_ui_microphone_unavailable');
     expect(toastsShown()).toEqual([
-      { message: textOf('com_ui_microphone_unavailable', 'de'), status: 'error' },
+      { message: textOf('com_ui_mic_denied', 'de'), status: 'error', duration: 8000 },
       { message: textOf('com_ui_speech_transcription_failed', 'de'), status: 'error' },
     ]);
   });
@@ -846,5 +849,95 @@ describe('useSpeechToTextExternal', () => {
 
     expect(setText).not.toHaveBeenCalled();
     expect(onTranscriptionComplete).not.toHaveBeenCalled();
+  });
+
+  /* Auto-detect is what lets one button take Russian, English and German. */
+  it('uploads the audio with no language lock by default', async () => {
+    const { result } = setup();
+    await start(result.current.externalStartRecording);
+    act(() => FakeMediaRecorder.instances[0].emitData(new Blob(['take'], { type: 'audio/webm' })));
+    act(() => result.current.externalStopRecording());
+
+    const formData: FormData = mockProcessAudio.mock.calls[0][0];
+    expect(formData.get('audio')).toBeInstanceOf(Blob);
+    expect(formData.has('language')).toBe(false);
+  });
+
+  it('sends a language only when the user picked one', async () => {
+    const { result } = setup({ languageSTT: 'de' });
+    await start(result.current.externalStartRecording);
+    act(() => FakeMediaRecorder.instances[0].emitData(new Blob(['take'], { type: 'audio/webm' })));
+    act(() => result.current.externalStopRecording());
+
+    const formData: FormData = mockProcessAudio.mock.calls[0][0];
+    expect(formData.get('language')).toBe('de');
+  });
+
+  it('sends the chat’s names as Whisper’s prompt for this take only', async () => {
+    const { result } = setup({ prompt: 'Darwin, Дарвин, Vega, Вега, Bot, Бот' });
+    await start(result.current.externalStartRecording);
+    act(() => FakeMediaRecorder.instances[0].emitData(new Blob(['take'], { type: 'audio/webm' })));
+    act(() => result.current.externalStopRecording());
+
+    const formData: FormData = mockProcessAudio.mock.calls[0][0];
+    expect(formData.get('prompt')).toBe('Darwin, Дарвин, Vega, Вега, Bot, Бот');
+  });
+
+  it('sends no prompt when the chat offers no names', async () => {
+    const { result } = setup();
+    await start(result.current.externalStartRecording);
+    act(() => FakeMediaRecorder.instances[0].emitData(new Blob(['take'], { type: 'audio/webm' })));
+    act(() => result.current.externalStopRecording());
+
+    const formData: FormData = mockProcessAudio.mock.calls[0][0];
+    expect(formData.has('prompt')).toBe(false);
+  });
+
+  it.each([
+    ['NotAllowedError', 'denied', 'com_ui_mic_denied'],
+    ['SecurityError', 'denied', 'com_ui_mic_denied'],
+    ['NotFoundError', 'not_found', 'com_ui_mic_not_found'],
+    ['NotReadableError', 'busy', 'com_ui_mic_busy'],
+    ['SomethingElse', 'unavailable', 'com_ui_mic_unavailable_hint'],
+  ])('explains a %s from the microphone', async (name, kind, message) => {
+    mockGetUserMedia.mockImplementation(() =>
+      Promise.reject(Object.assign(new Error('no'), { name })),
+    );
+    const { result } = setup();
+    await start(result.current.externalStartRecording);
+
+    expect(result.current.isListening).toBe(false);
+    expect(result.current.micError).toBe(kind);
+    expect(FakeMediaRecorder.instances).toHaveLength(0);
+    expect(mockShowToast).toHaveBeenCalledWith(
+      expect.objectContaining({ message: textOf(message as Key), status: 'error' }),
+    );
+  });
+
+  it('says the page needs https when the browser hides the microphone API', async () => {
+    Object.defineProperty(navigator, 'mediaDevices', { configurable: true, value: undefined });
+    const secure = window.isSecureContext;
+    Object.defineProperty(window, 'isSecureContext', { configurable: true, value: false });
+    const { result } = setup();
+    await start(result.current.externalStartRecording);
+    Object.defineProperty(window, 'isSecureContext', { configurable: true, value: secure });
+
+    expect(result.current.micError).toBe('insecure');
+    expect(mockShowToast).toHaveBeenCalledWith(
+      expect.objectContaining({ message: textOf('com_ui_mic_insecure') }),
+    );
+  });
+
+  it('clears the microphone error once a take starts', async () => {
+    mockGetUserMedia.mockImplementationOnce(() =>
+      Promise.reject(Object.assign(new Error('no'), { name: 'NotAllowedError' })),
+    );
+    const { result } = setup();
+    await start(result.current.externalStartRecording);
+    expect(result.current.micError).toBe('denied');
+
+    await start(result.current.externalStartRecording);
+    expect(result.current.micError).toBeNull();
+    expect(result.current.isListening).toBe(true);
   });
 });

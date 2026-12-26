@@ -5,36 +5,28 @@ import { useExpandCollapse } from '@librechat/chat/components';
 import type { WorkspaceChangeAttachment } from '@librechat/chat';
 import type { TFile } from 'librechat-data-provider';
 import { useAttachmentLink } from './LogLink';
+import { FileChangesRows } from './FileChangesSummary';
+import type { FileChangeRow } from './FileChangesSummary';
 import { useLocalize } from '~/hooks';
 import { cn } from '~/utils';
 
 export { partitionWorkspaceChanges } from '@librechat/chat';
 
-const WorkspaceChange = memo(({ attachment }: { attachment: WorkspaceChangeAttachment }) => {
-  const localize = useLocalize();
-  const file = attachment as TFile;
-  const path = attachment.workspaceChange.path;
-  const filename = path.split('/').pop() || path;
-  const { handleDownload } = useAttachmentLink({
-    href: attachment.filepath ?? '',
-    filename,
-    file_id: file.file_id,
-    user: file.user,
-    source: file.source,
-  });
+const WorkspaceChangeDownload = memo(
+  ({ attachment }: { attachment: WorkspaceChangeAttachment }) => {
+    const localize = useLocalize();
+    const file = attachment as TFile;
+    const path = attachment.workspaceChange.path;
+    const filename = path.split('/').pop() || path;
+    const { handleDownload } = useAttachmentLink({
+      href: attachment.filepath ?? '',
+      filename,
+      file_id: file.file_id,
+      user: file.user,
+      source: file.source,
+    });
 
-  return (
-    <div className="bg-surface-secondary flex min-w-0 items-center gap-2 rounded-lg px-3 py-2">
-      <div className="min-w-0 flex-1">
-        <div className="text-text-primary truncate text-sm font-medium" title={filename}>
-          {filename}
-        </div>
-        {path !== filename && (
-          <div className="text-text-secondary truncate text-xs" title={path}>
-            {path}
-          </div>
-        )}
-      </div>
+    return (
       <IconButton
         onClick={(event) => void handleDownload(event)}
         label={`${localize('com_ui_download')} ${filename}`}
@@ -42,15 +34,15 @@ const WorkspaceChange = memo(({ attachment }: { attachment: WorkspaceChangeAttac
         variant="ghost"
         size="sm"
         shape="square"
-        className="text-text-secondary"
+        className="text-text-secondary shrink-0"
       >
         <Download className="size-4" aria-hidden="true" />
       </IconButton>
-    </div>
-  );
-});
+    );
+  },
+);
 
-WorkspaceChange.displayName = 'WorkspaceChange';
+WorkspaceChangeDownload.displayName = 'WorkspaceChangeDownload';
 
 export default memo(function WorkspaceChanges({
   attachments,
@@ -67,6 +59,16 @@ export default memo(function WorkspaceChanges({
   });
   const summary = useMemo(
     () => attachments.map((attachment) => attachment.workspaceChange.path).join(', '),
+    [attachments],
+  );
+  /** The same rows a remote session's files fence draws; a workspace file brings its own download. */
+  const rows = useMemo<FileChangeRow[]>(
+    () =>
+      attachments.map((attachment) => ({
+        path: attachment.workspaceChange.path,
+        created: attachment.workspaceChange.operation === 'created',
+        trailing: <WorkspaceChangeDownload attachment={attachment} />,
+      })),
     [attachments],
   );
 
@@ -100,13 +102,8 @@ export default memo(function WorkspaceChanges({
       </Button>
       <div id={panelId} style={style} inert={!isExpanded ? '' : undefined}>
         <div className="overflow-hidden" ref={ref} aria-hidden={!isExpanded}>
-          <div className="flex flex-col gap-2 pt-1">
-            {attachments.map((attachment) => (
-              <WorkspaceChange
-                key={`${attachment.filepath}:${attachment.workspaceChange.path}`}
-                attachment={attachment}
-              />
-            ))}
+          <div className="mt-1">
+            <FileChangesRows rows={rows} />
           </div>
         </div>
       </div>

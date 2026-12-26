@@ -16,7 +16,7 @@ import SpecIcon from '~/components/Chat/Menus/Endpoints/components/SpecIcon';
 import { createEndpointIcon } from '~/hooks/Endpoint/useEndpoints';
 import { getModelLabel, getSpecAgentAvatarURL } from '~/utils';
 import { Endpoint, SelectedValues } from '~/common';
-
+import { projectHandle } from '~/data-provider/Letibot/projects';
 type NamedEndpoint = Pick<Endpoint, 'value' | 'agentNames' | 'modelLabels'>;
 
 /**
@@ -58,6 +58,21 @@ export function modelSearchNames(endpoint: NamedEndpoint, modelId: string): stri
   return [getModelName(endpoint, modelId) ?? modelId];
 }
 
+/** The letibot endpoint and each session model's project: a search matches `project/title@box`. */
+export type ModelProjects = { endpoint: string; byModel: Record<string, string> };
+
+/** A model's name as search matches it: its project handle on the letibot endpoint. */
+export function searchableModelName(
+  endpoint: string | undefined,
+  model: string,
+  projects?: ModelProjects,
+): string {
+  return projects != null && endpoint === projects.endpoint
+    ? projectHandle(model, projects.byModel[model])
+    : model;
+}
+}
+
 export function filterItems<
   T extends {
     label: LocalizedString;
@@ -74,6 +89,7 @@ export function filterItems<
   searchValue: string,
   agentsMap: TAgentsMap | undefined,
   localize?: ReturnType<typeof useLocalize>,
+  projects?: ModelProjects,
 ): T[] | null {
   const searchTermLower = searchValue.trim().toLowerCase();
   if (!searchTermLower) {
@@ -111,7 +127,11 @@ export function filterItems<
 
     if (item.models && item.models.length > 0) {
       return item.models.some((modelId) => {
-        if (modelId.name.toLowerCase().includes(searchTermLower)) {
+        if (
+          searchableModelName(item.value, modelId.name, projects)
+            .toLowerCase()
+            .includes(searchTermLower)
+        ) {
           return true;
         }
 
@@ -277,27 +297,27 @@ export const getDisplayValue = ({
   modelSpecs: TModelSpec[];
   agentsMap?: TAgentsMap;
 }) => {
-  if (selectedValues.modelSpec) {
-    const spec = modelSpecs.find((s) => s.name === selectedValues.modelSpec);
-    if (!spec) {
-      return localize('com_ui_select_model');
-    }
-    const label = resolveLocalizedString(spec.label, lang, spec.name);
-    return label || spec.name || localize('com_ui_select_model');
+  const spec =
+    selectedValues.modelSpec && modelSpecs.find((s) => s.name === selectedValues.modelSpec);
+  if (spec) {
+    return resolveLocalizedString(spec.label, lang, spec.name) || spec.name;
   }
 
-  if (selectedValues.model && selectedValues.endpoint) {
-    const endpoint = mappedEndpoints.find((e) => e.value === selectedValues.endpoint);
-    if (!endpoint) {
-      return localize('com_ui_select_model');
-    }
+  /** The label follows the conversation: a model names itself while the selector's list has
+   *  not resolved its endpoint or spec yet (a stale or filtered catalog, an endpoint no longer
+   *  offered); only the server decides. */
+  if (selectedValues.model) {
+    const endpoint = selectedValues.endpoint
+      ? mappedEndpoints.find((e) => e.value === selectedValues.endpoint)
+      : undefined;
 
-    const name = getModelName(endpoint, selectedValues.model);
+    const name = endpoint != null ? getModelName(endpoint, selectedValues.model) : undefined;
     if (name != null) {
       return name;
     }
-
-    if (isAgentsEndpoint(endpoint.value) && agentsMap) {
+    /* A URL's agent_id reaches the selector before the endpoint list carries the agents
+     * group (or when model specs hide it): the resolved agent still names itself. */
+    if (isAgentsEndpoint(selectedValues.endpoint) && agentsMap) {
       return agentsMap[selectedValues.model]?.name || selectedValues.model;
     }
 

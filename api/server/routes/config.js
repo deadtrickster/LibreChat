@@ -52,6 +52,9 @@ const { hasCapability, getHeldCapabilities } = require('~/server/middleware/role
 const { getLdapConfig } = require('~/server/services/Config/ldap');
 const { getRumConfig } = require('~/server/services/Config/rum');
 const { getAppConfig } = require('~/server/services/Config/app');
+const { resolveFallbackModel } = require('~/server/services/Endpoints/fallback');
+const { clientConfig: clientPushConfig } = require('~/server/services/Push');
+const { androidAppAvailable } = require('./androidDownload');
 
 const router = express.Router();
 const emailLoginEnabled =
@@ -103,7 +106,7 @@ function buildPreLoginPayload() {
 
   /** @type {Partial<TStartupConfig>} */
   const payload = {
-    appTitle: process.env.APP_TITLE || 'LibreChat',
+    appTitle: process.env.APP_TITLE || 'letichat',
     discordLoginEnabled: !!process.env.DISCORD_CLIENT_ID && !!process.env.DISCORD_CLIENT_SECRET,
     facebookLoginEnabled: !!process.env.FACEBOOK_CLIENT_ID && !!process.env.FACEBOOK_CLIENT_SECRET,
     githubLoginEnabled: !!process.env.GITHUB_CLIENT_ID && !!process.env.GITHUB_CLIENT_SECRET,
@@ -300,6 +303,7 @@ router.get('/', async function (req, res) {
     const endpointsDropParamsMap = getEndpointsDropParamsMap(appConfig?.endpoints);
 
     const balanceConfig = getBalanceConfig(appConfig);
+    const fallbackModel = resolveFallbackModel(appConfig);
     const cloudFront = buildCloudFrontStartupConfig();
     const langfuseFanoutEnabled = isLangfuseFanoutEnabled();
     const langfuseSettingsAvailable = isLangfuseSettingsAvailable();
@@ -376,6 +380,8 @@ router.get('/', async function (req, res) {
       ...(await marketplaceStartup),
       ...automations,
       ...resolveCompactionCapabilities(appConfig),
+      /** Present only where the deployment names a fallback; the chat offers no switch without it. */
+      ...(fallbackModel ? { fallbackModel } : {}),
       ...(codeEnvironmentDecisionVersion != null ? { codeEnvironmentDecisionVersion } : {}),
       mcpApps: resolveMCPAppsPolicy(
         appConfig?.mcpSettings?.apps,
@@ -395,8 +401,21 @@ router.get('/', async function (req, res) {
       rum: getRumConfig(appConfig?.config?.telemetry),
       clientLimits: getClientLimits(appConfig?.config?.clientLimits),
       fileUploadSseEnabled: isEnabled(process.env.FILE_UPLOAD_SSE_ENABLED),
+      /** artifactd sharing is offered only when this server holds its token too. */
+      artifactdShareEnabled: Boolean(
+        process.env.ARTIFACTD_URL?.trim() && process.env.ARTIFACTD_TOKEN?.trim(),
+      ),
       endpointsDropParamsMap: endpointsDropParamsMap,
+      /** The Android app link is shown only when this server has an APK to hand out. */
+      androidApp: androidAppAvailable(),
     };
+
+    /* Web push is offered only when this server holds a VAPID key pair; the browser gets the
+       public half it needs to subscribe and never anything else. */
+    const webPush = clientPushConfig();
+    if (webPush) {
+      payload.webPush = webPush;
+    }
 
     const webSearch = buildWebSearchConfig(appConfig);
     if (webSearch) {

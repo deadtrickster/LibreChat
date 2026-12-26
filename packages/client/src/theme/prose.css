@@ -485,8 +485,14 @@ html.high-contrast .markdown td:last-child:not(:where([class~='not-prose'] *)) {
   --tw-border-opacity: 1;
   border-color: rgb(var(--prose-quote-bar));
   border-inline-start-width: 2px;
-  line-height: 1rem;
+  font-weight: inherit;
   padding-inline-start: 1rem;
+}
+
+/* A quote the model writes already carries its own marks, so the bar alone says "quote". */
+.markdown blockquote p::before,
+.markdown blockquote p::after {
+  content: none;
 }
 
 .markdown table:not(:where([class~='not-prose'] *)) {
@@ -499,6 +505,7 @@ html.high-contrast .markdown td:last-child:not(:where([class~='not-prose'] *)) {
 
 .markdown th:not(:where([class~='not-prose'] *)) {
   background-color: rgb(var(--table-header-fill));
+  text-align: start;
   border-bottom-width: 1px;
   border-inline-start-width: 1px;
   border-top-width: 1px;
@@ -560,6 +567,20 @@ html:not(.high-contrast) .markdown :is(th, td):last-child:not(:where([class~='no
   text-decoration-line: underline;
   text-underline-offset: 2px;
 }
+
+/* A markdown document can sit in a `.not-prose` scope (a tool panel's document output), where the
+ * typography rules stop. An inline code chip was a `.prose` rule alone, so the pane asks for it
+ * by its own class. */
+.markdown-pane :where(code):not(pre code) {
+  color: var(--tw-prose-code);
+  font-size: 0.875em;
+  font-weight: var(--theme-inline-code-weight, 600);
+  background-color: rgb(var(--surface-code-inline));
+  padding: 0.125rem 0.25rem;
+  border-radius: 0.35rem;
+  direction: ltr;
+  unicode-bidi: isolate;
+}
 .dark .prose {
   --tw-prose-body: var(--tw-prose-invert-body);
   --tw-prose-headings: var(--tw-prose-invert-headings);
@@ -608,7 +629,7 @@ html:not(.high-contrast) .markdown :is(th, td):last-child:not(:where([class~='no
   --tw-border-opacity: 1;
   border-color: rgb(var(--prose-quote-bar));
   border-inline-start-width: 2px;
-  line-height: 1rem;
+  font-weight: inherit;
   padding-inline-start: 1rem;
 }
 .markdown table:not(:where([class~='not-prose'] *)) {
@@ -621,6 +642,7 @@ html:not(.high-contrast) .markdown :is(th, td):last-child:not(:where([class~='no
 }
 .markdown th:not(:where([class~='not-prose'] *)) {
   background-color: rgb(var(--table-header-fill));
+  text-align: start;
   color: rgb(var(--table-header-text));
   border-bottom-width: 1px;
   border-inline-start-width: 1px;
@@ -824,6 +846,16 @@ html:not(.high-contrast) .markdown :is(th, td):last-child:not(:where([class~='no
   line-height: 1.6;
   /* `.prose` sets max-width: 65ch; fill the message column instead. */
   max-width: none;
+}
+
+/* A long path or URL in prose breaks inside the column instead of pushing past it or leaving a
+ * half-empty line. Code blocks scroll and tables size columns by their words, so both keep the
+ * normal rule: `anywhere` would also shrink a cell's min-content width to one character. */
+.message-content {
+  overflow-wrap: anywhere;
+}
+.message-content :where(pre, table) {
+  overflow-wrap: normal;
 }
 
 /* The message editor reads as the message it edits does, after the same `.prose` and `.markdown`

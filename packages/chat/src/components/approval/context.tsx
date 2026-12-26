@@ -438,6 +438,16 @@ function submitHost(
   }
 }
 
+export type ToolApprovalSubmitOptions = {
+  onSuccess?: () => void;
+  onError?: (error: unknown) => void;
+  /**
+   * The decisions to send, instead of the ones recorded in this provider. The card passes them
+   * so a value typed for a call is held by no state between the field and the request.
+   */
+  decisions?: Agents.ToolApprovalWireResolution[];
+};
+
 /**
  * Submit hook for the approval cards. The host supplies the resume body's agent fields and
  * fires the resume request. This hook keeps the selected payload, the synchronous lock, and
@@ -453,12 +463,13 @@ function submitHost(
 export function useResumeSubmit(host: ApprovalResumeHost | null = null): {
   /** Whether this view has any way to resume the run: a resume transport or a resume host. */
   available: boolean;
-  submitToolApproval: (actionId: string) => void;
+  /** Whether the submission started; false when there is nothing to send or no live run. */
+  submitToolApproval: (actionId: string, opts?: ToolApprovalSubmitOptions) => boolean;
   submitAskAnswer: (
     actionId: string,
     resolution: string | Record<string, string>,
-    opts?: { onSuccess?: () => void },
-  ) => void;
+    opts?: { onSuccess?: () => void; onError?: (error: unknown) => void },
+  ) => boolean;
 } {
   const transport = useContext(ResumeSubmitContext);
   const providedHost = useApprovalResumeHost();
@@ -471,35 +482,55 @@ export function useResumeSubmit(host: ApprovalResumeHost | null = null): {
   const { setAskStatus } = useAskSubmitStatus();
 
   const submitToolApproval = useCallback(
-    (actionId: string) => {
+    (actionId: string, opts?: ToolApprovalSubmitOptions) => {
       const fields = transport ? null : (resumeHost?.readFields() ?? null);
-      const decisions = getDecisions(actionId);
-      if ((!transport && !fields) || decisions.length === 0 || !isReady(actionId)) return;
-      if (!beginToolSubmission(actionId)) return;
+      const explicit = opts?.decisions;
+      const decisions = explicit ?? getDecisions(actionId);
+      if ((!transport && !fields) || decisions.length === 0) return false;
+      if (explicit == null && !isReady(actionId)) return false;
+      /* A value goes only by the ordinary resume host, whose route takes it out of the body. */
+      const carriesValue = decisions.some((decision) => decision.decision === 'value');
+      if (transport && carriesValue) return false;
+      if (!beginToolSubmission(actionId)) return false;
       setStatus(actionId, 'submitting');
       const callbacks = {
         onSuccess: () => {
           setStatus(actionId, 'submitted');
-          if (!fields) return;
-          if (resumeHost?.readFields()?.conversationId === fields.conversationId) {
-            const thread = resumeHost.readMessages();
-            const next = thread && markApproval(thread.messages, actionId, decisions);
-            if (next) thread.setMessages(next);
+          if (fields) {
+            if (resumeHost?.readFields()?.conversationId === fields.conversationId) {
+              const thread = resumeHost.readMessages();
+              /* A typed value is no approval mark: the card that sent it settles it. */
+              const marks = decisions.filter(
+                (decision): decision is Agents.ToolApprovalResolution =>
+                  decision.decision !== 'value',
+              );
+              const next = thread && markApproval(thread.messages, actionId, marks);
+              if (next) thread.setMessages(next);
+            }
+            const pendingAtom = pendingApprovalActionFamily(fields.conversationId);
+            if (jotaiStore.get(pendingAtom)?.actionId === actionId) {
+              jotaiStore.set(pendingAtom, null);
+            }
           }
-          const pendingAtom = pendingApprovalActionFamily(fields.conversationId);
-          if (jotaiStore.get(pendingAtom)?.actionId === actionId) jotaiStore.set(pendingAtom, null);
+          opts?.onSuccess?.();
         },
         onError: (error: unknown) => {
           const failed = getFailedStatus(error);
           if (failed !== 'expired') endToolSubmission(actionId);
           setStatus(actionId, failed);
+          opts?.onError?.(error);
         },
       };
       if (transport) {
-        submitHost(() => transport.submitToolApproval(actionId, decisions), callbacks);
+        submitHost(
+          () =>
+            transport.submitToolApproval(actionId, decisions as Agents.ToolApprovalResolution[]),
+          callbacks,
+        );
       } else if (fields && resumeHost) {
         resumeHost.submitToolApproval({ ...fields, actionId, decisions }, callbacks);
       }
+      return true;
     },
     [
       beginToolSubmission,
@@ -517,21 +548,27 @@ export function useResumeSubmit(host: ApprovalResumeHost | null = null): {
     (
       actionId: string,
       resolution: string | Record<string, string>,
-      opts?: { onSuccess?: () => void },
+      opts?: { onSuccess?: () => void; onError?: (error: unknown) => void },
     ) => {
       const fields = transport ? null : (resumeHost?.readFields() ?? null);
       const isBatch = typeof resolution !== 'string';
       const hasAnswer = isBatch ? Object.keys(resolution).length > 0 : resolution.length > 0;
-      if ((!transport && !fields) || !hasAnswer) return;
+      if ((!transport && !fields) || !hasAnswer) return false;
       // Read the shared Jotai store synchronously: two rendered surfaces must
       // not both enter before React publishes their next render.
       const status = jotaiStore.get(askSubmitStatusAtom)[actionId];
-      if (status === 'submitting' || status === 'submitted' || status === 'expired') return;
+      if (status === 'submitting' || status === 'submitted' || status === 'expired') return false;
       setAskStatus(actionId, 'submitting');
       const callbacks = {
         onSuccess: () => {
           setAskStatus(actionId, 'submitted');
           if (!transport && resumeHost) {
+            if (fields) {
+              const pendingAtom = pendingApprovalActionFamily(fields.conversationId);
+              if (jotaiStore.get(pendingAtom)?.actionId === actionId) {
+                jotaiStore.set(pendingAtom, null);
+              }
+            }
             // Only the ordinary chat transport owns synthetic timeline question parts.
             const thread = resumeHost.readMessages();
             if (thread) {
@@ -549,6 +586,7 @@ export function useResumeSubmit(host: ApprovalResumeHost | null = null): {
         },
         onError: (error: unknown) => {
           setAskStatus(actionId, getFailedStatus(error));
+          opts?.onError?.(error);
         },
       };
       if (transport) {
@@ -559,6 +597,7 @@ export function useResumeSubmit(host: ApprovalResumeHost | null = null): {
           callbacks,
         );
       }
+      return true;
     },
     [jotaiStore, resumeHost, setAskStatus, transport],
   );

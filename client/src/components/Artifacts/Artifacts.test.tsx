@@ -63,6 +63,11 @@ jest.mock('~/hooks/Artifacts/useArtifacts', () => ({
   default: () => mockUseArtifacts(),
 }));
 
+// Sharing to artifactd is a server capability the pane reads from the startup config.
+jest.mock('~/data-provider', () => ({
+  useGetStartupConfig: () => ({ data: {} }),
+}));
+
 jest.mock('./ArtifactTabs', () => ({
   __esModule: true,
   default: () => <div data-testid="artifact-content" />,
@@ -309,6 +314,34 @@ describe('Artifacts panel accessibility', () => {
     await waitFor(() => expect(opener).toHaveFocus());
 
     opener.remove();
+  });
+
+  it('titles the mobile sheet with the artifact it shows', async () => {
+    mockIsMobile = true;
+    render(
+      <RecoilRoot>
+        <Artifacts />
+      </RecoilRoot>,
+    );
+    await screen.findByRole('dialog', { name: 'Diagram' });
+    expect(screen.getByTestId('artifact-sheet-title')).toHaveTextContent('Diagram');
+  });
+
+  it('closes the docked pane on Escape', async () => {
+    render(
+      <RecoilRoot
+        initializeState={({ set }) => {
+          set(store.currentArtifactId, 'mermaid-artifact-1');
+          set(store.artifactsVisibility, true);
+        }}
+      >
+        <ArtifactStateProbe />
+        <Artifacts />
+      </RecoilRoot>,
+    );
+    await screen.findByRole('region', { name: 'Diagram' });
+    fireEvent.keyDown(document, { key: 'Escape' });
+    expect(screen.getByTestId('artifact-state')).toHaveAttribute('data-visible', 'false');
   });
 
   it('closes without the animation delay when reduced motion is preferred', async () => {

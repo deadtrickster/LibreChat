@@ -181,12 +181,14 @@ export default function Landing({ centerFormOnLanding }: { centerFormOnLanding: 
       {centerFormOnLanding && (
         <div
           aria-hidden="true"
-          className="hidden shrink-0 grow basis-0 sm:block"
+          className="hidden shrink-0 grow basis-0 sm:block [@media(max-height:500px)]:hidden"
           style={{ minHeight: `calc(3.25rem + ${contentHeight / 2}px)` }}
         />
       )}
+      {/* A phone on its side has no room above the centered composer: the header already names
+          the agent, so the greeting steps aside rather than slide under it. */}
       <div
-        className={`flex h-full w-full transform-gpu flex-col items-center justify-center pb-16 transition-all duration-200 before:min-h-[3.25rem] before:flex-1 before:content-[''] after:flex-1 after:content-[''] ${centerFormOnLanding ? 'max-h-full sm:max-h-0 sm:before:hidden sm:after:hidden' : 'max-h-full'} ${getDynamicMargin}`}
+        className={`flex h-full w-full transform-gpu flex-col items-center justify-center pb-16 transition-all duration-200 [@media(max-height:500px)]:hidden before:min-h-[3.25rem] before:flex-1 before:content-[''] after:flex-1 after:content-[''] ${centerFormOnLanding ? 'max-h-full sm:max-h-0 sm:before:hidden sm:after:hidden' : 'max-h-full'} ${getDynamicMargin}`}
       >
         <div ref={contentRef} className="flex max-w-full min-w-0 flex-col items-center gap-0 p-2">
           <div

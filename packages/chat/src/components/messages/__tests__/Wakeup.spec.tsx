@@ -324,7 +324,7 @@ describe('Wakeup', () => {
     );
     fireEvent.click(screen.getByRole('button', { name: 'Background task finished' }));
     const card = screen.getByTestId('background-task-card');
-    expect(within(card).getByText('search_repository')).toBeInTheDocument();
+    expect(within(card).getByText('Search Repository')).toBeInTheDocument();
     expect(within(card).getByText('Docs')).toBeInTheDocument();
     expect(card).toHaveTextContent('Found 3 documents.');
   });

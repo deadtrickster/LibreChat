@@ -218,6 +218,14 @@ export const messages = (params: q.MessagesListParams) => {
 
 export const messagesArtifacts = (messageId: string) => `${messagesRoot}/artifact/${messageId}`;
 
+/** The draw.io diagram saved back into a message's ```drawio fence. */
+export const messageDrawio = (conversationId: string, messageId: string) =>
+  `${messagesRoot}/drawio/${encodeURIComponent(conversationId)}/${encodeURIComponent(messageId)}`;
+
+/** The person's versions of a ```proposal block, kept on the message that holds it. */
+export const messageProposal = (conversationId: string, messageId: string) =>
+  `${messagesRoot}/proposal/${encodeURIComponent(conversationId)}/${encodeURIComponent(messageId)}`;
+
 /** The child calls of a stored message's subagent transcripts that the given files belong to. */
 export const messageSubagentAttachmentCalls = ({
   conversationId,
@@ -434,6 +442,12 @@ export const genTitle = (conversationId: string) =>
   `${conversationsRoot}/gen_title/${encodeURIComponent(conversationId)}`;
 
 export const updateConversation = () => `${conversationsRoot}/update`;
+/** Shared chat settings: the model selection and who the AI answers. */
+export const conversationSettings = (conversationId: string) =>
+  `${conversationsRoot}/${encodeURIComponent(conversationId)}/settings`;
+/** The chat moves onto the deployment's fallback model after its own provider stopped answering. */
+export const conversationFallbackSwitch = (conversationId: string) =>
+  `${conversationsRoot}/${encodeURIComponent(conversationId)}/fallback-switch`;
 
 export const archiveConversation = () => `${conversationsRoot}/archive`;
 export const archiveAllConversations = () => `${conversationsRoot}/archive/all`;
@@ -444,6 +458,11 @@ export const markConversationUnread = () => `${conversationsRoot}/unread`;
 export const deleteConversation = () => `${conversationsRoot}`;
 
 export const deleteAllConversation = () => `${conversationsRoot}/all`;
+
+/** Deleted chats wait here until restored or purged. */
+export const conversationTrash = () => `${conversationsRoot}/trash`;
+export const restoreConversationTrash = () => `${conversationsRoot}/trash/restore`;
+export const emptyConversationTrash = () => `${conversationsRoot}/trash/all`;
 
 export const importConversation = () => `${conversationsRoot}/import`;
 export const conversationImportJobs = () => `${importConversation()}/jobs`;
@@ -665,6 +684,13 @@ export const fixedScheduleStream = (conversationId: string) =>
 export const liveCompaction = () => `${BASE_URL}/api/agents/chat/compact`;
 
 export const activeJobs = () => `${BASE_URL}/api/agents/chat/active`;
+
+/** Live events of a shared conversation (server-sent). */
+export const conversationEvents = (conversationId: string) =>
+  `${BASE_URL}/api/convos/${encodeURIComponent(conversationId)}/events`;
+
+export const conversationTyping = (conversationId: string) =>
+  `${BASE_URL}/api/convos/${encodeURIComponent(conversationId)}/typing`;
 
 const agentQueuedTurnsRoot = `${BASE_URL}/api/agents/chat/queued-turns`;
 export const agentQueuedTurns = (protocolVersion?: 2 | 3) =>
@@ -1114,3 +1140,53 @@ export const sharePointDownload = (driveId: string, itemId: string) =>
   `${BASE_URL}/api/auth/sharepoint-download?${new URLSearchParams({ driveId, itemId })}`;
 
 export const resetToolApprovalGrants = (): string => `${BASE_URL}/api/agents/tools/approvals/reset`;
+
+/* Social graph */
+export const social = () => `${BASE_URL}/api/social`;
+export const socialEnabled = () => `${social()}/enabled`;
+export const socialContacts = () => `${social()}/contacts`;
+export const socialContact = (userId: string) =>
+  `${socialContacts()}/${encodeURIComponent(userId)}`;
+export const socialContactRequests = () => `${socialContacts()}/requests`;
+export const socialContactRequest = (requestId: string) =>
+  `${socialContactRequests()}/${encodeURIComponent(requestId)}`;
+export const socialGroups = () => `${social()}/groups`;
+export const socialGroup = (groupId: string) => `${socialGroups()}/${encodeURIComponent(groupId)}`;
+export const socialGroupMembers = (groupId: string) => `${socialGroup(groupId)}/members`;
+export const socialGroupMember = (groupId: string, userId: string) =>
+  `${socialGroupMembers(groupId)}/${encodeURIComponent(userId)}`;
+export const socialConversationMembers = (conversationId: string) =>
+  `${social()}/conversations/${encodeURIComponent(conversationId)}/members`;
+export const socialConversationMember = (conversationId: string, userId: string) =>
+  `${socialConversationMembers(conversationId)}/${encodeURIComponent(userId)}`;
+export const socialConversationLeave = (conversationId: string) =>
+  `${social()}/conversations/${encodeURIComponent(conversationId)}/leave`;
+export const socialConversationMessages = (conversationId: string) =>
+  `${social()}/conversations/${encodeURIComponent(conversationId)}/messages`;
+export const socialSharedConversations = () => `${social()}/conversations/shared`;
+
+/* Web push */
+export const push = () => `${BASE_URL}/api/push`;
+export const pushSubscribe = () => `${push()}/subscribe`;
+export const pushUnsubscribe = () => `${push()}/unsubscribe`;
+export const pushTest = () => `${push()}/test`;
+export const pushPrefs = () => `${push()}/prefs`;
+export const pushPresence = () => `${push()}/presence`;
+
+/* Selection as context: one stored selection per (user, conversation) */
+export const selection = (conversationId: string) =>
+  `${BASE_URL}/api/selection/${encodeURIComponent(conversationId)}`;
+export const selectionContent = (conversationId: string, messageId: string) =>
+  `${selection(conversationId)}/content/${encodeURIComponent(messageId)}`;
+export const selectionRestore = (conversationId: string) => `${selection(conversationId)}/restore`;
+
+/* CAD card: one cad-mcp model's version data, proxied by the fork so the iframe asks for nothing */
+export const cadModel = (modelId: string) =>
+  `${BASE_URL}/api/letibot/cad/${encodeURIComponent(modelId)}`;
+export const cadVersion = (modelId: string, version: number) => `${cadModel(modelId)}/v/${version}`;
+export const cadTopology = (modelId: string, version: number) =>
+  `${cadVersion(modelId, version)}/topology.json`;
+export const cadView = (modelId: string, version: number) =>
+  `${cadVersion(modelId, version)}/view.bin`;
+export const cadHistory = (modelId: string) => `${cadModel(modelId)}/history`;
+export const cadRevert = (modelId: string) => `${cadModel(modelId)}/revert`;

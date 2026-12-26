@@ -97,7 +97,7 @@ export const CustomMenu = React.forwardRef<HTMLDivElement, CustomMenuProps>(func
           parent ? 'animate-popover-left ms-3' : 'animate-popover',
           'z-40 flex max-h-[min(28.125rem,var(--popover-available-height))] w-full outline-hidden!',
           'border-border-menu rounded-theme-menu-panel w-[var(--menu-width,auto)] min-w-[min(18.75rem,90vw)] flex-col overflow-auto border',
-          'bg-surface-menu text-text-primary text-sm shadow-lg',
+          'letibot-ident bg-surface-menu text-text-primary text-sm shadow-lg',
           parent ? 'px-0.5 py-0.5' : 'px-3 py-2',
           'max-w-[calc(100vw-4rem)] sm:max-h-[calc(65vh)] sm:max-w-[25rem]',
           searchable && 'p-0',
@@ -177,17 +177,25 @@ export const CustomMenuItem = React.forwardRef<HTMLDivElement, CustomMenuItemPro
   function CustomMenuItem({ name, value, ...props }, ref) {
     const menu = Ariakit.useMenuContext();
     const searchable = React.useContext(SearchableContext);
+    /* Ariakit reads aria-disabled as disabled and takes the row out of the pointer's reach, so a
+     * press falls through to the list behind it, blurs the combobox and closes the whole picker.
+     * A greyed row that still takes the press does nothing instead, which is what it promises. */
+    const greyedOut =
+      props.disabled === true ||
+      props['aria-disabled'] === true ||
+      props['aria-disabled'] === 'true';
     const defaultProps: CustomMenuItemProps = {
       ref,
       focusOnHover: true,
       blurOnHoverEnd: false,
+      accessibleWhenDisabled: greyedOut,
       ...props,
       className: cn(
         /** Keyboard focus uses the hover surface: the menu sits on
          *  bg-presentation, which resolves to the same value as
          *  surface-secondary in dark and within 3/255 of it in light, so an
          *  active item styled that way cannot render against its own popover. */
-        'relative flex w-full min-w-0 cursor-default scroll-m-1 scroll-mt-[calc(var(--combobox-height,0px)+var(--label-height,0.25rem))] items-center gap-2 rounded-lg px-2 py-1 outline-hidden! hover:bg-surface-hover aria-disabled:opacity-25 aria-selected:bg-surface-hover data-[active-item]:bg-surface-hover data-[active-item]:text-text-primary sm:text-sm before:absolute before:bottom-1 before:inset-s-0 before:top-1 before:w-0.5 before:rounded-full before:bg-transparent data-[active-item]:before:bg-text-primary',
+        'relative flex w-full min-w-0 cursor-default scroll-m-1 scroll-mt-[calc(var(--combobox-height,0px)+var(--label-height,0.25rem))] items-center gap-2 rounded-lg px-2 py-1 outline-hidden! touch:min-h-10 hover:bg-surface-hover aria-disabled:opacity-25 aria-selected:bg-surface-hover data-[active-item]:bg-surface-hover data-[active-item]:text-text-primary sm:text-sm before:absolute before:bottom-1 before:inset-s-0 before:top-1 before:w-0.5 before:rounded-full before:bg-transparent data-[active-item]:before:bg-text-primary',
         props.className,
       ),
     };
@@ -230,6 +238,19 @@ export const CustomMenuItem = React.forwardRef<HTMLDivElement, CustomMenuItemPro
       );
     }
 
+    /** A row that is disabled, or opens something of its own, leaves the list open: the
+     *  listbox's own hide runs after this and would close the menu under a click that chose nothing. */
+    const hideOnClick = (event: React.MouseEvent<HTMLElement>) => {
+      if (event.currentTarget.getAttribute('aria-disabled') === 'true') {
+        return false;
+      }
+      if (event.currentTarget.hasAttribute('aria-expanded')) {
+        return false;
+      }
+      menu?.hideAll();
+      return true;
+    };
+
     // If the item is not rendered in a search menu (listbox), we can render it
     // as a MenuItem/MenuItemRadio.
     if (!searchable) {
@@ -237,7 +258,7 @@ export const CustomMenuItem = React.forwardRef<HTMLDivElement, CustomMenuItemPro
         const radioProps = { ...defaultProps, name, value, hideOnClick: true };
         return <Ariakit.MenuItemRadio {...radioProps} />;
       }
-      return <Ariakit.MenuItem {...defaultProps} />;
+      return <Ariakit.MenuItem {...defaultProps} hideOnClick={hideOnClick} />;
     }
 
     return (
@@ -256,19 +277,7 @@ export const CustomMenuItem = React.forwardRef<HTMLDivElement, CustomMenuItemPro
           menu?.setValue(name, value);
           return true;
         }}
-        hideOnClick={(event) => {
-          // Make sure that clicking on a combobox item that opens a nested
-          // menu/dialog does not close the menu.
-          const expandable = event.currentTarget.hasAttribute('aria-expanded');
-          if (expandable) {
-            return false;
-          }
-          // By default, clicking on a ComboboxItem only closes its own popover.
-          // However, since we're in a menu context, we also close all parent
-          // menus.
-          menu?.hideAll();
-          return true;
-        }}
+        hideOnClick={hideOnClick}
       />
     );
   },

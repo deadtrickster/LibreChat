@@ -41,6 +41,7 @@ export function visibleProjectConversationFilter(
       { $or: [{ isArchived: false }, { isArchived: { $exists: false } }] },
       buildRetentionVisibilityFilter<IConversation>(now),
       { subagentThread: { $exists: false } },
+      { trashedAt: null },
     ],
   };
 }
@@ -55,6 +56,7 @@ function expiringProjectConversationFilter(
       { user, chatProjectId: projectId, isTemporary: false, expiredAt: { $gt: now } },
       { $or: [{ isArchived: false }, { isArchived: { $exists: false } }] },
       { subagentThread: { $exists: false } },
+      { trashedAt: null },
     ],
   };
 }
@@ -309,6 +311,7 @@ export async function reconcileChatProjectStatsBatch(
             { $or: [{ isArchived: false }, { isArchived: { $exists: false } }] },
             buildRetentionVisibilityFilter<IConversation>(now),
             { subagentThread: { $exists: false } },
+            { trashedAt: null },
           ],
         },
       },

@@ -161,6 +161,7 @@ describe('discoverConnectedAgents', () => {
       C: makeAgent('C'),
     };
     const getEndpointModels = jest.fn(async () => ({}));
+    const getUserKeyError = jest.fn(async () => null);
 
     await discoverConnectedAgents(
       {
@@ -169,6 +170,7 @@ describe('discoverConnectedAgents', () => {
         primaryConfig,
         allowedProviders: new Set(),
         getEndpointModels,
+        getUserKeyError,
         loadTools: jest.fn(),
       },
       {
@@ -182,6 +184,7 @@ describe('discoverConnectedAgents', () => {
     expect(mockValidateAgentModel).toHaveBeenCalledTimes(2);
     for (const [params] of mockValidateAgentModel.mock.calls) {
       expect(params.getEndpointModels).toBe(getEndpointModels);
+      expect(params.getUserKeyError).toBe(getUserKeyError);
       expect(params).not.toHaveProperty('modelsConfig');
     }
     expect(

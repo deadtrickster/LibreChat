@@ -1,0 +1,6 @@
+data: {"id":"2026121923281370f336279ca84bb9","created":1797694093,"object":"chat.completion.chunk","model":"glm-5.4","choices":[{"index":0,"delta":{"tool_calls":[{"id":"call_ab288245f99049d688b94893","index":0,"type":"function","function":{"name":"get_price","arguments":"{\"ticker\":\"MSFT\"}"}}]}}]}
+
+data: {"id":"2026121923281370f336279ca84bb9","created":1797694093,"object":"chat.completion.chunk","model":"glm-5.4","choices":[{"index":0,"finish_reason":"tool_calls","delta":{"role":"assistant","content":""}}],"usage":{"prompt_tokens":218,"completion_tokens":13,"total_tokens":231,"prompt_tokens_details":{"cached_tokens":0},"completion_tokens_details":{"reasoning_tokens":0}}}
+
+data: [DONE]
+

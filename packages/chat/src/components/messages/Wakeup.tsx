@@ -116,6 +116,7 @@ const Wakeup: NamedExoticComponent<WakeupSlotProps> = memo(function Wakeup({
 }: WakeupSlotProps): ReactElement {
   const localize = useLocalize();
   const { names: mcpServerNames, icons: mcpIconMap } = useServerIcons();
+  const { labelTitles } = useMessagePartsHost().useToolCallChrome();
   const autoExpand = useMessagePartsHost().useAutoExpandTools();
   const [isExpanded, setIsExpanded] = useState(autoExpand);
   const { style: expandStyle, ref: expandRef } = useExpandCollapse(isExpanded);
@@ -154,7 +155,7 @@ const Wakeup: NamedExoticComponent<WakeupSlotProps> = memo(function Wakeup({
     const labels: string[] = [];
     for (const task of display.tasks) {
       if (task.toolName == null || task.toolName === '') continue;
-      const label = getToolDisplayLabel(task.toolName, localize, mcpServerNames);
+      const label = getToolDisplayLabel(task.toolName, localize, mcpServerNames, labelTitles);
       if (seen.has(label)) continue;
       seen.add(label);
       labels.push(label);
@@ -163,7 +164,7 @@ const Wakeup: NamedExoticComponent<WakeupSlotProps> = memo(function Wakeup({
       return `${labels.slice(0, 3).join(', ')}, +${labels.length - 3}`;
     }
     return labels.join(', ');
-  }, [display.kind, display.tasks, localize, mcpServerNames]);
+  }, [display.kind, display.tasks, localize, mcpServerNames, labelTitles]);
 
   const toolIconNames = useMemo(
     () => display.tasks.map((task) => task.toolName ?? ''),

@@ -95,6 +95,13 @@ export interface ImageAuthorizationDeps {
     resourceId: string | Types.ObjectId,
     permissionBit: number,
   ) => Promise<boolean>;
+  /** A file attached to a message of a shared conversation the viewer takes part in. */
+  canReadSharedFile?: (params: {
+    viewerId: string;
+    ownerId: string;
+    filename: string;
+    canonicalPath: string;
+  }) => Promise<boolean>;
 }
 
 export interface ImageAuthorizationOptions {
@@ -620,6 +627,25 @@ export function createImageAuthorizationMiddleware(
         ) {
           allowed = true;
           blob = findStoredBlob(images, owner.avatar);
+        }
+        /* Every participant of a shared conversation sees the images its messages carry,
+         * whichever participant's turn generated or uploaded them. */
+        if (
+          !allowed &&
+          viewerId &&
+          viewer &&
+          viewer.tenantId === owner.tenantId &&
+          deps.canReadSharedFile
+        ) {
+          const shared = await deps.canReadSharedFile({
+            viewerId,
+            ownerId: imagePath.ownerId,
+            filename: imagePath.filename,
+            canonicalPath: imagePath.canonicalPath,
+          });
+          if (shared) {
+            allowed = true;
+          }
         }
       };
       if (blob == null) {

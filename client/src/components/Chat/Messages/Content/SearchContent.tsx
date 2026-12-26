@@ -4,6 +4,7 @@ import { withoutQuietGuide } from '@librechat/chat';
 import { ContentTypes } from 'librechat-data-provider';
 import { ContentFilterNotice, isContentFilteredMessage } from '@librechat/chat/components';
 import { MessageContext, MessagePartIndex, useMessageContext } from '@librechat/chat/react';
+import { LetibotNoReply, isSilentLetibotTurn } from '@librechat/chat/components';
 import type { Agents, TMessage, TAttachment, SearchResultData } from 'librechat-data-provider';
 import type { ReactNode, ReactElement } from 'react';
 import { cn, mapAttachments, buildAttachmentsByName, buildFilesByName } from '~/utils';
@@ -119,7 +120,7 @@ const SearchContent = ({
                   </Fragment>
                 );
               })}
-              {message.unfinished === true && (
+              {message.unfinished === true && message.metadata?.personaId == null && (
                 <Suspense>
                   <DelayedRender delay={250}>
                     <UnfinishedMessage message={message} key={`unfinished-${messageId}`} />
@@ -139,6 +140,12 @@ const SearchContent = ({
   /** A failed row persists its failure as text, which only the error dispatcher can read. */
   if (message.error === true) {
     return <ErrorMessage message={message} text={message.text ?? ''} />;
+  }
+
+  /** A letibot turn saved with no parts has nothing for the markdown fallback to say, and the
+   *  reader is owed one line that the session ended without a reply. */
+  if (isSilentLetibotTurn(message, false)) {
+    return <LetibotNoReply />;
   }
 
   return (

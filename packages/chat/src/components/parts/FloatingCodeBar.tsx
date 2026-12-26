@@ -2,6 +2,7 @@ import React from 'react';
 import { cn } from '@librechat/client';
 import { InfoIcon } from 'lucide-react';
 import type { CodeBarProps } from './CodeBar';
+import { CODE_BAR_TAP } from './CodeBar';
 import useDownloadCode from './useDownloadCode';
 import DownloadButton from './DownloadButton';
 import useCopyCode from './useCopyCode';
@@ -36,7 +37,7 @@ const FloatingCodeBar: React.NamedExoticComponent<FloatingCodeBarProps> = React.
     return (
       <div
         className={cn(
-          'text-text-secondary absolute inset-e-2 bottom-2 flex items-center gap-2 font-sans text-xs transition-opacity duration-150 print:hidden',
+          'text-text-secondary absolute inset-e-2 bottom-2 flex items-center gap-2 font-sans text-xs transition-opacity duration-150 max-md:gap-0 print:hidden',
           NAV_CLEARANCE.edge,
           isVisible ? 'opacity-100' : 'pointer-events-none opacity-0',
         )}
@@ -45,7 +46,8 @@ const FloatingCodeBar: React.NamedExoticComponent<FloatingCodeBarProps> = React.
           <InfoIcon className="text-text-secondary flex h-4 w-4 gap-2" />
         ) : (
           <>
-            {allowExecution === true && renderRun?.({ lang, codeRef, blockIndex, iconOnly: true })}
+            {allowExecution === true &&
+              renderRun?.({ lang, codeRef, blockIndex, iconOnly: true, className: CODE_BAR_TAP })}
             {error !== true && onWrap && (
               <WrapButton isWrapped={isWrapped} tabIndex={isVisible ? 0 : -1} onClick={onWrap} />
             )}
@@ -56,6 +58,7 @@ const FloatingCodeBar: React.NamedExoticComponent<FloatingCodeBarProps> = React.
                 iconOnly
                 tabIndex={isVisible ? 0 : -1}
                 onClick={handleDownload}
+                className={CODE_BAR_TAP}
               />
             )}
             <CopyButton
@@ -64,6 +67,7 @@ const FloatingCodeBar: React.NamedExoticComponent<FloatingCodeBarProps> = React.
               iconOnly
               tabIndex={isVisible ? 0 : -1}
               onClick={handleCopy}
+              className={CODE_BAR_TAP}
             />
           </>
         )}

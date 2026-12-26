@@ -60,10 +60,28 @@ jest.mock('~/components/Workspace/Toggle', () => ({
 
 jest.mock('~/components/Nav/AccountSettings', () => ({
   __esModule: true,
-  default: () => <div data-testid="account-settings" />,
+  default: ({
+    panels = [],
+    onOpenPanel,
+  }: {
+    panels?: { id: string }[];
+    onOpenPanel?: (id: string) => void;
+  }) => (
+    <div data-testid="account-settings">
+      {panels.map((panel) => (
+        <button
+          key={panel.id}
+          type="button"
+          data-testid={`menu-${panel.id}`}
+          onClick={() => onOpenPanel?.(panel.id)}
+        />
+      ))}
+    </div>
+  ),
 }));
 
 import ExpandedPanel from '../ExpandedPanel';
+import { LONG_PRESS_MS } from '../RailLabel';
 
 const createLinks = (): NavLink[] => [
   {
@@ -274,6 +292,19 @@ describe('ExpandedPanel', () => {
       const activeButton = screen.getByRole('button', { name: 'com_ui_chats' });
       fireEvent.click(activeButton);
       expect(onCollapse).toHaveBeenCalledTimes(1);
+    });
+
+    it('leaves a menu panel out of the rail and opens it from the account menu', () => {
+      const links = [
+        ...createLinks(),
+        { title: 'com_ui_skills' as const, icon: NotebookPen, id: 'skills', inMenu: true },
+      ];
+      const { onExpand } = renderPanel({ expanded: false, links });
+      expect(screen.queryByRole('button', { name: 'com_ui_skills' })).toBeNull();
+      expect(screen.getByTestId('nav-panel-skills')).not.toBeVisible();
+      fireEvent.click(screen.getByTestId('menu-skills'));
+      expect(getDefaultStore().get(activePanelAtom)).toBe('skills');
+      expect(onExpand).toHaveBeenCalledTimes(1);
     });
 
     it('switches panel when clicking an inactive icon while expanded', () => {

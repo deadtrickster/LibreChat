@@ -1,6 +1,7 @@
 import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react';
 import { atom, useAtom } from 'jotai';
 import type { SectionId, SettingsTab } from './Settings/types';
+import { readSettingsTab, writeSettingsTab } from './Settings/url';
 
 interface SettingsTarget {
   tab?: SettingsTab;
@@ -87,6 +88,13 @@ export default function Settings() {
     };
   }, [open, mounted]);
 
+  /** `?settings=<tab>` in the address reopens Settings after a reload. */
+  useEffect(() => {
+    if (readSettingsTab() != null) {
+      setOpen(true);
+    }
+  }, [setOpen]);
+
   useEffect(
     () => () => {
       cancelPendingFocus();
@@ -105,6 +113,7 @@ export default function Settings() {
       if (!nextOpen) {
         closingTriggerRef.current = target?.trigger ?? closingTriggerRef.current;
         setTarget(null);
+        writeSettingsTab(null);
       }
       setOpen(nextOpen);
     },

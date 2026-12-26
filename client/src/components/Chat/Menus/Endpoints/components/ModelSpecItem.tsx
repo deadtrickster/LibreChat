@@ -87,7 +87,7 @@ export function ModelSpecItem({ spec, isSelected, posInSet, setSize }: ModelSpec
             onClick={handleFavoriteClick}
             aria-label={isFavorite ? localize('com_ui_unpin') : localize('com_ui_pin')}
             className={cn(
-              'hover:bg-surface-hover focus-visible:ring-ring-primary text-text-secondary rounded-md p-1 focus-visible:ring-2 focus-visible:outline-hidden focus-visible:ring-inset',
+              'hover:bg-surface-hover focus-visible:ring-ring-primary text-text-secondary touch:-my-1 touch:p-3 rounded-md p-1 focus-visible:ring-2 focus-visible:outline-hidden focus-visible:ring-inset',
               isFavorite
                 ? 'visible'
                 : // Visible by default so it's tappable on touch (no hover to
@@ -101,15 +101,15 @@ export function ModelSpecItem({ spec, isSelected, posInSet, setSize }: ModelSpec
           >
             <MorphIcon icon={isFavorite ? PinOff : Pin} className="h-4 w-4" />
           </button>
-          {isSelected && (
-            <>
-              <CheckCircle2
-                className="text-text-primary size-4 shrink-0 self-center"
-                aria-hidden="true"
-              />
-              <VisuallyHidden>{localize('com_a11y_selected')}</VisuallyHidden>
-            </>
-          )}
+          {/* The tick's place is kept on every row, so the pins line up down the list. */}
+          <CheckCircle2
+            className={cn(
+              'text-text-primary size-4 shrink-0 self-center',
+              isSelected ? undefined : 'invisible',
+            )}
+            aria-hidden="true"
+          />
+          {isSelected && <VisuallyHidden>{localize('com_a11y_selected')}</VisuallyHidden>}
         </MenuItem>
       }
     />

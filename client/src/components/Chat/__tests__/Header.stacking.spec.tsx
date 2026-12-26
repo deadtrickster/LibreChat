@@ -32,17 +32,19 @@ jest.mock('recoil', () => ({
     selector === 'effectiveEndpoint' ? mockEndpoint.current : false,
 }));
 jest.mock('librechat-data-provider', () => ({
+  /** The client package's icons read ProviderId off the real module, so keep it whole. */
+  ...jest.requireActual('librechat-data-provider'),
   getConfigDefaults: () => ({ interface: {} }),
   Constants: { NEW_CONVO: 'new' },
   EModelEndpoint: { agents: 'agents' },
   PermissionTypes: { BOOKMARKS: 'bookmarks', MULTI_CONVO: 'multi_convo', TEMPORARY_CHAT: 'temp' },
   Permissions: { USE: 'use' },
-  isForcedTemporaryRetention:
-    jest.requireActual('librechat-data-provider').isForcedTemporaryRetention,
 }));
 jest.mock('~/data-provider', () => ({
   useGetStartupConfig: () => ({ data: mockStartupConfig.current }),
+  useGetConvoIdQuery: () => ({ data: undefined }),
 }));
+jest.mock('~/data-provider/Social', () => ({ useSocialEnabled: () => false }));
 jest.mock('~/hooks', () => ({ useHasAccess: () => false }));
 jest.mock('~/hooks/AuthContext', () => ({ useAuthContext: () => ({ user: null }) }));
 jest.mock('../Handoff/action', () => ({ useHandoffAction: () => undefined }));
@@ -86,10 +88,13 @@ jest.mock('../PullRequest', () => ({
 }));
 jest.mock('../Menus/Endpoints/ModelSelector', () => () => null);
 jest.mock('../ExportAndShareMenu', () => () => null);
+jest.mock('../ToolVerbosity', () => () => null);
 jest.mock('../SubagentThreadLink', () => () => null);
 jest.mock('../Menus/BookmarkMenu', () => () => null);
 jest.mock('../AddMultiConvo', () => () => null);
 jest.mock('../Slack', () => ({ SlackChip: () => null, OpenInSlack: () => null }));
+jest.mock('~/components/Social/MembersStrip', () => () => null);
+jest.mock('~/components/Letibot/SessionChips', () => () => null);
 
 describe('Header stacking', () => {
   const backgroundTasks = jest.requireMock('../BackgroundTasks').BackgroundTasksButton as jest.Mock;

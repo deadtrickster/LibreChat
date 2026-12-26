@@ -59,7 +59,7 @@ describe('getFailedLines', () => {
     expect(getFailedLines(parts, localize, [])).toEqual([
       { text: 'Failed: Read a page', detail: 'HTTP 429', iconName: 'fetch_page' },
       /** Failed by its run step, with ordinary output: no line of it is the reason. */
-      { text: 'Failed: lookup', detail: '', iconName: 'lookup' },
+      { text: 'Failed: Lookup', detail: '', iconName: 'lookup' },
     ]);
   });
 
@@ -71,7 +71,7 @@ describe('getFailedLines', () => {
         localize,
         [],
       ),
-    ).toEqual([{ text: 'Failed: lookup', detail: '', iconName: 'lookup', failedAt }]);
+    ).toEqual([{ text: 'Failed: Lookup', detail: '', iconName: 'lookup', failedAt }]);
   });
 
   it('uses a detached task settlement time instead of the earlier dispatch time', () => {

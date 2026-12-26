@@ -2,7 +2,7 @@ import fs from 'fs';
 import path from 'path';
 
 const CHAT_DIR = path.resolve(__dirname, '../..');
-const SCAN_DIRS = ['Input', 'Menus', 'Messages', 'BackgroundTasks', 'approval'];
+const SCAN_DIRS = ['Input', 'Menus', 'Messages', 'BackgroundTasks'];
 const PACKAGE_COMPONENTS = path.resolve(
   __dirname,
   '../../../../../../packages/client/src/components',

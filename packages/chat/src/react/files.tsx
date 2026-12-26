@@ -35,7 +35,13 @@ export type KnownFilesQuery = {
 };
 
 /** A tool-output file the host can open in a viewer the package does not own. */
-export type AttachmentArtifact = { kind: 'mermaid' } | { kind: 'panel'; artifactType: string };
+export type AttachmentArtifact =
+  | { kind: 'mermaid' }
+  | { kind: 'panel'; artifactType: string }
+  /** A 3D model (STL) the host draws in its own interactive viewer. */
+  | { kind: 'stl' }
+  /** A draw.io diagram (`.drawio`, `.drawio.svg`, `.drawio.png`) the host draws itself. */
+  | { kind: 'drawio' };
 
 /** App capabilities the attachment components read. */
 export interface FilesHost {
@@ -60,6 +66,8 @@ export interface FilesHost {
   useKnownFiles?: (query: KnownFilesQuery) => TFile[];
   /** The viewer for a tool-output file, or null when the row should fall through to text or a download. */
   classifyAttachment?: (attachment: TAttachment) => AttachmentArtifact | null;
+  /** The inline viewer an uploaded file replaces the chip with, or null when it stays a chip. */
+  classifyUpload?: (file: Partial<TFile>) => AttachmentArtifact | null;
   /** Draws the viewer `classifyAttachment` named. */
   renderAttachmentArtifact?: (props: {
     attachment: TAttachment;
@@ -80,6 +88,7 @@ type ReadyFilesHost = FilesHost & {
   useAttachmentPreview: NonNullable<FilesHost['useAttachmentPreview']>;
   useKnownFiles: NonNullable<FilesHost['useKnownFiles']>;
   classifyAttachment: NonNullable<FilesHost['classifyAttachment']>;
+  classifyUpload: NonNullable<FilesHost['classifyUpload']>;
   renderAttachmentArtifact: NonNullable<FilesHost['renderAttachmentArtifact']>;
 };
 
@@ -99,6 +108,7 @@ const fallbackHost: ReadyFilesHost = {
   useAttachmentPreview: attachmentPreview,
   useKnownFiles: () => [],
   classifyAttachment: () => null,
+  classifyUpload: () => null,
   renderAttachmentArtifact: () => null,
 };
 
@@ -108,6 +118,7 @@ function isReadyFilesHost(host: FilesHost): host is ReadyFilesHost {
     host.useAttachmentPreview != null &&
     host.useKnownFiles != null &&
     host.classifyAttachment != null &&
+    host.classifyUpload != null &&
     host.renderAttachmentArtifact != null
   );
 }
@@ -143,6 +154,7 @@ export function useFilesHost(): ReadyFilesHost {
     useAttachmentPreview: host.useAttachmentPreview ?? fallbackHost.useAttachmentPreview,
     useKnownFiles: host.useKnownFiles ?? fallbackHost.useKnownFiles,
     classifyAttachment: host.classifyAttachment ?? fallbackHost.classifyAttachment,
+    classifyUpload: host.classifyUpload ?? fallbackHost.classifyUpload,
     renderAttachmentArtifact:
       host.renderAttachmentArtifact ?? fallbackHost.renderAttachmentArtifact,
   };

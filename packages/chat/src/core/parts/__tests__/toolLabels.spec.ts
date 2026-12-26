@@ -1,5 +1,11 @@
 import { Constants } from 'librechat-data-provider';
-import { parseToolName, getToolDisplayLabel, getToolFriendlyNameKeys } from '../toolLabels';
+import {
+  parseToolName,
+  humanizeToolName,
+  getServerDisplayName,
+  getToolDisplayLabel,
+  getToolFriendlyNameKeys,
+} from '../toolLabels';
 
 describe('parseToolName', () => {
   it('splits an MCP tool id into server + tool name', () => {
@@ -47,11 +53,73 @@ describe('parseToolName', () => {
   });
 });
 
+describe('humanizeToolName', () => {
+  it.each([
+    ['cad_check', 'Cad Check'],
+    ['render-scad', 'Render Scad'],
+    ['cadCheck', 'Cad Check'],
+    ['CADCheck', 'CAD Check'],
+    ['read', 'Read'],
+    ['web_fetch', 'Web Fetch'],
+    ['', ''],
+  ])('turns %s into %s', (name, expected) => {
+    expect(humanizeToolName(name)).toBe(expected);
+  });
+});
+
+describe('getServerDisplayName', () => {
+  it('prefers the configured server title', () => {
+    expect(
+      getServerDisplayName('brave-search', { servers: { 'brave-search': 'Brave Search' } }),
+    ).toBe('Brave Search');
+  });
+
+  it('falls back to the humanized server name', () => {
+    expect(getServerDisplayName('brave-search')).toBe('Brave Search');
+    expect(getServerDisplayName('imagegen', { servers: { cad: 'CAD' } })).toBe('Imagegen');
+  });
+});
+
 describe('getToolDisplayLabel', () => {
   const identityLocalize = (key: string): string => key;
 
-  it('returns the MCP server name for an MCP tool', () => {
-    expect(getToolDisplayLabel('search_code_mcp_github', identityLocalize)).toBe('github');
+  it('uses the title the MCP server advertises for the tool', () => {
+    expect(
+      getToolDisplayLabel('brave_web_search_mcp_brave-search', identityLocalize, [], {
+        tools: { 'brave_web_search_mcp_brave-search': 'Search the web' },
+        servers: { 'brave-search': 'Brave Search' },
+      }),
+    ).toBe('Search the web');
+  });
+
+  it('falls back to the configured server title when the tool carries none', () => {
+    expect(
+      getToolDisplayLabel('cad_check_mcp_cad', identityLocalize, [], {
+        tools: {},
+        servers: { cad: 'CAD models' },
+      }),
+    ).toBe('CAD models');
+  });
+
+  it.each([
+    ['brave_web_search_mcp_brave-search', 'Web Search'],
+    ['brave_local_search_mcp_brave-search', 'Local Search'],
+    ['image_edit_mcp_imagegen', 'Edit image'],
+    ['image_generate_mcp_imagegen', 'Create image'],
+    ['generate_image_mcp_imagegen', 'Create image'],
+    ['cad_edit_mcp_cad', 'Edit CAD model'],
+    ['web_fetch_mcp_letibot-web', 'Read web page'],
+  ])('uses the built-in label for the known tool %s', (raw, expected) => {
+    expect(getToolDisplayLabel(raw, identityLocalize)).toBe(expected);
+  });
+
+  it('humanizes an MCP tool no title or built-in label names', () => {
+    expect(getToolDisplayLabel('cad_check_mcp_cad', identityLocalize)).toBe('Cad Check');
+    expect(
+      getToolDisplayLabel('search_documents_mcp_Google_mcp_Workspace', identityLocalize, [
+        'Google_mcp_Workspace',
+      ]),
+    ).toBe('Search Documents');
   });
 
   it('returns the friendly translation key for a known native tool', () => {
@@ -83,7 +151,7 @@ describe('getToolDisplayLabel', () => {
         `${Constants.CHECK_BACKGROUND_TASK}${Constants.mcp_delimiter}remote`,
         identityLocalize,
       ),
-    ).toBe('remote');
+    ).toBe('Check Background Task');
   });
 
   it.each(['set_memory', 'delete_memory'])('returns a friendly memory label for %s', (toolName) => {
@@ -92,7 +160,44 @@ describe('getToolDisplayLabel', () => {
     );
   });
 
-  it('returns the raw name for an unknown native tool', () => {
-    expect(getToolDisplayLabel('custom_tool', identityLocalize)).toBe('custom_tool');
+  it('humanizes an unknown native tool instead of showing its id', () => {
+    expect(getToolDisplayLabel('custom_tool', identityLocalize)).toBe('Custom Tool');
+    expect(getToolDisplayLabel('someAction', identityLocalize)).toBe('Some Action');
+  });
+
+  it('names the call by its own words when the catalog carries no title for the tool', () => {
+    expect(
+      getToolDisplayLabel('brave_web_search', identityLocalize, undefined, {}, 'Searching the web'),
+    ).toBe('Searching the web');
+    expect(
+      getToolDisplayLabel(
+        'render_scad_mcp_cad',
+        identityLocalize,
+        ['cad'],
+        { servers: { cad: 'CAD' } },
+        'Render the cube',
+      ),
+    ).toBe('Render the cube');
+  });
+
+  it('lets the title the catalog advertises for the tool outrank the call’s own words', () => {
+    expect(
+      getToolDisplayLabel(
+        'render_scad_mcp_cad',
+        identityLocalize,
+        ['cad'],
+        {
+          tools: { render_scad_mcp_cad: 'Render CAD model' },
+          servers: { cad: 'CAD' },
+        },
+        'Render the cube',
+      ),
+    ).toBe('Render CAD model');
+  });
+
+  it('ignores a blank own label and falls on to the derived label', () => {
+    expect(getToolDisplayLabel('web_search', identityLocalize, undefined, {}, '   ')).toBe(
+      getToolFriendlyNameKeys().web_search,
+    );
   });
 });

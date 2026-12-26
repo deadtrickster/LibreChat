@@ -1,8 +1,8 @@
-import React, { useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useParams } from 'react-router-dom';
-import { useIsFetching } from '@tanstack/react-query';
-import { Skeleton, TooltipAnchor } from '@librechat/client';
-import { Constants, QueryKeys, isAgentsEndpoint } from 'librechat-data-provider';
+import { useIsFetching, useQueryClient } from '@tanstack/react-query';
+import { Skeleton, TooltipAnchor, useMediaQuery } from '@librechat/client';
+import { Constants, LETIBOT_ENDPOINT, QueryKeys, isAgentsEndpoint } from 'librechat-data-provider';
 import type { ModelSelectorProps } from '~/common';
 import {
   renderModelSpecs,
@@ -14,13 +14,15 @@ import { ModelSelectorChatProvider, useModelSelectorChatContext } from './ModelS
 import { isModelSelectorResolving, readTriggerWidth, writeTriggerWidth } from './bounds';
 import { ModelSelectorProvider, useModelSelectorContext } from './ModelSelectorContext';
 import { useShortcutAriaKey, useShortcutHint } from '~/hooks/useKeyboardShortcuts';
-import { useGetEndpointsQuery, useGetStartupConfig } from '~/data-provider';
+import { useGetEndpointsQuery, useGetStartupConfig, refreshEndpointModels } from '~/data-provider';
+import { projectHandle, sessionTitle } from '~/data-provider/Letibot/projects';
 import { getSelectedIcon, getDisplayValue } from './utils';
 import { activateCatalog } from '~/hooks/useCatalogWarmup';
 import { useLocale } from '~/Providers/LocaleContext';
 import { CustomMenu as Menu } from './CustomMenu';
 import { isModelSelectorShown } from './shown';
 import DialogManager from './DialogManager';
+import LetibotSessionItems from './components/LetibotSessionItems';
 import { useLocalize } from '~/hooks';
 import { cn } from '~/utils';
 
@@ -53,7 +55,7 @@ export function ModelSelectorContent({
 } = {}) {
   const localize = useLocalize();
   const lang = useLocale();
-  const modelSelectorHint = useShortcutHint('openModelSelector', localize('com_ui_select_model'));
+  const queryClient = useQueryClient();
   const modelSelectorAriaKey = useShortcutAriaKey('openModelSelector');
   const buttonRef = useRef<HTMLButtonElement>(null);
   const [cachedWidth, setCachedWidth] = useState<number | null>(() =>
@@ -66,6 +68,7 @@ export function ModelSelectorContent({
     modelSpecs,
     mappedEndpoints,
     endpointsConfig,
+    letibotProjects,
     // State
     searchValue,
     searchResults,
@@ -78,6 +81,32 @@ export function ModelSelectorContent({
     onOpenChange,
     keyDialogEndpoint,
   } = useModelSelectorContext();
+
+  const selectedEndpoint = selectedValues.endpoint;
+  /**
+   * A letibot chat's model IS the session, so this control picks the session and says so: the
+   * chips beside it are the only things in the header that name a model and a mode.
+   */
+  const selectorLabel =
+    selectedEndpoint === LETIBOT_ENDPOINT
+      ? localize('com_ui_letibot_session')
+      : localize('com_ui_select_model');
+  const modelSelectorHint = useShortcutHint('openModelSelector', selectorLabel);
+  /**
+   * The endpoint's model list can change while the page is open (a model exposed, renamed
+   * or removed upstream), so opening the selector or returning to the window asks again.
+   */
+  const refreshModels = useCallback(() => {
+    if (!selectedEndpoint || isAgentsEndpoint(selectedEndpoint)) {
+      return;
+    }
+    void refreshEndpointModels(queryClient, selectedEndpoint);
+  }, [queryClient, selectedEndpoint]);
+
+  useEffect(() => {
+    window.addEventListener('focus', refreshModels);
+    return () => window.removeEventListener('focus', refreshModels);
+  }, [refreshModels]);
 
   const selectedIcon = useMemo(
     () =>
@@ -103,7 +132,38 @@ export function ModelSelectorContent({
     [localize, lang, agentsMap, modelSpecs, selectedValues, mappedEndpoints],
   );
 
-  const showSkeleton = !field && resolving;
+  /** The placeholder is the session's own word on a letibot chat: "Session", not "Select a model". */
+  let displayValue =
+    selectedDisplayValue === localize('com_ui_select_model') ? selectorLabel : selectedDisplayValue;
+  /* Before the chat's conversation is set the picker has nothing to name yet: a placeholder bar,
+     not a "Select a model" that turns into the model a moment later. */
+  const { endpoint: chatEndpoint } = useModelSelectorChatContext();
+  const loading = chatEndpoint == null && !selectedValues.endpoint && !selectedValues.modelSpec;
+  if (
+    letibotProjects != null &&
+    selectedValues.model &&
+    displayValue === selectedValues.model &&
+    selectedEndpoint === letibotProjects.endpoint
+  ) {
+    displayValue = projectHandle(displayValue, letibotProjects.byModel[displayValue]);
+  }
+  /* A phone header has room for the session title only: the project and box stay in the tooltip
+     and the menu. */
+  const narrow = useMediaQuery('(max-width: 767px)');
+  const { conversationId: routeId } = useParams();
+  /* A new chat's landing already shows the model's mark; a phone header has one already. */
+  const hideIcon = !field && (narrow || routeId == null || routeId === 'new');
+  const fullValue = displayValue;
+  if (
+    !field &&
+    narrow &&
+    letibotProjects != null &&
+    selectedEndpoint === letibotProjects.endpoint
+  ) {
+    displayValue = sessionTitle(displayValue);
+  }
+
+  const showSkeleton = !field && (resolving || loading);
   const hasSelection = Boolean(selectedValues.endpoint || selectedValues.modelSpec);
 
   useLayoutEffect(() => {
@@ -115,7 +175,7 @@ export function ModelSelectorContent({
       writeTriggerWidth(width);
       setCachedWidth(readTriggerWidth());
     }
-  }, [field, resolving, hasSelection, selectedDisplayValue, selectedIcon]);
+  }, [field, resolving, hasSelection, displayValue, selectedIcon]);
 
   /** The open popover takes its name from the trigger, which it finds by id. */
   const triggerId = useId();
@@ -123,11 +183,10 @@ export function ModelSelectorContent({
   const valueId = field ? `${field.id}-value` : undefined;
   const labelledBy = field?.labelledBy ? `${field.labelledBy} ${valueId}` : undefined;
   /** Starts with the text on the button, so it can be found by voice and says what is active. */
-  const selectLabel = localize('com_ui_select_model');
   const label =
-    showSkeleton || !selectedDisplayValue || selectedDisplayValue === selectLabel
-      ? selectLabel
-      : `${selectedDisplayValue}, ${selectLabel}`;
+    showSkeleton || !displayValue || displayValue === selectorLabel
+      ? selectorLabel
+      : `${fullValue}, ${selectorLabel}`;
   const button = (
     <button
       ref={buttonRef}
@@ -139,7 +198,7 @@ export function ModelSelectorContent({
       aria-describedby={field?.describedBy}
       className={cn(
         'border-border-light bg-presentation text-text-primary hover:bg-surface-active-alt rounded-theme-control flex h-9 w-full max-w-full items-center gap-2 border px-3 py-2 text-sm',
-        !field && 'justify-start',
+        !field && 'letibot-ident justify-start max-lg:h-10',
       )}
       aria-labelledby={labelledBy}
       aria-label={labelledBy ? undefined : label}
@@ -151,12 +210,17 @@ export function ModelSelectorContent({
             data-testid="model-selector-skeleton"
             className="size-5 shrink-0 rounded-full"
           />
-          <Skeleton aria-hidden="true" className="h-4 w-11 min-w-0 flex-1 rounded-sm" />
-          <span className="sr-only">{localize('com_ui_select_model')}</span>
+          <Skeleton
+            aria-hidden="true"
+            data-testid="model-selector-loading"
+            className="h-4 w-11 min-w-0 flex-1 rounded-sm"
+          />
+          <span className="sr-only">{selectorLabel}</span>
         </>
       ) : (
         <>
-          {selectedIcon && React.isValidElement(selectedIcon) && (
+          {/* One mark per screen: the chip's width goes to the model's name. */}
+          {!hideIcon && selectedIcon && React.isValidElement(selectedIcon) && (
             <div
               aria-hidden="true"
               className="flex size-5 shrink-0 items-center justify-center overflow-hidden"
@@ -164,8 +228,13 @@ export function ModelSelectorContent({
               {selectedIcon}
             </div>
           )}
-          <span id={valueId} dir="auto" className="min-w-0 truncate text-start">
-            {selectedDisplayValue}
+          <span
+            id={valueId}
+            dir="auto"
+            className="min-w-0 truncate text-start"
+            title={fullValue !== displayValue ? fullValue : undefined}
+          >
+            {displayValue}
           </span>
         </>
       )}
@@ -191,7 +260,15 @@ export function ModelSelectorContent({
       <Menu
         className="justify-start"
         popoverClassName={field?.popoverClassName}
-        onOpenChange={activateSelectorCatalogs}
+        onOpenChange={(open) => {
+          activateSelectorCatalogs(open);
+          if (open) {
+            refreshModels();
+            /* A provider marked out can have come back since the last poll: the picker reads the
+             * endpoint config afresh when it opens, so a healed one is selectable at once. */
+            void queryClient.invalidateQueries([QueryKeys.endpoints]);
+          }
+        }}
         values={selectedValues}
         onValuesChange={(values: Record<string, any>) => {
           setSelectedValues({
@@ -206,6 +283,9 @@ export function ModelSelectorContent({
         comboboxLabel={localize('com_endpoint_search_models')}
         trigger={trigger}
       >
+        {selectedEndpoint === LETIBOT_ENDPOINT && selectedValues.model ? (
+          <LetibotSessionItems session={displayValue} />
+        ) : null}
         {searchResults ? (
           renderSearchResults(searchResults, localize, searchValue)
         ) : (

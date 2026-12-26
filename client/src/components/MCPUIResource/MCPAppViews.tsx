@@ -10,6 +10,7 @@ import React, {
 } from 'react';
 import { Button } from '@librechat/client';
 import { AppSuppressionContext } from '@librechat/chat/react';
+import { getToolDisplayLabel } from '@librechat/chat';
 import type { TAttachment, UIResource } from 'librechat-data-provider';
 import type { MCPAppResourceOccurrence } from '~/utils/mcpApps';
 import { useMCPAppsHost, useMCPAppViewAtCapacity } from '~/Providers/MCPAppsPolicyContext';
@@ -73,6 +74,8 @@ function ActiveMCPAppView({
         size="sm"
         ref={closeButtonRef}
         onClick={() => close()}
+        // The card's only control, so it is a finger target below the drawer breakpoint.
+        className="max-md:min-h-10"
         aria-label={localize('com_ui_mcp_app_close_named', { 0: app.toolName, 1: String(ordinal) })}
       >
         {localize('com_ui_mcp_app_close')}
@@ -151,6 +154,8 @@ const MCPAppView = React.memo(function MCPAppView({
     setAtCapacity(false);
     setOpened(true);
   };
+  /** The card says what the App is; the tool id it came from stays the tooltip. */
+  const label = app.toolName ? getToolDisplayLabel(app.toolName, localize) : '';
   if (unavailable) {
     return (
       <div
@@ -174,13 +179,17 @@ const MCPAppView = React.memo(function MCPAppView({
         />
       ) : (
         <div className="border-border-light bg-surface-secondary text-text-secondary flex min-h-16 items-center gap-3 rounded-lg border px-4 py-3 text-sm">
-          <span className="min-w-0 flex-1 truncate">{app.toolName}</span>
+          <span className="min-w-0 flex-1 truncate" title={app.toolName}>
+            {label}
+          </span>
           <Button
             type="button"
             variant="outline"
             size="sm"
             ref={openButtonRef}
             onClick={open}
+            // The card's only control, so it is a finger target below the drawer breakpoint.
+            className="max-md:min-h-10"
             aria-label={localize('com_ui_mcp_app_open_named', {
               0: app.toolName,
               1: String(ordinal),

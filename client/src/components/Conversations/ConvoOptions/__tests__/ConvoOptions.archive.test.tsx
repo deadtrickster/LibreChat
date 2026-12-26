@@ -64,6 +64,7 @@ jest.mock('@librechat/client', () => ({
   useRemScale: () => 1,
 }));
 
+jest.mock('~/data-provider/Social', () => ({ useSocialEnabled: () => false }));
 jest.mock('~/data-provider', () => ({
   useDuplicateConversationMutation: () => ({ mutate: jest.fn(), isLoading: false }),
   useAssignConversationToProjectMutation: () => ({ mutate: jest.fn(), isLoading: false }),

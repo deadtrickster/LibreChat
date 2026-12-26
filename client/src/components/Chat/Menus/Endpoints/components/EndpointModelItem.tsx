@@ -7,6 +7,7 @@ import { MorphIcon, useImageLoad } from '@librechat/client';
 import type { Endpoint } from '~/common';
 import { resolveProviderIcon, resolveFallbackProvider } from '~/hooks/Endpoint/useProviderIcon';
 import { createEndpointIcon } from '~/hooks/Endpoint/useEndpoints';
+import { projectHandle } from '~/data-provider/Letibot/projects';
 import { useModelSelectorContext } from '../ModelSelectorContext';
 import OverflowTooltip from '~/components/ui/OverflowTooltip';
 import { CustomMenuItem as MenuItem } from '../CustomMenu';
@@ -42,7 +43,8 @@ function EndpointModelItemComponent({
   setSize,
 }: EndpointModelItemProps) {
   const localize = useLocalize();
-  const { handleSelectModel, selectedValues, endpointsConfig } = useModelSelectorContext();
+  const { handleSelectModel, selectedValues, endpointsConfig, letibotProjects } =
+    useModelSelectorContext();
   const {
     endpoint: selectedEndpoint,
     model: selectedModel,
@@ -54,7 +56,11 @@ function EndpointModelItemComponent({
   const { ref: itemRef, isActive } = useActiveItem<HTMLDivElement>();
 
   const avatarUrl = endpoint?.modelIcons?.[modelId ?? ''] || null;
-  const modelName = getModelName(endpoint, modelId) ?? modelId;
+  const modelName =
+    getModelName(endpoint, modelId) ??
+    (modelId && letibotProjects != null && endpoint.value === letibotProjects.endpoint
+      ? projectHandle(modelId, letibotProjects.byModel[modelId])
+      : modelId);
 
   const handleFavoriteClick = (e: React.MouseEvent) => {
     e.stopPropagation();
@@ -149,7 +155,7 @@ function EndpointModelItemComponent({
             onClick={handleFavoriteClick}
             aria-label={isFavorite ? localize('com_ui_unpin') : localize('com_ui_pin')}
             className={cn(
-              'hover:bg-surface-hover focus-visible:ring-ring-primary text-text-secondary rounded-md p-1 focus-visible:ring-2 focus-visible:outline-hidden focus-visible:ring-inset',
+              'hover:bg-surface-hover focus-visible:ring-ring-primary text-text-secondary touch:-my-1 touch:p-3 rounded-md p-1 focus-visible:ring-2 focus-visible:outline-hidden focus-visible:ring-inset',
               isFavorite
                 ? 'visible'
                 : // Visible by default so it's tappable on touch (no hover to

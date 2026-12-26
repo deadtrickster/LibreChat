@@ -73,6 +73,8 @@ jest.mock('@librechat/api', () => ({
   requestProjectReader: (...args) =>
     jest.requireActual('@librechat/api').requestProjectReader(...args),
   toEphemeralRun: (...args) => jest.requireActual('@librechat/api').toEphemeralRun(...args),
+  isLetibotFollowRequest: (...args) =>
+    jest.requireActual('@librechat/api').isLetibotFollowRequest(...args),
   getTrustedNewConversationId: (...args) =>
     jest.requireActual('@librechat/api').getTrustedNewConversationId(...args),
   buildGenerationStartedResponse: (...args) =>

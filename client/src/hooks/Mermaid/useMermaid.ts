@@ -3,11 +3,8 @@ import useSWR from 'swr';
 import { Md5 } from 'ts-md5';
 import { ThemeContext } from '@librechat/client';
 import type { MermaidConfig } from 'mermaid';
-import {
-  contrastMermaidVariables,
-  inlineFlowchartConfig,
-  sanitizeMermaidSvg,
-} from '~/utils/mermaid';
+import { mermaidInitializeConfig } from '~/utils/mermaidConfig';
+import { contrastMermaidVariables, sanitizeMermaidSvg } from '~/utils/mermaid';
 import { importWithRecovery } from '~/lib/assets/lazy';
 
 // Constants
@@ -97,25 +94,21 @@ export const useMermaid = ({
 
   // Build mermaid configuration
   const mermaidConfig = useMemo((): MermaidConfig => {
-    const defaultTheme = isDarkMode ? 'dark' : 'neutral';
     const themeVariables = contrastMermaidVariables(isDarkMode, highContrast);
-
+    /** The config itself is `mermaidConfig.ts`'s - the module the mermaid-render service
+     *  imports too, so the in-chat diagram and letibot's picture are one look. Contrast
+     *  variables are this client's tokens and outrank a caller's theme inside that builder.
+     *  Error rendering stays off whatever the caller passes. */
     return {
-      startOnLoad: false,
-      theme: (customTheme as MermaidConfig['theme']) || defaultTheme,
-      ...config,
-      flowchart: { ...inlineFlowchartConfig, ...config?.flowchart, htmlLabels: false },
-      /** A contrast mode is an accessibility need rather than a caller
-       *  preference, and mermaid honours `themeVariables` only under `base`, so
-       *  both MUST come after the `config` spread and outrank `customTheme`.
-       *  Otherwise the diagram keeps a built-in palette no token can reach. */
-      ...(themeVariables ? { theme: 'base' as const, themeVariables } : {}),
-      // Security hardening: MUST come after ...config spread to prevent override
-      securityLevel: 'strict',
+      ...mermaidInitializeConfig({
+        theme: isDarkMode ? 'dark' : 'light',
+        mode: 'inline',
+        customTheme,
+        themeVariables,
+        overrides: config,
+      }),
       suppressErrorRendering: true,
-      maxTextSize: config?.maxTextSize ?? 50000,
-      maxEdges: config?.maxEdges ?? 500,
-    };
+    } as MermaidConfig;
   }, [customTheme, isDarkMode, highContrast, config]);
 
   // Fetch/render function

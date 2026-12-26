@@ -367,6 +367,13 @@ const BaseOptionsSchema = z.object({
    */
   omitEmptyOptionalArgs: z.boolean().optional(),
   /**
+   * Roles that may use the server; unset, every role may. A role left out does not see the
+   * server in tool lists, the picker or agents, and its calls to the server are refused.
+   */
+  roles: z.array(z.string().min(1)).optional(),
+  /** Display titles by tool name, for servers that send none; they win over the server's. */
+  toolTitles: z.record(z.string(), z.string().min(1)).optional(),
+  /**
    * Controls server instruction behavior:
    * - undefined/not set: No instructions included (default)
    * - true: Use server-provided instructions
@@ -516,6 +523,18 @@ export function isProcessMCPServerConfig(value: unknown): boolean {
   }
 
   return Object.keys(config).some(isProcessMCPServerField);
+}
+
+/** Whether a server config's `roles` admits `role`. A config without `roles` admits every role. */
+export function isMCPServerAllowedForRole(config: unknown, role?: string | null): boolean {
+  if (config == null || typeof config !== 'object' || Array.isArray(config)) {
+    return true;
+  }
+  const roles = (config as { roles?: unknown }).roles;
+  if (!Array.isArray(roles)) {
+    return true;
+  }
+  return role != null && roles.includes(role);
 }
 
 export function hasProcessMCPServerConfig(value: unknown): boolean {
@@ -685,6 +704,8 @@ const omitServerManagedFields = <T extends z.ZodObject<z.ZodRawShape>>(schema: T
     oauthRefreshCoordination: true,
     oauthPersistenceWaitTimeout: true,
     chatMenu: true,
+    roles: true,
+    toolTitles: true,
     serverInstructions: true,
     requiresOAuth: true,
     oauthPrompt: true,

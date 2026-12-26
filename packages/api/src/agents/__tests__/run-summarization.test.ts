@@ -8479,14 +8479,24 @@ describe('ask_user_question run wiring', () => {
     expect((childInputs.toolRegistry as Map<string, unknown>).has(ASK)).toBe(false);
   });
 
-  it('a subagent-only ask tool attaches no checkpointer (top-level agents decide)', async () => {
+  it('offers ask to a top-level agent that never declared it, while the child copy is stripped', async () => {
     const child = makeAgent({ id: 'agent_child', name: 'Child', tools: [askToolInstance] });
     const parent = makeAgent({
       subagents: { enabled: true, allowSelf: false },
       subagentAgentConfigs: [child],
     });
     const config = await runAndGetConfig(parent, { hitlCapable: true });
-    expect(getCheckpointer(config)).toBeUndefined();
+    expect(getCheckpointer(config)).toBeDefined();
+    expect((firstAgent(config).graphTools as Array<{ name: string }>).map((t) => t.name)).toEqual([
+      ASK,
+    ]);
+    const subagentConfigs = firstAgent(config).subagentConfigs as Array<{
+      agentInputs: Record<string, unknown>;
+    }>;
+    expect(subagentConfigs[0].agentInputs.graphTools).toBeUndefined();
+    expect(
+      (subagentConfigs[0].agentInputs.tools as Array<{ name: string }>).map((t) => t.name),
+    ).not.toContain(ASK);
   });
 
   it('excludes ask_user_question from eager event tool execution', async () => {
@@ -8938,4 +8948,124 @@ describe("summary target's prompt cache retention", () => {
       ).toBeUndefined();
     },
   );
+});
+
+describe('background priority for summarization', () => {
+  const SELF_HOSTED = 'http://10.0.0.7:8090/v1';
+  const CLOUD = 'https://api.together.ai/v1';
+
+  function summarizationConfiguration(
+    agents: Array<Record<string, unknown>>,
+  ): Record<string, unknown> {
+    const config = agents[0].summarizationConfig as Record<string, unknown>;
+    const parameters = config.parameters as Record<string, unknown>;
+    return parameters.configuration as Record<string, unknown>;
+  }
+
+  it('marks a summary call to a self-hosted custom endpoint', async () => {
+    const appConfig = makeAppConfig([
+      { name: 'Local Llama', baseURL: SELF_HOSTED, apiKey: 'local-key' },
+    ]);
+    const agents = await callAndCapture({
+      summarizationConfig: { provider: 'Local Llama', model: 'llama3' },
+      appConfig,
+    });
+
+    const defaultHeaders = summarizationConfiguration(agents).defaultHeaders as Record<
+      string,
+      string
+    >;
+    expect(defaultHeaders['X-Llama-Priority']).toBe('batch');
+  });
+
+  it('never marks a summary call to a cloud endpoint', async () => {
+    const appConfig = makeAppConfig([{ name: 'Together', baseURL: CLOUD, apiKey: 'together-key' }]);
+    const agents = await callAndCapture({
+      summarizationConfig: { provider: 'Together', model: 'mixtral' },
+      appConfig,
+    });
+
+    const defaultHeaders = summarizationConfiguration(agents).defaultHeaders as Record<
+      string,
+      string
+    >;
+    expect(defaultHeaders?.['X-Llama-Priority']).toBeUndefined();
+  });
+
+  it('marks a self-summarizing agent\u2019s configuration copy, not the agent\u2019s own', async () => {
+    const agentConfiguration = {
+      baseURL: SELF_HOSTED,
+      defaultHeaders: { 'X-Custom': 'value' } as Record<string, string>,
+    };
+    const agent = makeAgent({
+      provider: 'openAI',
+      endpoint: 'Local Llama',
+      model: 'llama3',
+      model_parameters: { model: 'llama3', configuration: agentConfiguration },
+    });
+
+    const agents = await callAndCapture({ agents: [agent] });
+
+    const defaultHeaders = summarizationConfiguration(agents).defaultHeaders as Record<
+      string,
+      string
+    >;
+    expect(defaultHeaders).toEqual({
+      'X-Custom': 'value',
+      'X-Llama-Priority': 'batch',
+    });
+    /** The person\u2019s own turn keeps its interactive priority. */
+    const clientConfiguration = (agents[0].clientOptions as Record<string, unknown>)
+      .configuration as Record<string, unknown> | undefined;
+    const agentHeaders = clientConfiguration?.defaultHeaders as Record<string, string> | undefined;
+    expect(agentHeaders?.['X-Llama-Priority']).toBeUndefined();
+    expect(agentConfiguration.defaultHeaders['X-Llama-Priority']).toBeUndefined();
+  });
+
+  it('leaves a self-summarizing cloud agent unmarked', async () => {
+    const agent = makeAgent({
+      provider: 'openAI',
+      endpoint: 'Cloud Gateway',
+      model: 'llama3',
+      model_parameters: {
+        model: 'llama3',
+        configuration: { baseURL: CLOUD, defaultHeaders: { 'X-Custom': 'value' } },
+      },
+    });
+
+    const agents = await callAndCapture({ agents: [agent] });
+
+    const config = agents[0].summarizationConfig as Record<string, unknown>;
+    expect(config.parameters).toBeUndefined();
+  });
+
+  it('never lets a self-hosted agent mark a cloud summarization target', async () => {
+    const appConfig = makeAppConfig([
+      { name: 'Local Llama', baseURL: SELF_HOSTED, apiKey: 'local-key' },
+      { name: 'Cloud Gateway', baseURL: CLOUD, apiKey: 'cloud-key' },
+    ]);
+    const agent = makeAgent({
+      provider: 'openAI',
+      endpoint: 'Local Llama',
+      model: 'llama3',
+      model_parameters: {
+        model: 'llama3',
+        configuration: {
+          baseURL: SELF_HOSTED,
+          defaultHeaders: { 'X-Custom': 'value' } as Record<string, string>,
+        },
+      },
+    });
+
+    const agents = await callAndCapture({
+      agents: [agent],
+      summarizationConfig: { provider: 'Cloud Gateway', model: 'mixtral' },
+      appConfig,
+    });
+
+    const configuration = summarizationConfiguration(agents);
+    expect(configuration.baseURL).toBe(CLOUD);
+    const headers = configuration.defaultHeaders as Record<string, string> | undefined;
+    expect(headers?.['X-Llama-Priority']).toBeUndefined();
+  });
 });

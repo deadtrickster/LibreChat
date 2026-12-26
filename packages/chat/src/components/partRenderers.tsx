@@ -62,9 +62,17 @@ import ToolCall from './parts/ToolCall';
 import BashCall from './parts/BashCall';
 import AgentUpdate from './AgentUpdate';
 import EmptyText from './EmptyText';
-import Image from './parts/Image';
+import { renderImage as defaultRenderImage } from './renderers';
+import type { MessagePartsImageProps } from '../react/host';
+import { useMessagePartsHost } from '../react/host';
 import Summary from './Summary';
 import Text from './Text';
+
+/** A message's image part, drawn the way the host draws images (it may make them selectable). */
+function HostImage(props: MessagePartsImageProps): ReactNode {
+  const { renderImage = defaultRenderImage } = useMessagePartsHost();
+  return renderImage(props);
+}
 
 const isFailedImageCall = (
   output: string | null | undefined,
@@ -156,7 +164,7 @@ const renderMemory =
 
 const renderFileAuthoring =
   (toolName: 'create_file' | 'edit_file'): ToolRenderer =>
-  ({ toolCall, attachments, isSubmitting, hideAttachments, onToolExpand }) => (
+  ({ toolCall, attachments, isSubmitting, hideAttachments, onToolExpand, infoBody, edits }) => (
     <FileAuthoringCall
       toolName={toolName}
       args={toolCall.args}
@@ -168,6 +176,11 @@ const renderFileAuthoring =
       hideAttachments={hideAttachments}
       skillLearning={toolCall.skillLearning}
       onExpand={onToolExpand}
+      /** A call that says which lines it changed draws them; so does a remote session's edit. */
+      edits={edits}
+      label={toolCall.label}
+      target={toolCall.target}
+      infoBody={infoBody}
     />
   );
 
@@ -226,6 +239,7 @@ const renderBashProgrammatic: ToolRenderer = ({
   isSubmitting,
   hideAttachments,
   onToolExpand,
+  infoBody,
 }) => (
   <BashCall
     stepId={toolCall.stepId}
@@ -242,6 +256,9 @@ const renderBashProgrammatic: ToolRenderer = ({
     hideAttachments={hideAttachments}
     onExpand={onToolExpand}
     toolCallId={toolCallId}
+    label={toolCall.label}
+    target={toolCall.target}
+    infoBody={infoBody}
   />
 );
 
@@ -369,6 +386,7 @@ const buildTools = (): Record<string, ToolRenderer> => ({
     isSubmitting,
     hideAttachments,
     onToolExpand,
+    infoBody,
   }) => (
     <ReadFileCall
       toolCallId={toolCallId}
@@ -381,6 +399,9 @@ const buildTools = (): Record<string, ToolRenderer> => ({
       attachments={attachments}
       hideAttachments={hideAttachments}
       onExpand={onToolExpand}
+      label={toolCall.label}
+      target={toolCall.target}
+      infoBody={infoBody}
     />
   ),
   create_artifact: orLocked(renderArtifact('create_artifact')),
@@ -402,6 +423,7 @@ const buildTools = (): Record<string, ToolRenderer> => ({
     isSubmitting,
     hideAttachments,
     onToolExpand,
+    infoBody,
   }) => (
     <BashCall
       stepId={toolCall.stepId}
@@ -418,6 +440,9 @@ const buildTools = (): Record<string, ToolRenderer> => ({
       hideAttachments={hideAttachments}
       onExpand={onToolExpand}
       toolCallId={toolCallId}
+      label={toolCall.label}
+      target={toolCall.target}
+      infoBody={infoBody}
     />
   ),
   file_search: renderRetrieval,
@@ -439,15 +464,22 @@ const renderDefaultTool: ToolRenderer = ({
   onToolExpand,
   info,
   matchInfo,
+  infoBody,
 }) => (
   <ToolCall
     stepId={toolCall.stepId}
     args={toolCall.args ?? ''}
     name={toolCall.name || ''}
+    label={toolCall.label}
+    rawName={toolCall.rawName}
+    target={toolCall.target}
     info={info}
     matchInfo={matchInfo}
     toolCallId={toolCallId}
     output={toolCall.clientToolCall ? toolCall.output : (toolCall.output ?? '')}
+    truncated={toolCall.truncated === true}
+    bytes={toolCall.bytes}
+    payloadRef={toolCall.payloadRef}
     clientToolCall={toolCall.clientToolCall}
     initialProgress={toolCall.progress ?? 0.1}
     isSubmitting={isSubmitting}
@@ -464,6 +496,7 @@ const renderDefaultTool: ToolRenderer = ({
     toolDispatchedAt={toolCall.toolDispatchedAt}
     toolPreparationDurationMs={toolCall.toolPreparationDurationMs}
     toolExecutionDurationMs={toolCall.toolExecutionDurationMs}
+    infoBody={infoBody}
   />
 );
 
@@ -788,12 +821,13 @@ const build = (): PartRenderers => ({
       const imageFile = part[ContentTypes.IMAGE_FILE];
       const cached = imageFile.file_id ? getCachedPreview(imageFile.file_id) : undefined;
       return (
-        <Image
+        <HostImage
           imagePath={cached ?? imageFile.filepath}
           altText={imageFile.filename ?? 'Uploaded Image'}
           alignRight={isCreatedByUser}
           width={imageFile.width}
           height={imageFile.height}
+          fileId={imageFile.file_id}
         />
       );
     },

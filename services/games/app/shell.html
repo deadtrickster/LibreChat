@@ -1,0 +1,508 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Game</title>
+    <style>
+      :root {
+        color-scheme: light dark;
+        --ink: CanvasText;
+        --paper: Canvas;
+        --line: color-mix(in srgb, CanvasText 22%, transparent);
+      }
+      body {
+        margin: 0;
+        padding: 12px 14px;
+        font: 14px/1.45 system-ui, sans-serif;
+        background: var(--paper);
+        color: var(--ink);
+        display: flex;
+        flex-direction: column;
+        gap: 10px;
+      }
+      .head {
+        display: flex;
+        align-items: baseline;
+        gap: 10px;
+        flex-wrap: wrap;
+      }
+      .title {
+        margin: 0;
+        font-weight: 600;
+      }
+      .status {
+        margin: 0;
+        font-size: 13px;
+        opacity: 0.8;
+      }
+      .boards {
+        display: flex;
+        gap: 14px;
+        flex-wrap: wrap;
+        align-items: flex-start;
+      }
+      .board {
+        display: flex;
+        flex-direction: column;
+        gap: 4px;
+        /* A board wider than the frame scrolls inside itself (see `.grid`), so it never pushes
+         * the chat sideways and never shrinks its cells below a thumb. */
+        min-width: 0;
+        max-width: 100%;
+      }
+      .board .label {
+        margin: 0;
+        font-size: 12px;
+        opacity: 0.7;
+      }
+      .grid {
+        display: grid;
+        gap: 1px;
+        background: var(--line);
+        border: 1px solid var(--line);
+        border-radius: 4px;
+        overflow: hidden;
+        /* 10 columns of 40px are 411px: more than a phone is wide. The board scrolls here rather
+         * than the page, because a cell under a thumb is not a playable board. */
+        max-width: 100%;
+        overflow-x: auto;
+      }
+      .cell {
+        aspect-ratio: 1 / 1;
+        min-width: 40px;
+        min-height: 40px;
+        background: var(--paper);
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        font-size: 18px;
+        line-height: 1;
+        padding: 0;
+        border: 0;
+        color: inherit;
+        cursor: pointer;
+        user-select: none;
+      }
+      .cell[disabled] {
+        cursor: default;
+      }
+      .cell[data-kind="wall"] {
+        background: color-mix(in srgb, CanvasText 60%, transparent);
+      }
+      .cell[data-kind="ship"] {
+        background: color-mix(in srgb, #0984e3 45%, var(--paper));
+      }
+      .cell[data-kind="hit"] {
+        background: color-mix(in srgb, #e17055 60%, var(--paper));
+      }
+      .cell[data-kind="miss"] {
+        background: color-mix(in srgb, CanvasText 14%, var(--paper));
+      }
+      .cell[data-kind="goal"] {
+        box-shadow: inset 0 0 0 2px #e17055;
+      }
+      .cell[data-kind="pick"] {
+        outline: 2px solid #0984e3;
+        outline-offset: -2px;
+      }
+      .controls {
+        display: flex;
+        gap: 8px;
+        flex-wrap: wrap;
+        align-items: center;
+      }
+      button.act {
+        font: inherit;
+        min-height: 40px;
+        padding: 4px 14px;
+        border-radius: 8px;
+        border: 1px solid var(--line);
+        background: color-mix(in srgb, CanvasText 8%, transparent);
+        color: inherit;
+      }
+      select.act {
+        font: inherit;
+        min-height: 40px;
+        border-radius: 8px;
+        border: 1px solid var(--line);
+        background: var(--paper);
+        color: inherit;
+      }
+      .error {
+        margin: 0;
+        font-size: 13px;
+        color: #c0392b;
+        min-height: 1em;
+      }
+      pre.state {
+        margin: 0;
+        padding: 8px;
+        border-radius: 6px;
+        background: color-mix(in srgb, CanvasText 6%, transparent);
+        font-size: 12px;
+        max-height: 40vh;
+        overflow: auto;
+      }
+    </style>
+  </head>
+  <body>
+    <div class="head">
+      <p class="title" data-testid="game-title">Game</p>
+      <p class="status" data-testid="game-status">connecting</p>
+    </div>
+    <div class="boards" data-testid="game-boards"></div>
+    <div class="controls" data-testid="game-controls"></div>
+    <p class="error" data-testid="game-error"></p>
+    <script data-engine="three">
+      /* __THREE__ */
+    </script>
+    <script>
+      /* The game board as an MCP App.
+       *
+       * One document, one renderer per template: the host binds a view to a
+       * tool, not to a result, so `game_play` points at this URI whatever the
+       * game is and the document picks its renderer from `view_kind` in the
+       * tool result the host hands it. A renderer never talks to a network:
+       * the frame has no origin to ask from. Every move goes out through the
+       * host bridge as a `tools/call` with the RAW tool name, and the host
+       * asks the user before it runs it.
+       */
+      (function () {
+        var nextId = 1000;
+        var pending = {};
+        var game = null; // structuredContent of the last game_play / game_move
+
+        var out = function (id) {
+          return document.querySelector('[data-testid="' + id + '"]');
+        };
+        var show = function (id, text) {
+          var n = out(id);
+          if (n) {
+            n.textContent = text === undefined || text === null ? '' : String(text);
+          }
+        };
+        var notify = function (method, params) {
+          window.parent.postMessage({ jsonrpc: '2.0', method: method, params: params || {} }, '*');
+        };
+        var ask = function (method, params) {
+          var id = nextId++;
+          window.parent.postMessage(
+            { jsonrpc: '2.0', id: id, method: method, params: params || {} },
+            '*'
+          );
+          return new Promise(function (resolve, reject) {
+            pending[id] = { resolve: resolve, reject: reject };
+          });
+        };
+
+        // The host names its theme and its tokens. The colour-scheme is set
+        // first: an App document paints Canvas light in a dark chat until it
+        // says otherwise, whatever tokens follow.
+        var applyStyles = function (context) {
+          if (!context) {
+            return;
+          }
+          if (context.theme === 'dark' || context.theme === 'light') {
+            document.documentElement.style.colorScheme = context.theme;
+          }
+          var vars = context.styles && context.styles.variables;
+          if (!vars) {
+            return;
+          }
+          for (var name in vars) {
+            document.documentElement.style.setProperty(name, vars[name]);
+          }
+        };
+
+        // ---------------------------------------------------------------- drawing
+
+        var api = {
+          boards: out('game-boards'),
+          controls: out('game-controls'),
+          status: function (text) {
+            show('game-status', text);
+          },
+          error: function (text) {
+            show('game-error', text);
+          },
+          text: function (node, cls, text) {
+            var n = document.createElement(node);
+            if (cls) {
+              n.className = cls;
+            }
+            n.textContent = text === undefined || text === null ? '' : String(text);
+            return n;
+          },
+          // A board of cells the player can tap. `onTap` may be omitted for a
+          // board that is only read (your own fleet while you shoot elsewhere).
+          board: function (label, rows, cols, onTap) {
+            var wrap = document.createElement('div');
+            wrap.className = 'board';
+            wrap.setAttribute('data-testid', 'game-board');
+            if (label) {
+              wrap.appendChild(api.text('p', 'label', label));
+            }
+            var g = document.createElement('div');
+            g.className = 'grid';
+            g.style.gridTemplateColumns = 'repeat(' + cols + ', minmax(40px, 1fr))';
+            var cells = {};
+            for (var r = 0; r < rows; r++) {
+              for (var c = 0; c < cols; c++) {
+                var b = document.createElement('button');
+                b.type = 'button';
+                b.className = 'cell';
+                b.setAttribute('data-testid', 'game-cell-' + r + '-' + c);
+                b.setAttribute('aria-label', 'row ' + r + ', col ' + c);
+                if (onTap) {
+                  b.addEventListener('click', tapHandler(onTap, r, c));
+                } else {
+                  b.disabled = true;
+                }
+                g.appendChild(b);
+                cells[r + '-' + c] = b;
+              }
+            }
+            wrap.appendChild(g);
+            api.boards.appendChild(wrap);
+            return {
+              put: function (r, c, kind, glyph, color, bg) {
+                var n = cells[r + '-' + c];
+                if (!n) {
+                  return;
+                }
+                if (kind) {
+                  n.setAttribute('data-kind', kind);
+                }
+                if (glyph) {
+                  n.textContent = glyph;
+                }
+                if (color) {
+                  n.style.color = color;
+                }
+                if (bg) {
+                  n.style.background = bg;
+                }
+              },
+            };
+          },
+          button: function (label, onTap, testid) {
+            var b = document.createElement('button');
+            b.type = 'button';
+            b.className = 'act';
+            b.textContent = label;
+            if (testid) {
+              b.setAttribute('data-testid', testid);
+            }
+            b.addEventListener('click', function () {
+              api.error('');
+              onTap();
+            });
+            api.controls.appendChild(b);
+            return b;
+          },
+          choose: function (label, values, testid, onChange) {
+            var s = document.createElement('select');
+            s.className = 'act';
+            if (testid) {
+              s.setAttribute('data-testid', testid);
+            }
+            values.forEach(function (v) {
+              var o = document.createElement('option');
+              o.value = v;
+              o.textContent = label.replace('%s', v);
+              s.appendChild(o);
+            });
+            s.addEventListener('change', function () {
+              onChange(s.value);
+            });
+            api.controls.appendChild(s);
+            return s;
+          },
+          note: function (text) {
+            api.controls.appendChild(api.text('span', 'status', text));
+          },
+        };
+
+        function tapHandler(onTap, r, c) {
+          return function () {
+            api.error('');
+            onTap([r, c]);
+          };
+        }
+
+        var renderers = {};
+        /* __RENDERERS__ */
+
+        function draw() {
+          api.boards.innerHTML = '';
+          api.controls.innerHTML = '';
+          if (!game) {
+            api.status('waiting for game_play to open a match');
+            return;
+          }
+          var kind = game.view_kind || 'plain';
+          var renderer = renderers[kind] || renderers.plain;
+          show('game-title', renderer.title || 'Game');
+          try {
+            renderer.draw(api, game);
+          } catch (e) {
+            // A renderer that throws must not leave a blank frame: say what
+            // happened and fall back to the state itself.
+            api.error('the board for this game could not be drawn: ' + (e && e.message));
+            renderers.plain.draw(api, game);
+          }
+        }
+
+        // ---------------------------------------------------------------- moves
+
+        function resultText(result) {
+          var parts = result && result.content;
+          if (parts && parts.length && parts[0].text) {
+            return parts[0].text;
+          }
+          return 'the server refused the move';
+        }
+
+        // A result updates the game on screen rather than replacing it: a move's answer
+        // names no renderer, and a refusal's body is only the sentence and the live seq —
+        // either one read as the whole game would drop the renderer or the match to refresh.
+        function setGame(next) {
+          var merged = {};
+          var k;
+          for (k in game || {}) {
+            merged[k] = game[k];
+          }
+          for (k in next) {
+            merged[k] = next[k];
+          }
+          game = merged;
+        }
+
+        function applyResult(result, quiet) {
+          if (!result) {
+            return;
+          }
+          if (result.structuredContent) {
+            setGame(result.structuredContent);
+          }
+          if (result.isError) {
+            api.error(resultText(result));
+            // A stale board or a wrong turn still leaves the seat's view
+            // standing where it was: pull the fresh one rather than guess.
+            refresh(true);
+            return;
+          }
+          // A quiet refresh catches the state up. It does not wipe the sentence the
+          // refusal was about: the player is meant to still be reading it.
+          if (!quiet) {
+            api.error('');
+          }
+          draw();
+        }
+
+        function callMove(move, args) {
+          if (!game || !game.match_id) {
+            api.error('no match is open: ask for game_play first');
+            return;
+          }
+          api.status('asking the host to run ' + move);
+          return ask('tools/call', {
+            name: 'game_move',
+            arguments: {
+              match_id: game.match_id,
+              move: move,
+              args: args || {},
+              expect_seq: game.seq,
+            },
+          })
+            .then(function (result) {
+              applyResult(result);
+            })
+            .catch(function (error) {
+              api.error('the host did not run the move: ' + (error && error.message));
+              api.status('still your board');
+            });
+        }
+
+        function refresh(quiet) {
+          if (!game || !game.match_id) {
+            return;
+          }
+          if (!quiet) {
+            api.status('catching up');
+          }
+          ask('tools/call', { name: 'game_state', arguments: { match_id: game.match_id } })
+            .then(function (result) {
+              applyResult(result, quiet);
+              if (!quiet) {
+                api.status('up to date');
+              }
+            })
+            .catch(function (error) {
+              api.error('the board is not up to date: ' + (error && error.message));
+            });
+        }
+
+        var apiWithMoves = api;
+        apiWithMoves.move = callMove;
+        apiWithMoves.refresh = refresh;
+        apiWithMoves.redraw = draw;
+
+        // ---------------------------------------------------------------- bridge
+
+        window.addEventListener('message', function (event) {
+          var msg = event.data;
+          if (!msg || msg.jsonrpc !== '2.0') {
+            return;
+          }
+          if (msg.method === 'ui/notifications/tool-result') {
+            if (msg.params && msg.params.structuredContent) {
+              setGame(msg.params.structuredContent);
+            }
+            draw();
+            return;
+          }
+          if (msg.method === 'ui/notifications/host-context-changed') {
+            applyStyles(msg.params);
+            return;
+          }
+          if (msg.id !== undefined && pending[msg.id]) {
+            var slot = pending[msg.id];
+            delete pending[msg.id];
+            if (msg.error) {
+              slot.reject(new Error(msg.error.message || 'the host refused the request'));
+            } else {
+              slot.resolve(msg.result);
+            }
+          }
+        });
+
+        ask('ui/initialize', {
+          protocolVersion: '2026-01-26',
+          appInfo: { name: 'games-board', title: 'Game', version: '1.0.0' },
+          appCapabilities: { availableDisplayModes: ['inline'] },
+        })
+          .then(function (result) {
+            applyStyles(result && result.hostContext);
+            notify('ui/notifications/initialized');
+            api.status(result && result.hostInfo ? 'connected to ' + result.hostInfo.name : 'connected');
+            var report = function () {
+              notify('ui/notifications/size-changed', {
+                width: Math.ceil(document.documentElement.scrollWidth),
+                height: Math.ceil(document.documentElement.scrollHeight),
+              });
+            };
+            report();
+            if (window.ResizeObserver) {
+              new ResizeObserver(report).observe(document.documentElement);
+            }
+            draw();
+          })
+          .catch(function (error) {
+            api.status('the host did not answer the handshake: ' + (error && error.message));
+          });
+      })();
+    </script>
+  </body>
+</html>

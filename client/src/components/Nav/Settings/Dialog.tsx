@@ -18,6 +18,7 @@ import { useSettledShow } from './transition';
 import { useLocalize } from '~/hooks';
 import Sidebar from './Sidebar';
 import Content from './Content';
+import { readSettingsTab, writeSettingsTab } from './url';
 import { TABS } from './types';
 import { cn } from '~/utils';
 
@@ -58,9 +59,17 @@ export default function SettingsDialog({
    *  layout at scales where the scaled sidebar leaves the content pane too narrow. */
   const remScale = useRemScale();
   const isSmallScreen = useMediaQuery(`(max-width: ${767 * remScale}px)`);
-  const [activeTab, setActiveTab] = useState<SettingsTab>(initialTab ?? SettingsTabValues.GENERAL);
+  const [linkedTab] = useState(() => {
+    const tab = readSettingsTab();
+    return TABS.find((t) => t.id === tab)?.id ?? null;
+  });
+  const [activeTab, setActiveTab] = useState<SettingsTab>(
+    initialTab ?? linkedTab ?? SettingsTabValues.GENERAL,
+  );
   const [query, setQuery] = useState('');
-  const [mobileDetail, setMobileDetail] = useState(initialTab != null || !isSmallScreen);
+  const [mobileDetail, setMobileDetail] = useState(
+    initialTab != null || linkedTab != null || !isSmallScreen,
+  );
   const [wasOpen, setWasOpen] = useState(open);
   const [scrollKey, setScrollKey] = useState(0);
   const hasOpenedRef = useRef(open);
@@ -99,6 +108,12 @@ export default function SettingsDialog({
     ? activeTab
     : SettingsTabValues.GENERAL;
   const activeMeta = TABS.find((t) => t.id === effectiveTab);
+
+  useEffect(() => {
+    if (open) {
+      writeSettingsTab(effectiveTab);
+    }
+  }, [open, effectiveTab]);
 
   const selectTab = (tab: SettingsTab) => {
     setActiveTab(tab);
@@ -184,6 +199,7 @@ export default function SettingsDialog({
           <div className="fixed inset-0 flex w-screen items-center justify-center p-4 data-[leave]:pointer-events-none motion-reduce:transition-none">
             <DialogPanel
               ref={panelRef}
+              data-testid="settings-dialog"
               onKeyDown={(event) => {
                 /** Handle Escape inside the panel before document listeners (e.g. mobile drawer) see it. */
                 if (
@@ -214,7 +230,7 @@ export default function SettingsDialog({
                     variant="ghost"
                     size="sm"
                     onClick={() => setMobileDetail(false)}
-                    className="-ms-3"
+                    className="-ms-3 min-h-10"
                     aria-label={localize('com_ui_back')}
                   >
                     <ChevronLeft className="h-5 w-5 rtl:-scale-x-100" aria-hidden="true" />
@@ -230,6 +246,7 @@ export default function SettingsDialog({
                   size="icon-xs"
                   onClick={requestClose}
                   aria-label={localize('com_ui_close_settings')}
+                  className="max-lg:size-10"
                 >
                   <X className="h-5 w-5" aria-hidden="true" />
                 </Button>

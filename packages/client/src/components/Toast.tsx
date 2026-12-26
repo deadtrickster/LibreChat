@@ -65,7 +65,7 @@ export const ToastViewport: React.ForwardRefExoticComponent<
   <RadixToast.Viewport
     ref={ref}
     className={cn(
-      'pointer-events-none fixed inset-x-4 top-3 z-[1000] mx-auto max-w-sm outline-hidden',
+      'pointer-events-none fixed inset-x-4 top-[3.25rem] z-[1000] mx-auto max-w-sm outline-hidden',
       className,
     )}
     {...props}
@@ -198,6 +198,16 @@ function ToastBody({
       >
         {toast.message}
       </RadixToast.Description>
+      {toast.action && (
+        <RadixToast.Action
+          altText={toast.action.label}
+          onClick={toast.action.onClick}
+          data-testid="toast-action"
+          className="border-border-medium hover:bg-surface-hover focus-visible:ring-text-primary -my-1 inline-flex min-h-[40px] shrink-0 items-center justify-center rounded-md border px-3 text-sm font-medium transition-colors focus-visible:ring-2 focus-visible:outline-hidden motion-reduce:transition-none"
+        >
+          {toast.action.label}
+        </RadixToast.Action>
+      )}
       {persistent && (
         <RadixToast.Close
           aria-label={localize('com_ui_close')}

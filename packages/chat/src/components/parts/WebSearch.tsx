@@ -26,6 +26,7 @@ import {
 } from '../../react/parts/disclosure';
 import { collectSources, getCleanDomain, getUniqueDomainSources } from './sources';
 import useLazyCollapseBody from '../../react/parts/useLazyCollapseBody';
+import { toolRowPhrase } from '../../core/parts/toolPhrases';
 import { parseJsonField } from '../../core/parts/parseJsonField';
 import { useToolCallIntent } from '../../react/parts/intent';
 import { useSearchContext } from '../../react/parts/search';
@@ -59,12 +60,6 @@ export type WebSearchStackProps = {
   sources: ValidSource[];
   start?: number;
 };
-
-type ProgressKeys =
-  | 'com_ui_web_searching'
-  | 'com_ui_web_searching_again'
-  | 'com_ui_web_search_processing'
-  | 'com_ui_web_search_reading';
 
 const MAX_VISIBLE_FAVICONS = 3;
 
@@ -235,24 +230,21 @@ export default function WebSearch({
   }, [allSources, complete, finalizing]);
 
   const showSources = streamingSources.length > 0;
-  /** Stable phase text: the live region must not re-announce the growing
-   *  intent on every delta, so it always gets this value while streaming;
-   *  the settled intent is announced once via the completed branch. */
-  const genericProgressText = useMemo(() => {
-    if (preparationText != null) {
-      return preparationText;
-    }
-    let text: ProgressKeys =
-      ownTurn !== '0' ? 'com_ui_web_searching_again' : 'com_ui_web_searching';
-    if (showSources) {
-      text = 'com_ui_web_search_processing';
-    }
-    if (finalizing) {
-      text = 'com_ui_web_search_reading';
-    }
-    return localize(text);
-  }, [ownTurn, localize, showSources, finalizing, preparationText]);
-  const progressText = preparationText ?? intent ?? genericProgressText;
+  /** The search as a sentence from the one phrase table every row shares: `Searching the web for
+   *  "…"…` while it runs, `Searched the web for "…"` once it settled, `Couldn't search …` when it
+   *  failed. The source count rides the settled line beside it. */
+  const phrase = (running: boolean): string =>
+    toolRowPhrase({
+      name: Tools.web_search,
+      args,
+      output,
+      displayTitle: localize('com_ui_tool_name_web_search'),
+      outcome: error ? 'failed' : runStepStatus,
+      running,
+      cancelled,
+      modelPhrase: intent ?? preparationText ?? undefined,
+    });
+  const progressText = phrase(true);
 
   const generatedLabel = useContext(GeneratedToolLabelContext);
   const bare = generatedLabel && complete && !error && !cancelled && allSources.length > 0;
@@ -297,7 +289,7 @@ export default function WebSearch({
 
   if (complete) {
     const hasSourceData = sourceCount > 0;
-    const completedText = intent ?? localize('com_ui_web_searched');
+    const completedText = phrase(false);
     const query = parseJsonField(args, 'query');
     const hasDetails = !!query || !!answerBox;
 
@@ -316,6 +308,8 @@ export default function WebSearch({
           side={ESide.Top}
           label={localize('com_ui_web_search_details')}
           onOpenChange={setShowDetails}
+          /* 40px on a phone around the same icon, pulled back into the line and inside its end edge. */
+          className="max-md:-my-[9px] max-md:-ms-[18px] max-md:size-10"
           content={
             <>
               {query && (
@@ -465,7 +459,7 @@ export default function WebSearch({
   return (
     <div className="text-text-secondary relative my-1.5 flex h-5 shrink-0 items-center gap-2">
       <span className="sr-only" aria-live="polite" aria-atomic="true">
-        {genericProgressText}
+        {progressText}
       </span>
       <span className={ROW_GLYPH_SLOT} aria-hidden="true">
         {showSources && renderStackedFavicons?.({ sources: streamingSources, start: -5 })}

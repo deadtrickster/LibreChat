@@ -156,6 +156,9 @@ const tokenHooks = require('./services/Events/tokens').reconciler;
 const { initializeScheduleEngine, recordExpiredScheduleApproval } = require('./services/Schedules');
 const { jwtLogin, ldapLogin, passportLogin } = require('~/strategies');
 const { startExpiredFileSweep } = require('./services/Files/process');
+const { startTrashPurge } = require('./services/Trash');
+const { startAutoReprobe } = require('./services/Endpoints/availability');
+const { startLetibotSignals } = require('./services/Letibot/signals');
 const { checkMigrations } = require('./services/start/migration');
 const optionalJwtAuth = require('./middleware/optionalJwtAuth');
 const initializeMCPs = require('./services/initializeMCPs');
@@ -412,6 +415,24 @@ const startServer = async () => {
   registerShutdownTask('marketplace jobs', marketplaceJobs.stop, { phase: 'pre-drain' });
   const expiredFileSweep = startExpiredFileSweep({ appConfig, loadAppConfig: getAppConfig });
   registerShutdownTask('file sweeps', expiredFileSweep.stop, { phase: 'pre-drain' });
+  startSkillDeletionSweep(appConfig.skillDeletion);
+  startExpiredFileSweep({ appConfig, loadAppConfig: getAppConfig });
+  startTrashPurge({
+    destroy: (input) => require('./routes/convos').destroyConversation(input),
+    loadConfig: () => getAppConfig({ baseOnly: true }),
+    db: agentEventMethods,
+    isLeader: () => require('@librechat/api').isLeader(),
+  });
+  /** A marked endpoint asks for itself until it answers: this is what brings it back without
+   * anyone reloading the page. */
+  startAutoReprobe();
+  /** Pushes and the morning digest for every account that opened its letibot "waiting" list. */
+  startLetibotSignals({
+    deps: { getUserKeyValues: agentEventMethods.getUserKeyValues },
+    push: (userId, input) => require('./services/Push').notifyUser(userId, input),
+    loadAppConfig: getAppConfig,
+    getUser: (id) => agentEventMethods.getUserById(id),
+  });
   // Register any programmatic tool-approval policy hooks declared in
   // `endpoints.agents.toolApproval.hooks`. They load even while the file leaves approval off,
   // because an admin override can turn it on, and act only in runs where it is on. Hooks are
@@ -591,8 +612,12 @@ const startServer = async () => {
   app.use('/oauth', preAuthTenantMiddleware, routes.oauth);
   /* API Endpoints */
   app.use('/api', attachAuditPolicy);
+  app.use('/api/auth/device', preAuthTenantMiddleware, routes.deviceLogin);
   app.use('/api/auth', preAuthTenantMiddleware, routes.auth);
   app.use('/api/insights', routes.insights);
+  app.use('/api/mindmap', routes.mindmap);
+  app.use('/api/selection', routes.selection);
+  app.use('/api/image-selection', routes.imageSelection);
   app.use('/api/admin', routes.adminAuth);
   app.use('/api/admin/config', routes.adminConfig);
   app.use('/api/admin/code-environments', routes.adminCodeEnvironments);
@@ -655,8 +680,23 @@ const startServer = async () => {
   app.use('/api/permissions', routes.accessPermissions);
 
   app.use('/api/tags', routes.tags);
+  app.use('/api/artifacts/gallery', routes.artifactsGallery);
+  app.use('/api/artifacts', routes.artifactsShare);
+  app.use('/api/letibot', routes.letibot);
+  app.use('/api/push', routes.push);
+  app.use('/download/android', routes.androidDownload);
+  app.use('/api/library', routes.library);
+  app.use('/api/assistant', routes.assistant);
+  app.get('/download', (req, res, next) =>
+    routes.androidDownload.androidAppAvailable() ? res.redirect(302, '/download/android') : next(),
+  );
+  app.get('/.well-known/assetlinks.json', routes.androidDownload.assetLinks);
+  app.use('/api/social/personas/:id/memory', routes.personaMemory);
+  app.use('/api/social/personas', routes.personas);
+  app.use('/api/social', routes.social);
   app.use('/api/mcp', routes.mcp);
   app.use('/api/rum', routes.rum);
+  app.use('/api/boot-report', routes.bootReport);
 
   app.use('/metrics', metricsRouter);
 
@@ -765,6 +805,12 @@ const startServer = async () => {
       await initializeChannelFeedback();
       registerShutdownTask('channel feedback export', stopChannelFeedback, { priority: 100 });
       registerShutdownTask('channel authority cleanup', stopChannelCleanup, { priority: 100 });
+      const assistantScheduler = require('./services/Assistant').startScheduler();
+      if (assistantScheduler) {
+        registerShutdownTask('assistant reminders', () => assistantScheduler.stop(), {
+          priority: 100,
+        });
+      }
       await initializeChannelCleanup();
       startDiscordApiWorker(require('~/server/services/DiscordControl'));
       scheduleEngineState = scheduleEngineArmed ? 'armed' : 'unavailable';

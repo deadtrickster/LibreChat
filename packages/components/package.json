@@ -1,0 +1,22 @@
+{
+  "name": "@letibot/components",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Framework-free renderer for the component language: gallery, lightbox, carousel, live dashboards",
+  "license": "MIT",
+  "type": "module",
+  "main": "dist/components.mjs",
+  "module": "dist/components.mjs",
+  "exports": {
+    ".": "./dist/components.mjs",
+    "./classic": "./dist/components.js",
+    "./package.json": "./package.json"
+  },
+  "files": ["dist", "live"],
+  "sideEffects": true,
+  "scripts": {
+    "build": "node scripts/build.mjs",
+    "test": "node scripts/build.mjs && node --test test/unit.test.mjs",
+    "test:browser": "node scripts/build.mjs && node --test test/browser.test.mjs"
+  }
+}

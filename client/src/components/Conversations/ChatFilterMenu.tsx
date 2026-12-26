@@ -32,6 +32,7 @@ import {
   Plug,
   RotateCcw,
   SlidersHorizontal,
+  Sparkles,
 } from 'lucide-react';
 import type { FocusEvent, ReactNode, RefObject } from 'react';
 import type { ChatFilterStatus, ChatSortDirection, ChatSortField } from './chatFilters';
@@ -69,7 +70,7 @@ import MinimalIcon from '~/components/Endpoints/MinimalIcon';
 import { cn } from '~/utils';
 
 const itemClassName =
-  'flex w-full cursor-pointer select-none items-center gap-2 rounded-lg px-2 py-2 text-sm text-text-primary outline-hidden data-[active-item]:bg-surface-hover md:py-1.5';
+  'flex w-full cursor-pointer select-none items-center gap-2 rounded-lg px-2 py-2 text-sm text-text-primary outline-hidden data-[active-item]:bg-surface-hover md:py-1.5 touch:min-h-10';
 
 /** A property row: name on the left, its current value on the right, submenu behind it. */
 const rowClassName = cn(itemClassName, 'aria-expanded:bg-surface-hover');
@@ -237,6 +238,7 @@ const STATUS_OPTIONS: Array<{ value: ChatFilterStatus; label: TranslationKeys; i
   ];
 
 const SORT_OPTIONS: Record<ChatSortField, { label: TranslationKeys; icon: ReactNode }> = {
+  importance: { label: 'com_ui_sort_importance', icon: <Sparkles className="size-4" /> },
   updatedAt: { label: 'com_ui_sort_updated', icon: <Clock className="size-4" /> },
   createdAt: { label: 'com_ui_sort_created', icon: <CalendarPlus className="size-4" /> },
   title: { label: 'com_ui_sort_title', icon: <ArrowDownAZ className="size-4" /> },
@@ -543,7 +545,7 @@ const FacetSearch = ({
             event.preventDefault();
             menu?.move(menu.first());
           }}
-          className="text-text-primary placeholder:text-text-tertiary w-full bg-transparent py-1 text-sm outline-hidden"
+          className="text-text-primary placeholder:text-text-tertiary touch:min-h-10 w-full bg-transparent py-1 text-sm outline-hidden"
         />
       </div>
     </div>
@@ -925,21 +927,26 @@ const ChatFilterMenu = ({
 
   const alphabetical = isAlphabeticalSort(sort.field);
 
-  /** Ascending means A first for titles and oldest first for instants, so the same
-   *  two values need two different pairs of labels. */
-  const directionOptions = useMemo<Array<{ value: ChatSortDirection; label: string }>>(
-    () =>
-      alphabetical
-        ? [
-            { value: 'asc', label: localize('com_ui_sort_a_z') },
-            { value: 'desc', label: localize('com_ui_sort_z_a') },
-          ]
-        : [
-            { value: 'desc', label: localize('com_ui_sort_newest') },
-            { value: 'asc', label: localize('com_ui_sort_oldest') },
-          ],
-    [alphabetical, localize],
-  );
+  /** Ascending means A first for titles, oldest first for instants and most important first
+   *  for the ranking, so each pair of labels names what the direction actually does. */
+  const directionOptions = useMemo<Array<{ value: ChatSortDirection; label: string }>>(() => {
+    if (alphabetical) {
+      return [
+        { value: 'asc', label: localize('com_ui_sort_a_z') },
+        { value: 'desc', label: localize('com_ui_sort_z_a') },
+      ];
+    }
+    if (sort.field === 'importance') {
+      return [
+        { value: 'desc', label: localize('com_ui_sort_most_important') },
+        { value: 'asc', label: localize('com_ui_sort_least_important') },
+      ];
+    }
+    return [
+      { value: 'desc', label: localize('com_ui_sort_newest') },
+      { value: 'asc', label: localize('com_ui_sort_oldest') },
+    ];
+  }, [alphabetical, localize, sort.field]);
 
   const selectField = useCallback(
     (field: ChatSortField) => {
@@ -1001,7 +1008,7 @@ const ChatFilterMenu = ({
               !field &&
                 totalCount === 0 &&
                 'no-touch:opacity-0 no-touch:group-hover/section:opacity-100 no-touch:group-focus-within/section:opacity-100 no-touch:aria-expanded:opacity-100',
-              'relative shrink-0',
+              'relative shrink-0 max-lg:size-10',
               (isOpen || totalCount > 0) && 'bg-surface-active-alt text-text-primary',
             )}
           >
@@ -1041,7 +1048,7 @@ const ChatFilterMenu = ({
               'text-text-secondary cursor-pointer font-medium outline-hidden',
               'aria-disabled:hover:text-text-secondary aria-disabled:opacity-50',
               'theme-disabled:border-transparent theme-disabled:bg-transparent theme-disabled:hover:bg-transparent',
-              'data-[active-item]:bg-surface-hover data-[active-item]:text-text-primary',
+              'data-[active-item]:bg-surface-hover data-[active-item]:text-text-primary touch:min-h-10',
             )}
           >
             {localize('com_ui_reset')}

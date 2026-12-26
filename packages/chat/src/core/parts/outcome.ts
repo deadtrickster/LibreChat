@@ -36,7 +36,8 @@ import { isError } from './output';
  */
 export interface ToolMeta {
   name: string;
-  /** The remote agent's name for its own step. Every other call is labeled by `name`. */
+  /** The remote agent's name for its own step, else the call's own words
+   *  (`PartMetadata.label`), so a summary names it as its row does. */
   label?: string;
   iconName: string;
   hasOutput: boolean;
@@ -200,10 +201,11 @@ export function getToolMeta(
       completed,
       failedOutput || backgroundFailed || polledOutcome === 'failed',
     );
+    const ownLabel = (toolCall as { label?: string }).label?.trim();
     return {
       name,
       iconName,
-      ...(label && { label }),
+      ...((label || ownLabel) && { label: label || ownLabel }),
       ...(name === A2A_STEP_TOOL &&
         isUnreported({ output: tc.output, runStepStatus }) && { unreported: true }),
       ...(backgroundHandle != null && {

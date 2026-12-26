@@ -2,6 +2,19 @@ import dedent from 'dedent';
 import DOMPurify from 'dompurify';
 import { highContrastDarkTheme, highContrastLightTheme } from '@librechat/client';
 import type { IThemeRGB } from '@librechat/client';
+import {
+  EDGE_LABEL_PAD,
+  artifactFlowchartConfig,
+  inlineFlowchartConfig,
+  mermaidBackground,
+  mermaidCss,
+  mermaidEdgeLabelCss,
+  mermaidThemeName,
+} from '~/utils/mermaidConfig';
+
+/** The flowchart layouts live in `mermaidConfig.ts`, the module the mermaid-render service
+ *  imports too; re-exported here so every existing import of `~/utils/mermaid` keeps its door. */
+export { artifactFlowchartConfig, inlineFlowchartConfig, mermaidEdgeLabelCss };
 
 interface MermaidButtonStyles {
   bg: string;
@@ -63,29 +76,29 @@ const getButtonStyles = (isDarkMode: boolean, highContrast = false): MermaidButt
   return isDarkMode ? darkButtonStyles : lightButtonStyles;
 };
 
-const baseFlowchartConfig = {
-  curve: 'basis' as const,
-  nodeSpacing: 50,
-  rankSpacing: 50,
-  diagramPadding: 8,
-  useMaxWidth: true,
-  padding: 15,
-  wrappingWidth: 200,
+/** Mermaid sizes the rect behind an SVG edge label to the text plus 2px, which
+ *  leaves the label touching the edge line. Widen it in place: the label box is
+ *  measured during mermaid's render, so no config reaches it. */
+export const padEdgeLabelRects = (svgElement: Element): void => {
+  const backgrounds = svgElement.querySelectorAll('g.edgeLabel rect.background');
+  for (const rect of backgrounds) {
+    if (rect.getAttribute('data-padded') === 'true') {
+      continue;
+    }
+    const x = Number.parseFloat(rect.getAttribute('x') ?? '');
+    const y = Number.parseFloat(rect.getAttribute('y') ?? '');
+    const width = Number.parseFloat(rect.getAttribute('width') ?? '');
+    const height = Number.parseFloat(rect.getAttribute('height') ?? '');
+    if (!Number.isFinite(x) || !Number.isFinite(y) || !(width > 0) || !(height > 0)) {
+      continue;
+    }
+    rect.setAttribute('x', String(x - EDGE_LABEL_PAD.x));
+    rect.setAttribute('y', String(y - EDGE_LABEL_PAD.y));
+    rect.setAttribute('width', String(width + 2 * EDGE_LABEL_PAD.x));
+    rect.setAttribute('height', String(height + 2 * EDGE_LABEL_PAD.y));
+    rect.setAttribute('data-padded', 'true');
+  }
 };
-
-/** Artifact renderer injects SVG directly into the DOM where foreignObject works */
-const artifactFlowchartConfig = {
-  ...baseFlowchartConfig,
-  htmlLabels: true,
-};
-
-/** Inline renderer converts SVG to a blob URL <img>; browsers block foreignObject in that context */
-const inlineFlowchartConfig = {
-  ...baseFlowchartConfig,
-  htmlLabels: false,
-};
-
-export { inlineFlowchartConfig, artifactFlowchartConfig };
 
 const tokenHex = (triplet: string | undefined, fallback: string): string => {
   const channels = triplet?.trim().split(/\s+/).map(Number);
@@ -464,6 +477,7 @@ const MermaidDiagram: React.FC<MermaidDiagramProps> = ({ content }) => {
       startOnLoad: false,
       theme: "${mermaidTheme}",
       ${themeVariables ? `themeVariables: ${JSON.stringify(themeVariables)},` : ''}
+      themeCSS: ${JSON.stringify(mermaidEdgeLabelCss)},
       securityLevel: "strict",
       suppressErrorRendering: true,
       flowchart: ${JSON.stringify(artifactFlowchartConfig, null, 8)},
@@ -651,20 +665,22 @@ export default App;
 
 export const getMermaidFiles = (content: string, isDarkMode = true, highContrast = false) => {
   const themeVariables = contrastMermaidVariables(isDarkMode, highContrast);
-  const standardTheme = isDarkMode ? 'dark' : 'neutral';
+  const standardTheme = mermaidThemeName(isDarkMode ? 'dark' : 'light');
   /** `base` is the only built-in mermaid theme that honours themeVariables. */
   const mermaidTheme = themeVariables ? 'base' : standardTheme;
   const btnStyles = getButtonStyles(isDarkMode, highContrast);
-  const bgColor = themeVariables?.background ?? (isDarkMode ? '#212121' : '#FFFFFF');
+  const bgColor = themeVariables?.background ?? mermaidBackground(isDarkMode ? 'dark' : 'light');
   const errorTextColor = themeVariables?.errorTextColor ?? btnStyles.text;
-  const mermaidCSS = `
+  const mermaidCSS = themeVariables
+    ? `
 body {
   background-color: ${bgColor};
 }
 .mermaid-error {
   color: ${errorTextColor};
 }
-`;
+`
+    : mermaidCss(isDarkMode ? 'dark' : 'light');
 
   return {
     'diagram.mmd': content || '# No mermaid diagram content provided',

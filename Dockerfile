@@ -34,6 +34,7 @@ COPY --chown=node:node packages/data-schemas/package.json ./packages/data-schema
 COPY --chown=node:node packages/api/package.json ./packages/api/package.json
 COPY --chown=node:node vendor/code ./vendor/code
 COPY --chown=node:node packages/chat/package.json ./packages/chat/package.json
+COPY --chown=node:node packages/model-viewer/package.json ./packages/model-viewer/package.json
 
 RUN \
     # Allow mounting of these files, which have no default
@@ -58,6 +59,15 @@ RUN \
 
 COPY --chown=node:node . .
 
+# Build metadata, declared before the client build so the bundle carries its own commit: a page
+# left on an older build can only say which build it is running if the answer is baked into it
+# (Settings -> About reads it next to the commit the server reports). This does bust the frontend
+# layer whenever the commit changes — the same layer a code change rebuilds anyway. When unset,
+# the client falls back to the checkout's git HEAD, then to empty values.
+ARG BUILD_COMMIT=
+ARG BUILD_BRANCH=
+ARG BUILD_DATE=
+
 ARG VITE_MCP_SANDBOX_URL=
 RUN \
     # React client build with configurable memory
@@ -65,14 +75,7 @@ RUN \
     npm prune --omit=dev --no-audit --no-fund && \
     npm cache clean --force
 
-# Optional build metadata surfaced in Settings -> About for support triage.
-# Declared here (after the heavy install/build steps) so that commit/date
-# changing on every CI run does not bust the cache for dependency install
-# and frontend build layers. When unset, the backend falls back to local
-# git resolution (if .git is present), and finally to empty values.
-ARG BUILD_COMMIT=
-ARG BUILD_BRANCH=
-ARG BUILD_DATE=
+# The runtime copy of the same values, read by the backend's /api/config buildInfo.
 ENV BUILD_COMMIT=${BUILD_COMMIT}
 ENV BUILD_BRANCH=${BUILD_BRANCH}
 ENV BUILD_DATE=${BUILD_DATE}

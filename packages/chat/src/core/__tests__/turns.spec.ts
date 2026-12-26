@@ -506,3 +506,35 @@ describe('a turn ask built, as a Chat takes it', () => {
     });
   });
 });
+
+describe('createRegenerate: prompts and event rows', () => {
+  const eventRow: TMessage = {
+    messageId: 'event-1',
+    parentMessageId: 'response-1',
+    conversationId,
+    text: 'Kid switched the model: Model A → Model B',
+    sender: 'System',
+    isCreatedByUser: true,
+    metadata: {
+      collabSystem: { kind: 'model', text: 'Kid switched the model: Model A → Model B' },
+    },
+  } as TMessage;
+
+  it('resends a prompt in place: the same message, no new user turn', () => {
+    const ask = jest.fn();
+    createRegenerate(ask, () => [user, response])(user);
+    expect(ask).toHaveBeenCalledTimes(1);
+    const [params, options] = ask.mock.calls[0];
+    expect(params.messageId).toBe(user.messageId);
+    expect(params.text).toBe(user.text);
+    expect(options.isRegenerate).toBe(true);
+  });
+
+  it('never replays a model switch row as a prompt', () => {
+    const ask = jest.fn();
+    const error = jest.spyOn(console, 'error').mockImplementation(() => undefined);
+    createRegenerate(ask, () => [user, response, eventRow])(eventRow);
+    expect(ask).not.toHaveBeenCalled();
+    error.mockRestore();
+  });
+});

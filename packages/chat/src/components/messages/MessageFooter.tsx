@@ -2,6 +2,7 @@ import { cn } from '@librechat/client';
 import type { ReactNode } from 'react';
 import { revealOnRowHoverClasses, messageFooterClasses } from './styles';
 import { useRowReached } from '../../react/messages/offscreen';
+import type { StreamProgress } from './Elapsed';
 import Elapsed, { shouldShowElapsed } from './Elapsed';
 import SiblingSwitch from './SiblingSwitch';
 import SubRow from './SubRow';
@@ -22,6 +23,8 @@ export type MessageFooterProps = {
   setSiblingIdx?: ((value: number) => void) | null;
   /** The row's hover actions (the package's `HoverButtons`). */
   toolbar: ReactNode;
+  /** What the streaming reply holds so far, for the wait and stall hints. */
+  progress?: StreamProgress;
 };
 
 /** A message row's footer: elapsed time while it streams, sibling navigation and the toolbar. */
@@ -36,6 +39,7 @@ export default function MessageFooter({
   siblingCount,
   setSiblingIdx,
   toolbar,
+  progress,
 }: MessageFooterProps): ReactNode {
   /**
    * The toolbar is the costliest part of a row to mount and the one part nobody can use from a
@@ -58,7 +62,7 @@ export default function MessageFooter({
         isCreatedByUser,
         siblingIdx,
         siblingCount,
-      }) && <Elapsed index={index} />}
+      }) && <Elapsed index={index} progress={progress} />}
       {/* A user turn is right-aligned, so its retry navigation can belong at the
           outer edge under the bubble rather than inboard of the actions.
 

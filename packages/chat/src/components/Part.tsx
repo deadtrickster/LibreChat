@@ -48,6 +48,8 @@ const renderToolCall = (
     toolCallId: 'id' in toolCall && typeof toolCall.id === 'string' ? toolCall.id : undefined,
     info: renderers.toolInfo ? ownEntry(renderers.toolInfo, displayCall.name) : undefined,
     matchInfo: renderers.matchToolInfo,
+    infoBody: renderers.toolInfoBody?.(displayCall),
+    edits: renderers.fileEdits?.(displayCall),
   };
   const render = toolCall.clientToolCall
     ? renderers.defaultTool

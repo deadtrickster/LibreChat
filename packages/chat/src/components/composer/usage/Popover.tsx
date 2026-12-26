@@ -175,9 +175,12 @@ export default function UsagePopover({
           pinnedRef.current = true;
           popover.show();
         }}
+        /* A phone, a tablet or a landscape phone needs a 44px target. The negative margin hands
+           the 8px back to the row, so the ring stays where it is and nothing beside it moves. */
         className={cn(
           triggerVariant == null &&
             'animate-in fade-in zoom-in-95 duration-150 ease-out motion-reduce:animate-none',
+          triggerVariant == null && 'max-lg:-m-1 max-lg:size-11',
         )}
       >
         {trigger(popoverOpen)}

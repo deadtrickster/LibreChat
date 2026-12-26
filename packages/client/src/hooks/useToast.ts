@@ -90,6 +90,7 @@ export default function useToast(showDelay = 100): {
       severity = NotificationSeverity.SUCCESS,
       showIcon = true,
       duration,
+      action,
     }: TShowToast): (() => void) => {
       const nextSeverity = (status as NotificationSeverity) ?? severity;
       const wanted =
@@ -106,7 +107,7 @@ export default function useToast(showDelay = 100): {
         requested.current.delete(call);
         const shown = ++arrivals;
         setToasts((toasts) =>
-          present(toasts, owner, { shown, message, showIcon, severity: nextSeverity }),
+          present(toasts, owner, { shown, message, showIcon, severity: nextSeverity, action }),
         );
       }, showDelay);
       waiting.set(call, { id, timer });

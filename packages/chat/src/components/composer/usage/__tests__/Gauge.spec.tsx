@@ -4,48 +4,55 @@
 import { render } from '@testing-library/react';
 import Gauge from '../Gauge';
 
-const SIZE = 20;
-const STROKE_WIDTH = 2.5;
-const CIRCUMFERENCE = 2 * Math.PI * ((SIZE - STROKE_WIDTH) / 2);
-
-function ring(percent: number, indeterminate = false): string | null {
+function wedge(percent: number, indeterminate = false): string | null {
   const { container } = render(<Gauge percent={percent} indeterminate={indeterminate} />);
-  const fill = container.querySelectorAll('circle')[1];
-  return fill.getAttribute('stroke-dashoffset');
+  return (
+    container.querySelector('[data-testid="gauge-share"]')?.getAttribute('stroke-dasharray') ??
+    null
+  );
 }
 
 describe('Gauge', () => {
-  it('holds the ring still while the figure moves within one percent', () => {
-    const drawn = ring(40);
-    expect(ring(39.6)).toBe(drawn);
-    expect(ring(40.2)).toBe(drawn);
-    expect(ring(40.4)).toBe(drawn);
+  it('draws the used share as a wedge, not a spinning arc', () => {
+    const { container } = render(<Gauge percent={8} indeterminate={false} />);
+    const svg = container.querySelector('svg');
+    expect(svg).toHaveAttribute('data-gauge', 'share');
+    expect(container.querySelector('[data-testid="gauge-share"]')).not.toBeNull();
+    expect(container.innerHTML).not.toContain('animate-spin');
   });
 
-  it('moves the ring when the figure reaches the next percent', () => {
-    expect(ring(40.6)).toBe(ring(41));
-    expect(ring(41)).not.toBe(ring(40));
-    expect(Number(ring(41))).toBeCloseTo(CIRCUMFERENCE * 0.59);
+  it('draws only a dashed track when the window is unknown', () => {
+    const { container } = render(<Gauge percent={0} indeterminate />);
+    expect(container.querySelector('svg')).toHaveAttribute('data-gauge', 'unknown');
+    expect(container.querySelector('[data-testid="gauge-share"]')).toBeNull();
   });
 
-  it('draws the first percent for any usage, and nothing for none', () => {
-    expect(ring(0.2)).toBe(ring(1));
-    expect(Number(ring(0))).toBeCloseTo(CIRCUMFERENCE);
+  it('draws no wedge for an empty context', () => {
+    const { container } = render(<Gauge percent={0} indeterminate={false} />);
+    expect(container.querySelector('[data-testid="gauge-share"]')).toBeNull();
   });
 
-  it('fills the ring at the limit and empties it when the limit is unknown', () => {
-    expect(Number(ring(100))).toBeCloseTo(0);
-    expect(Number(ring(60, true))).toBeCloseTo(CIRCUMFERENCE);
+  it('holds the wedge still while the figure moves within one percent', () => {
+    const drawn = wedge(40);
+    expect(wedge(39.6)).toBe(drawn);
+    expect(wedge(40.4)).toBe(drawn);
+    expect(wedge(41)).not.toBe(drawn);
+  });
+
+  it('draws the first percent for any usage', () => {
+    expect(wedge(0.2)).toBe(wedge(1));
   });
 
   it('keeps the tone on the exact figure, not the drawn one', () => {
     const { container } = render(<Gauge percent={75.4} indeterminate={false} />);
-    expect(container.querySelectorAll('circle')[1]).toHaveClass('stroke-status-warning');
+    expect(container.querySelector('[data-testid="gauge-share"]')).toHaveClass(
+      'stroke-status-warning',
+    );
   });
 
-  it('marks the fill ring for explicit stroke transitions instead of transition-all', () => {
+  it('marks the wedge for explicit stroke transitions instead of transition-all', () => {
     const { container } = render(<Gauge percent={50} indeterminate={false} />);
-    const fill = container.querySelectorAll('circle')[1];
+    const fill = container.querySelector('[data-testid="gauge-share"]');
     expect(fill).toHaveAttribute('data-usage-gauge-fill');
     expect(fill).not.toHaveClass('transition-all');
   });

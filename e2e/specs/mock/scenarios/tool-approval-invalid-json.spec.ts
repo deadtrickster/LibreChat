@@ -7,7 +7,6 @@ import {
   NEW_CHAT_PATH,
   fetchJson,
   getAccessToken,
-  messagesView,
   requestJson,
   sendMessage,
 } from '../helpers';
@@ -80,17 +79,14 @@ test('an invalid edit is announced and drawn destructive @scenario:tool-approval
     expect(response.ok()).toBeTruthy();
     await expect(page).toHaveURL(/\/c\/(?!new)/, { timeout: 15000 });
 
-    const card = messagesView(page).getByTestId('tool-approval').first();
-    await expect(card).toBeVisible({ timeout: 30000 });
-
-    /** The composer review opens over the timeline card, so collapse it as the approval specs do. */
-    const panel = page.locator('#pending-tool-approval-panel');
+    const panel = page.getByTestId('card-dock').getByTestId('card-panel');
     await expect(panel).toBeVisible({ timeout: 30000 });
-    await panel.getByRole('button', { name: 'Collapse', exact: true }).click();
-    await expect(panel).toHaveCount(0);
 
-    await card.getByRole('button', { name: 'Edit' }).click();
-    const editor = card.getByRole('textbox', { name: 'Edit' });
+    await panel
+      .locator('[data-testid^="card-choice-"]')
+      .filter({ hasText: /^\d+\. Edit$/ })
+      .click();
+    const editor = panel.getByTestId('card-edit-input');
     await expect(editor).toHaveValue(new RegExp(`original-${label}`));
 
     const destructiveBorder = () =>

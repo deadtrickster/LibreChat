@@ -12,9 +12,12 @@ import {
   Spinner,
   useToastContext,
 } from '@librechat/client';
+import type { TDeleteConversationResponse } from 'librechat-data-provider';
 import { playgroundSession, runPlaygroundAction } from '~/components/Chat/Playground/state';
+import { invalidateConversationLists, useConversationTrashQuery } from '~/data-provider/Trash';
 import { clearAllConversationStorage, refreshFileLists } from '~/utils';
 import TrashFiles from '~/components/Conversations/TrashFiles';
+import useTrashUndo from '~/hooks/Conversations/useTrashUndo';
 import { useLocalize, useNewConvo } from '~/hooks';
 import Row from '~/components/Nav/Settings/Row';
 
@@ -30,8 +33,12 @@ export const ClearChats = () => {
   const mountedRef = useRef(true);
   const restoreFocusRef = useRef(false);
   const { newConversation } = useNewConvo();
+  const announceDelete = useTrashUndo();
   const clearConvosMutation = useClearConversationsMutation();
   const isPending = Boolean(saving) || clearConvosMutation.isLoading;
+  /* Read only while the dialog is open, to word it for the trash or for an immediate delete. */
+  const { data: trash } = useConversationTrashQuery(open);
+  const retentionDays = trash?.retentionDays ?? 0;
 
   useEffect(() => {
     mountedRef.current = true;
@@ -69,11 +76,16 @@ export const ClearChats = () => {
     const deferred = run(() =>
       clearConvosMutation.mutate(trashFiles ? { trashFiles } : {}, {
         onSuccess: (data) => {
-          clearAllConversationStorage();
+          const response = data as TDeleteConversationResponse | undefined;
+          if (response?.trashed !== true) {
+            clearAllConversationStorage();
+          }
           if (trashFiles) {
             refreshFileLists(queryClient, data?.filesPending);
           }
           newConversation();
+          invalidateConversationLists(queryClient);
+          announceDelete(response);
           if (mountedRef.current) {
             setOpen(false);
           }
@@ -125,7 +137,11 @@ export const ClearChats = () => {
           main={
             <div className="flex flex-col gap-4">
               <Label className="break-words">
-                {localize('com_nav_clear_conversation_confirm_message')}
+                {retentionDays > 0
+                  ? localize('com_nav_clear_conversation_trash_message', {
+                      0: String(retentionDays),
+                    })
+                  : localize('com_nav_clear_conversation_confirm_message')}
               </Label>
               <TrashFiles
                 label={localize('com_ui_delete_chats_files')}

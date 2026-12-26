@@ -145,6 +145,7 @@ export default function UserKeyError({ json, message }: ErrorRendererProps): Rea
           endpoint,
           endpointType,
           userProvideURL: getEndpointField(endpointsConfig, endpoint, 'userProvideURL'),
+          letibotPairing: getEndpointField(endpointsConfig, endpoint, 'letibotPairing'),
           userProvideAccessKeyId: getEndpointField(
             endpointsConfig,
             endpoint,

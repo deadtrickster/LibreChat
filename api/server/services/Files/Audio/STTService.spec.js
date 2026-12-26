@@ -702,3 +702,51 @@ describe('STT OpenAI language fallback and extraParams integration', () => {
     expect(payload.vad_filter).toBe(true);
   });
 });
+
+describe('STT OpenAI-compatible request', () => {
+  it('sends the configured prompt, which biases recognition toward names it would misspell', () => {
+    const service = new STTService();
+    const [, data] = service.openAIProvider(
+      { model: 'whisper', apiKey: 'k', prompt: 'Vega.' },
+      Buffer.from('audio'),
+      {},
+      '',
+    );
+    expect(data.prompt).toBe('Vega.');
+    expect(data).not.toHaveProperty('language');
+  });
+
+  it('sends no prompt when none is configured', () => {
+    const service = new STTService();
+    const [, data] = service.openAIProvider(
+      { model: 'whisper', apiKey: 'k' },
+      Buffer.from('a'),
+      {},
+    );
+    expect(data).not.toHaveProperty('prompt');
+  });
+
+  it('adds the names a take sent to the configured prompt', () => {
+    const service = new STTService();
+    const [, data] = service.openAIProvider(
+      { model: 'whisper', apiKey: 'k', prompt: 'Vega.' },
+      Buffer.from('audio'),
+      {},
+      '',
+      'Darwin, Дарвин, Vega, Вега, Bot, Бот',
+    );
+    expect(data.prompt).toBe('Vega. Darwin, Дарвин, Vega, Вега, Bot, Бот');
+  });
+
+  it('uses the names a take sent when the deployment configured no prompt', () => {
+    const service = new STTService();
+    const [, data] = service.openAIProvider(
+      { model: 'whisper', apiKey: 'k' },
+      Buffer.from('audio'),
+      {},
+      '',
+      'Bot, Бот',
+    );
+    expect(data.prompt).toBe('Bot, Бот');
+  });
+});

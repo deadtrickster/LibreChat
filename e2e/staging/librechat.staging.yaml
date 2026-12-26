@@ -1,0 +1,267 @@
+# Staging config: the production layout with every endpoint, tool and speech server on the mock.
+# seed.sh appends modelSpecs once the seeded agents have ids.
+version: 1.3.19
+cache: true
+
+registration:
+  socialLogins: []
+
+interface:
+  webSearch: false
+  artifactUndocking: true
+  defaultPinnedTools:
+    - 'artifacts'
+    - 'mcp'
+  mcpServers:
+    use: true
+
+mcpSettings:
+  allowedAddresses:
+    - 'mock:8000'
+    # The games service, on the internal network the api is also attached to.
+    - 'games:9077'
+    - 'cadmcp:8080'
+    # The Blender service outside the stack; up.sh writes its address in, or drops this line.
+    - '__BLENDER_MCP_ADDR__'
+  # MCP Apps are off unless the deployment turns them on; spec 42 needs the View renderer.
+  apps: true
+
+# The App View is rendered through a proxy document that must sit on its own origin. Staging runs
+# one container and reaches it as `localhost`, so the proxy is addressed by loopback IP; up.sh
+# writes this file's port in and publishes the same origin as `MCP_SANDBOX_FRAME_ANCESTORS`.
+mcpAppSandbox:
+  url: 'http://127.0.0.1:__STAGING_PORT__/api/mcp/sandbox'
+
+mcpServers:
+  # Two tools the person approves; `approval_secret` also needs a value typed on the card.
+  probe:
+    type: streamable-http
+    url: http://mock:8000/probe/mcp
+    title: Approval probe
+    headers:
+      Authorization: 'Bearer staging'
+    timeout: 60000
+    requiresOAuth: false
+  imagegen:
+    type: streamable-http
+    url: http://mock:8000/imagegen/mcp
+    headers:
+      Authorization: 'Bearer staging'
+    timeout: 60000
+    requiresOAuth: false
+  # The assistant's web search and fetch (letibot-web in production); off the chat menu.
+  web:
+    type: streamable-http
+    url: http://mock:8000/web/mcp
+    title: Web
+    chatMenu: false
+    headers:
+      Authorization: 'Bearer staging'
+    timeout: 60000
+    requiresOAuth: false
+  cad:
+    type: streamable-http
+    url: http://mock:8000/cad/mcp
+    title: CAD
+    headers:
+      Authorization: 'Bearer staging'
+    timeout: 60000
+    requiresOAuth: false
+  counter:
+    type: streamable-http
+    url: http://mock:8000/counter/mcp
+    title: Counter
+    headers:
+      Authorization: 'Bearer staging'
+    timeout: 60000
+    requiresOAuth: false
+  # The games service: the rules sandbox behind the board an App view draws. Its token is
+  # minted by up.sh, and `X-User-Id` is the macro that makes an authored game belong to the
+  # person who asked for it — without it every game in the deployment is one user's.
+  games:
+    type: streamable-http
+    url: http://games:9077/mcp
+    title: Games
+    headers:
+      Authorization: 'Bearer ${GAMES_MCP_TOKEN}'
+      X-User-Id: '{{LIBRECHAT_USER_ID}}'
+    timeout: 60000
+    initTimeout: 15000
+    requiresOAuth: false
+  # Adults only: spec 45 checks a USER never sees it and cannot call it.
+  home:
+    type: streamable-http
+    url: http://mock:8000/home/mcp
+    title: Home
+    roles: ['ADMIN', 'ADULT']
+    # The mock sends no tool titles; spec 45 checks the chat shows these instead of the ids.
+    toolTitles:
+      fan_status: 'Read the fan'
+      fan_set: 'Set the fan speed'
+    headers:
+      X-Home-Role: '{{LIBRECHAT_USER_ROLE}}'
+      X-Home-User: '{{LIBRECHAT_USER_ID}}'
+    timeout: 60000
+    requiresOAuth: false
+  cadlive:
+    type: streamable-http
+    url: http://cadmcp:8080/mcp
+    title: CAD live
+    headers:
+      Authorization: 'Bearer staging-cad'
+    # A render may spend 60 s in cad-mcp's sandbox; the MCP client timeout must outlast it.
+    timeout: 600000
+    requiresOAuth: false
+  # blender-begin: the live Blender service (one scene per chat). up.sh drops this block when
+  # STAGING_BLENDER_MCP_URL is unset.
+  blender:
+    type: streamable-http
+    url: '${BLENDER_MCP_URL}'
+    title: Blender
+    headers:
+      Authorization: 'Bearer ${BLENDER_MCP_TOKEN}'
+      X-User-Id: '{{LIBRECHAT_USER_ID}}'
+    # The scene is the conversation's, so the id comes from the live request.
+    requestHeaders:
+      X-Conversation-Id: '{{LIBRECHAT_BODY_CONVERSATIONID}}'
+    # A Cycles render may run for minutes; the gateway stops a call at four.
+    timeout: 300000
+    requiresOAuth: false
+  # blender-end
+
+memory:
+  personalize: true
+  messageWindowSize: 5
+  agent:
+    enabled: true
+    provider: 'Mock'
+    model: 'mock-chat'
+
+# A chat whose provider is out moves onto this model by one button: an `Endpoint::model`, or a
+# model spec's name. Unset, the error says what happened and offers nothing.
+letibot:
+  fallbackModelSpec: 'Mock::mock-chat-2'
+
+endpoints:
+  allowedAddresses:
+    - 'mock:8000'
+    # Nothing listens there: the Dead endpoint's connection is refused.
+    - 'mock:9'
+  agents:
+    capabilities: ["deferred_tools", "execute_code", "file_search", "web_search", "artifacts", "subagents", "actions", "context", "skills", "memory", "ask_user_question", "tools", "ocr"]
+    # Only the probe pauses: every other tool runs as before, so no other spec waits on a card.
+    toolApproval:
+      enabled: true
+      mode: bypass
+      allowAlways: true
+      ask:
+        - 'mcp:probe:approval_*'
+      valueEntry:
+        - 'mcp:probe:approval_secret'
+    titleConvo: true
+    titleEndpoint: 'Titles'
+    titleModel: 'mock-title'
+  custom:
+    # A letibot head-api: models are live sessions, each account brings its own token.
+    - name: "letibot"
+      apiKey: "user_provided"
+      baseURL: "http://mock:8000/head/v1"
+      models:
+        default: ["letibot"]
+        fetch: true
+        fetchNoCache: true
+      titleConvo: false
+      summarize: false
+      modelDisplayLabel: "letibot"
+    - name: 'Titles'
+      baseURL: 'http://mock:8000/v1'
+      apiKey: 'staging'
+      models:
+        default: ['mock-title']
+        fetch: false
+      titleConvo: false
+      addParams: { maxRetries: 0 }
+      # A title is short and a person is looking at the new chat: ahead of agent sessions.
+      headers: { X-Llama-Priority: 'interactive' }
+      modelDisplayLabel: 'Titles'
+    - name: 'Mock'
+      apiKey: 'staging'
+      baseURL: 'http://mock:8000/v1'
+      models:
+        default: ['mock-chat', 'mock-chat-2']
+        fetch: false
+      titleConvo: true
+      titleEndpoint: 'Titles'
+      titleModel: 'mock-title'
+      addParams: { maxRetries: 0 }
+      modelDisplayLabel: 'Mock'
+    - name: 'Mock (text)'
+      apiKey: 'staging'
+      baseURL: 'http://mock:8000/v1'
+      models:
+        default: ['mock-text']
+        fetch: false
+      titleConvo: true
+      titleEndpoint: 'Titles'
+      titleModel: 'mock-title'
+      addParams: { maxRetries: 0 }
+      modelDisplayLabel: 'Mock'
+    # A provider in trouble: each model answers with the HTTP error its name says.
+    - name: 'Broke'
+      apiKey: 'staging'
+      baseURL: 'http://mock:8000/broke/v1'
+      models:
+        default: ['broke-402', 'broke-401', 'broke-429', 'broke-500']
+        fetch: false
+      titleConvo: false
+      addParams: { maxRetries: 0 }
+      modelDisplayLabel: 'Broke'
+    # A provider that fails in flight: a cut, empty, stalled or silent stream, HTML, too long.
+    - name: 'Flaky'
+      apiKey: 'staging'
+      baseURL: 'http://mock:8000/flaky/v1'
+      models:
+        default:
+          ['flaky-cut', 'flaky-empty', 'flaky-stall', 'flaky-hang', 'flaky-502-html', 'flaky-504', 'flaky-context']
+        fetch: false
+      titleConvo: false
+      addParams: { maxRetries: 0 }
+      modelDisplayLabel: 'Flaky'
+    # An endpoint whose server is down: the connection is refused.
+    - name: 'Dead'
+      apiKey: 'staging'
+      baseURL: 'http://mock:9/v1'
+      models:
+        default: ['dead-chat']
+        fetch: false
+      titleConvo: false
+      addParams: { maxRetries: 0 }
+      modelDisplayLabel: 'Dead'
+
+fileConfig:
+  endpoints:
+    'Mock (text)':
+      supportedMimeTypes:
+        - '^text/.*$'
+        - '^application/(epub\+zip|csv|json|msword|pdf|x-tar|x-sh|x-zip-compressed|typescript|sql|yaml|xml|zip)$'
+
+speech:
+  tts:
+    allowedAddresses: ["mock:8000"]
+    openai:
+      url: "http://mock:8000/v1/audio/speech"
+      apiKey: "staging"
+      model: "local"
+      voices: ["en-heart", "ru-female", "de-female"]
+  stt:
+    allowedAddresses: ["mock:8000"]
+    openai:
+      url: "http://mock:8000/v1/audio/transcriptions"
+      apiKey: "staging"
+      model: "whisper-mock"
+  speechTab:
+    speechToText:
+      engineSTT: "external"
+    textToSpeech:
+      engineTTS: "external"
+      voice: "en-heart"

@@ -10,6 +10,36 @@ import useLocalize from '../useLocalize';
 import { logger } from '~/utils';
 import store from '~/store';
 
+/** Why the microphone could not be opened, as far as the browser says. */
+export type MicError = 'denied' | 'not_found' | 'busy' | 'insecure' | 'unavailable';
+
+export const MIC_ERROR_MESSAGES = {
+  denied: 'com_ui_mic_denied',
+  not_found: 'com_ui_mic_not_found',
+  busy: 'com_ui_mic_busy',
+  insecure: 'com_ui_mic_insecure',
+  unavailable: 'com_ui_mic_unavailable_hint',
+} as const;
+
+export function micErrorKind(error: unknown): MicError {
+  switch ((error as { name?: string } | null)?.name) {
+    case 'NotAllowedError':
+    case 'PermissionDeniedError':
+    case 'SecurityError':
+      return 'denied';
+    case 'NotFoundError':
+    case 'DevicesNotFoundError':
+    case 'OverconstrainedError':
+      return 'not_found';
+    case 'NotReadableError':
+    case 'TrackStartError':
+    case 'AbortError':
+      return 'busy';
+    default:
+      return 'unavailable';
+  }
+}
+
 export const getBestSupportedMimeType = (
   isTypeSupported: (type: string) => boolean = (type) =>
     typeof MediaRecorder !== 'undefined' && MediaRecorder.isTypeSupported(type),
@@ -45,9 +75,12 @@ const useSpeechToTextExternal = (
   onTranscriptionComplete: (text: string, takeId?: number) => void,
   onTranscriptionSettled: (takeId?: number) => void,
   autoSendText: number,
+  /** Names to spell for this take (the chat's personas and its bot), read at stop time. */
+  getPrompt?: () => string | null | undefined,
 ) => {
   const localize = useLocalize();
   const { showToast } = useToastContext();
+  const localize = useLocalize();
   const audioStream = useRef<MediaStream | null>(null);
   const animationFrameIdRef = useRef<number | null>(null);
   const audioContextRef = useRef<AudioContext | null>(null);
@@ -80,6 +113,7 @@ const useSpeechToTextExternal = (
   const self = useRef({}).current;
   const [isListening, setIsListening] = useState(false);
   const [isRequestBeingMade, setIsRequestBeingMade] = useState(false);
+  const [micError, setMicError] = useState<MicError | null>(null);
 
   const minDecibels = useAtomValue(decibelValueAtom);
   const [languageSTT] = useRecoilState<string>(store.languageSTT);
@@ -87,6 +121,8 @@ const useSpeechToTextExternal = (
   const [autoTranscribeAudio] = useRecoilState<boolean>(store.autoTranscribeAudio);
 
   const { mutate: processAudio, isLoading: isProcessing } = useSpeechToTextMutation();
+  const getPromptRef = useRef(getPrompt);
+  getPromptRef.current = getPrompt;
 
   const getFileExtension = (mimeType: string) => {
     if (mimeType.includes('mp4')) {
@@ -129,15 +165,23 @@ const useSpeechToTextExternal = (
     }
   }, [self]);
 
-  const getMicrophonePermission = async () => {
+  /** Browsers hide `mediaDevices` outside a secure context, so a plain-http page never asks. */
+  const getMicrophonePermission = async (): Promise<MicError | null> => {
+    if (typeof navigator === 'undefined' || navigator.mediaDevices?.getUserMedia == null) {
+      return typeof window !== 'undefined' && window.isSecureContext === false
+        ? 'insecure'
+        : 'unavailable';
+    }
     try {
       const streamData = await navigator.mediaDevices.getUserMedia({
         audio: true,
         video: false,
       });
       audioStream.current = streamData ?? null;
-    } catch {
+      return null;
+    } catch (error) {
       audioStream.current = null;
+      return micErrorKind(error);
     }
   };
 
@@ -146,6 +190,11 @@ const useSpeechToTextExternal = (
     formData.append('audio', audioBlob, `audio.${getFileExtension(audioBlob.type)}`);
     if (languageSTT) {
       formData.append('language', languageSTT);
+    }
+    /** Whisper spells the names it is given: the chat's personas and its bot. */
+    const prompt = getPromptRef.current?.();
+    if (prompt) {
+      formData.append('prompt', prompt);
     }
     processAudio(formData, {
       onSuccess: (data) => {
@@ -314,9 +363,10 @@ const useSpeechToTextExternal = (
       return;
     }
 
+    let permissionError: MicError | null = null;
     if (!audioStream.current) {
       startingRef.current = true;
-      await getMicrophonePermission();
+      permissionError = await getMicrophonePermission();
       startingRef.current = false;
       /* Abandoned while the browser was asking: the composer left, or the take
          was dropped. The capture it granted has no owner to release it. */
@@ -327,6 +377,7 @@ const useSpeechToTextExternal = (
     }
 
     if (audioStream.current) {
+      setMicError(null);
       try {
         audioChunksRef.current = [];
         abortedRef.current = false;
@@ -358,7 +409,11 @@ const useSpeechToTextExternal = (
       }
     } else {
       releaseMicrophone(self);
-      showToast({ message: localize('com_ui_microphone_unavailable'), status: 'error' });
+      if (isMountedRef.current) {
+        const kind = permissionError ?? 'denied';
+        setMicError(kind);
+        showToast({ message: localize(MIC_ERROR_MESSAGES[kind]), status: 'error', duration: 8000 });
+      }
     }
   };
 
@@ -448,6 +503,7 @@ const useSpeechToTextExternal = (
     externalStartRecording,
     /* Also covers the read of a recording before it is uploaded. */
     isLoading: isProcessing || isRequestBeingMade,
+    micError,
   };
 };
 

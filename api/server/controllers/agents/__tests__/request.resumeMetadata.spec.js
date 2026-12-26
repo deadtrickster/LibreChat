@@ -293,6 +293,8 @@ jest.mock('@librechat/api', () => ({
     jest.requireActual('@librechat/api').requestProjectReader(...args),
   toEphemeralRun: (...args) => jest.requireActual('@librechat/api').toEphemeralRun(...args),
   completedOutcome: (...args) => jest.requireActual('@librechat/api').completedOutcome(...args),
+  isLetibotFollowRequest: (...args) =>
+    jest.requireActual('@librechat/api').isLetibotFollowRequest(...args),
   getTrustedNewConversationId: (...args) =>
     jest.requireActual('@librechat/api').getTrustedNewConversationId(...args),
   buildGenerationStartedResponse: (...args) =>
@@ -461,6 +463,8 @@ jest.mock('@librechat/api', () => ({
       (agent) =>
         agent?.toolDefinitions?.some((tool) => tool?.name === 'ask_user_question') === true,
     ),
+  isAskUserQuestionAdminDisabled: (config) =>
+    config?.filteredTools?.includes('ask_user_question') === true,
   isAgentEventRetentionActive: (expiredAt) =>
     expiredAt == null || new Date(expiredAt).getTime() > Date.now(),
   createMCPRuntimeRequestBody: ({

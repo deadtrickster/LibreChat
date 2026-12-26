@@ -1,4 +1,4 @@
-import { Constants, tPresetSchema } from 'librechat-data-provider';
+import { Constants, NEW_CHAT_BAND_RANK, tPresetSchema } from 'librechat-data-provider';
 import type {
   TPreset,
   TMessage,
@@ -94,6 +94,10 @@ export const buildOptimisticConversation = (
     messages: messageIds.length > 0 ? messageIds : submission.conversation.messages,
     createdAt: submission.conversation.createdAt ?? now,
     updatedAt: now,
+    /** The draft is a chat with one question, so it belongs in the band the ranked sidebar list
+     * pages above every scored chat. Without it the optimistic row reads as unranked, which the
+     * list writers sort last — the drop the server's own ranking never asks for. */
+    importanceRank: NEW_CHAT_BAND_RANK,
     /** Temporary mode lives on the submission, not on the draft conversation, so
      * the optimistic record has to carry it forward or every consumer of this
      * cache entry reads a new temporary chat as an ordinary one. Only stamped
@@ -257,6 +261,38 @@ export const mergeErrorMessages = ({
   }
 
   return [...messages, userMessage, errorMessage];
+};
+
+/**
+ * A row the server saved while this turn was failing (a shared chat's refusal line) arrives on
+ * the live stream, not in the submission's pre-run snapshot. The error merge must not erase it:
+ * keep every cached row that is neither optimistic nor already in the merged list.
+ */
+export const keepArrivedMessages = ({
+  finalMessages,
+  cachedMessages,
+  submission,
+}: {
+  finalMessages: TMessage[];
+  cachedMessages?: TMessage[];
+  submission: Pick<EventSubmission, 'userMessage' | 'initialResponse'>;
+}): TMessage[] => {
+  if (!cachedMessages?.length) {
+    return finalMessages;
+  }
+  const known = new Set(finalMessages.map((message) => message.messageId));
+  const optimistic = new Set([
+    submission.userMessage?.messageId,
+    submission.initialResponse?.messageId,
+  ]);
+  const arrived = cachedMessages.filter(
+    (message) =>
+      message != null &&
+      message.messageId != null &&
+      !known.has(message.messageId) &&
+      !optimistic.has(message.messageId),
+  );
+  return arrived.length > 0 ? [...finalMessages, ...arrived] : finalMessages;
 };
 
 /**

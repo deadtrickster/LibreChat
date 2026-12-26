@@ -1,4 +1,4 @@
-const { generateAgentTitle, publishAgentTitle } = require('@librechat/api');
+const { generateAgentTitle, publishAgentTitle, fallbackTitleFromText } = require('@librechat/api');
 const { logger } = require('@librechat/data-schemas');
 const { CacheKeys } = require('librechat-data-provider');
 const getLogStores = require('~/cache/getLogStores');
@@ -34,3 +34,4 @@ const addTitle = (req, params) =>
 
 module.exports = addTitle;
 module.exports.generateTitle = generateTitle;
+module.exports.fallbackTitleFromText = fallbackTitleFromText;

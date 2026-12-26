@@ -1641,6 +1641,78 @@ describe('initializeClient — processAgent ACL gate', () => {
       );
     });
   });
+
+  describe('a custom endpoint that takes the user’s own key', () => {
+    const actualApi = jest.requireActual('@librechat/api');
+    const ENDPOINT = 'Session';
+    const MODEL = 'session-model@test';
+
+    /** Puts the agent on a `user_provided` custom endpoint; the catalog only has the model once
+     *  the user's key is read, so a validation that runs before the key check sees no model. */
+    const runAgent = async () => {
+      const req = makeReq();
+      req.config = {
+        endpoints: {
+          agents: { allowedProviders: [ENDPOINT] },
+          custom: [
+            {
+              name: ENDPOINT,
+              apiKey: 'user_provided',
+              baseURL: 'http://provider.test:8792/v1',
+              models: { default: ['letibot'], fetch: true, fetchNoCache: true },
+            },
+          ],
+        },
+      };
+      getEndpointModelsConfig.mockResolvedValueOnce({ [ENDPOINT]: [MODEL] });
+      mockValidateAgentModel.mockImplementation(actualApi.validateAgentModel);
+      mockInitializeAgent.mockImplementation(actualApi.initializeAgent);
+      loadAgentTools.mockResolvedValue({ tools: [], toolContextMap: {}, toolDefinitions: [] });
+      await initializeClient({
+        req,
+        res: {},
+        signal: new AbortController().signal,
+        endpointOption: {
+          ...makeEndpointOption(),
+          agent: Promise.resolve({
+            id: PRIMARY_ID,
+            name: 'Primary',
+            provider: ENDPOINT,
+            model: MODEL,
+            tools: [],
+          }),
+          model_parameters: { model: MODEL },
+        },
+      });
+      return agentClientArgs?.agent;
+    };
+
+    afterEach(() => {
+      mockValidateAgentModel.mockReset();
+      mockInitializeAgent.mockReset();
+      loadAgentTools.mockReset();
+      getEndpointModelsConfig.mockReset();
+    });
+
+    it('asks the user for their key instead of refusing the model as unavailable', async () => {
+      await expect(runAgent()).rejects.toThrow(ErrorTypes.NO_USER_KEY);
+      expect(getEndpointModelsConfig).not.toHaveBeenCalled();
+    });
+
+    it('validates the model once the user has stored a key', async () => {
+      await db.updateUserKey({
+        userId: testUser._id.toString(),
+        name: ENDPOINT,
+        value: JSON.stringify({ apiKey: 'user-token', baseURL: '' }),
+        expiresAt: null,
+      });
+
+      const agent = await runAgent();
+
+      expect(agent.endpoint).toBe(ENDPOINT);
+      expect(agent.model).toBe(MODEL);
+    });
+  });
 });
 
 describe('initializeClient — subagent loading', () => {

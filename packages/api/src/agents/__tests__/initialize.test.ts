@@ -157,6 +157,10 @@ jest.mock('~/prompts', () => ({
   generateArtifactsPrompt: jest.fn(() => null),
 }));
 
+jest.mock('../proposals', () => ({
+  proposalGuidance: jest.fn(() => null),
+}));
+
 jest.mock('../resources', () => ({
   primeResources: jest.fn().mockResolvedValue({
     attachments: [],
@@ -10355,4 +10359,76 @@ describe('initializeAgent Google baseURL propagation', () => {
       expect(client.transport?.options?.baseUrl).toBe(configuredBaseURL);
     },
   );
+});
+
+describe('initializeAgent — background calls', () => {
+  beforeEach(() => {
+    jest.clearAllMocks();
+  });
+
+  it('hands background: true to the provider options and keeps the marked configuration', async () => {
+    const { agent, req, res, loadTools, db } = createMocks({
+      provider: Providers.OPENAI,
+      model: 'deepseek-v4.1-flash',
+    });
+    const configuration = {
+      baseURL: 'http://10.0.0.7:8090/v1',
+      defaultHeaders: { 'X-Llama-Priority': 'batch' },
+    };
+    const getOptions = jest.fn().mockResolvedValue({
+      llmConfig: { model: 'deepseek-v4.1-flash' },
+      configOptions: configuration,
+    });
+    mockGetProviderConfig.mockReturnValue({ overrideProvider: Providers.OPENAI, getOptions });
+
+    const initialized = await initializeAgent(
+      {
+        req,
+        res,
+        agent,
+        loadTools,
+        endpointOption: { endpoint: EModelEndpoint.agents },
+        allowedProviders: new Set([Providers.OPENAI]),
+        background: true,
+      },
+      db,
+    );
+
+    expect(getOptions).toHaveBeenCalledWith(expect.objectContaining({ background: true }));
+    expect((initialized.model_parameters as Record<string, unknown>).configuration).toEqual(
+      configuration,
+    );
+  });
+
+  it('leaves an interactive turn unmarked', async () => {
+    const { agent, req, res, loadTools, db } = createMocks({
+      provider: Providers.OPENAI,
+      model: 'deepseek-v4.1-flash',
+    });
+    const getOptions = jest.fn().mockResolvedValue({
+      llmConfig: { model: 'deepseek-v4.1-flash' },
+      configOptions: {
+        baseURL: 'http://10.0.0.7:8090/v1',
+        defaultHeaders: { 'X-Custom': 'value' },
+      },
+    });
+    mockGetProviderConfig.mockReturnValue({ overrideProvider: Providers.OPENAI, getOptions });
+
+    const initialized = await initializeAgent(
+      {
+        req,
+        res,
+        agent,
+        loadTools,
+        endpointOption: { endpoint: EModelEndpoint.agents },
+        allowedProviders: new Set([Providers.OPENAI]),
+      },
+      db,
+    );
+
+    expect(getOptions.mock.calls[0][0].background).not.toBe(true);
+    const configuration = (initialized.model_parameters as Record<string, unknown>)
+      .configuration as { defaultHeaders?: Record<string, string> } | undefined;
+    expect(configuration?.defaultHeaders?.['X-Llama-Priority']).toBeUndefined();
+  });
 });

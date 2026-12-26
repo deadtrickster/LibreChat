@@ -1,5 +1,8 @@
+import { useCallback } from 'react';
+import type { MicError } from './useSpeechToTextExternal';
 import useSpeechToTextExternal from './useSpeechToTextExternal';
 import useSpeechToTextBrowser from './useSpeechToTextBrowser';
+import { stopAllSpeech } from '~/hooks/Audio/activeSpeech';
 import useGetAudioSettings from './useGetAudioSettings';
 
 const useSpeechToText = (
@@ -8,6 +11,8 @@ const useSpeechToText = (
   onTranscriptionSettled: (takeId?: number) => void,
   /** Host-owned Auto Send Text preference. */
   autoSendText: number,
+  /** Names to spell for one take: the chat's personas and its bot. */
+  getSttPrompt?: () => string | null | undefined,
 ): {
   isLoading?: boolean;
   isListening?: boolean;
@@ -18,6 +23,8 @@ const useSpeechToText = (
   abortRecording: () => void;
   /** Why the selected engine cannot start a take in this browser, when it cannot. */
   unavailable?: string | null;
+  /** Why the last start could not open the microphone (external engine only). */
+  micError: MicError | null;
 } => {
   const { speechToTextEndpoint } = useGetAudioSettings();
   const externalSpeechToText = speechToTextEndpoint === 'external';
@@ -42,19 +49,29 @@ const useSpeechToText = (
     externalStartRecording: startSpeechRecordingExternal,
     externalStopRecording: stopSpeechRecordingExternal,
     externalAbortRecording: abortSpeechRecordingExternal,
+    micError: micErrorExternal,
   } = useSpeechToTextExternal(
     setText,
     onTranscriptionComplete,
     onTranscriptionSettled,
     autoSendText,
+    getSttPrompt,
   );
 
   const isListening = externalSpeechToText ? speechIsListeningExternal : speechIsListeningBrowser;
   const isLoading = externalSpeechToText ? speechIsLoadingExternal : speechIsLoadingBrowser;
 
-  const startRecording = externalSpeechToText
+  const startCapture = externalSpeechToText
     ? startSpeechRecordingExternal
     : startSpeechRecordingBrowser;
+  /** A person starting to talk silences every voice, which the microphone would also hear. */
+  const startRecording = useCallback(
+    (takeId?: number) => {
+      stopAllSpeech();
+      return startCapture(takeId);
+    },
+    [startCapture],
+  );
   const stopRecording = externalSpeechToText
     ? stopSpeechRecordingExternal
     : stopSpeechRecordingBrowser;
@@ -70,6 +87,7 @@ const useSpeechToText = (
     startRecording,
     abortRecording,
     unavailable: externalSpeechToText ? null : unavailable,
+    micError: externalSpeechToText ? micErrorExternal : null,
   };
 };
 

@@ -1362,9 +1362,19 @@ export type TAttachment =
       Pick<TFile, 'conversationId'> &
       TAttachmentMetadata);
 
+/** Who wrote a human message in a shared conversation. */
+export type TMessageAuthor = {
+  id: string;
+  kind: 'user' | 'persona';
+  name: string;
+  avatar?: string;
+};
+
 export type TMessage = z.input<typeof tMessageSchema> & {
   hasCheckpointSummary?: boolean;
   children?: TMessage[];
+  /** Set on human messages of shared conversations. */
+  author?: TMessageAuthor;
   content?: StoredContentPart[];
   files?: Partial<TFile>[];
   depth?: number;
@@ -1542,7 +1552,7 @@ export const tConversationSchema = z.object({
   /* disable streaming */
   disableStreaming: z.boolean().optional(),
   /* agents */
-  agent_id: z.string().optional(),
+  agent_id: z.string().nullable().optional(),
   /** Durable parent/child navigation for a subagent thread. */
   subagentThread: subagentThreadLineageSchema.optional(),
   messageDeletionLocked: z.boolean().optional(),
@@ -1562,12 +1572,24 @@ export const tConversationSchema = z.object({
   /* temporary chat */
   expiredAt: z.string().nullable().optional(),
   isTemporary: z.boolean().optional(),
+  /** Owner's user id when the conversation is shared; equals `user` on the owner's own copy. */
+  collabOwner: z.string().nullable().optional(),
+  /** Shared chat setting: who the AI answers. Shared with the model selection. */
+  collabReplies: z.enum(['mentions', 'always']).nullable().optional(),
   /* file token limits */
   fileTokenLimit: coerceNumber.optional(),
   /** @deprecated */
   resendImages: z.boolean().optional(),
   /** @deprecated Prefer `modelLabel` over `chatGptLabel` */
   chatGptLabel: z.string().nullable().optional(),
+  /** Server-computed sidebar ranking and the counters it is built from. */
+  importanceScore: z.number().optional(),
+  /** The key the ranked list pages by: the score, or the new-chat band above every score. */
+  importanceRank: z.number().optional(),
+  importanceScoredAt: z.string().optional(),
+  userTurnCount: z.number().optional(),
+  totalCharCount: z.number().optional(),
+  attachmentCount: z.number().optional(),
 });
 
 export const tPresetSchema = tConversationSchema

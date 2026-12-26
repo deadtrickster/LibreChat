@@ -104,6 +104,8 @@ const resourcesById = (attachments: TAttachment[] | undefined): ReadonlyMap<stri
 };
 
 const NO_SLOTS: ContentPartsSlots = {};
+const NO_RUNS: ReadonlyMap<number, number> = new Map();
+const useNoFolding = (): null => null;
 const NO_ANSWERS: [] = [];
 const NO_ATTACHMENTS: TAttachment[] = [];
 const NO_CHANGES: WorkspaceChangeAttachment[] = [];
@@ -400,6 +402,7 @@ const ContentPartsBody = memo(function ContentPartsBody({
   slots = NO_SLOTS,
 }: ContentPartsProps & { resumeAuthors: ReadonlyMap<number, string | undefined> }) {
   const { renderers, renderWorkspaceChanges } = slots;
+  const folding = (slots.useFolding ?? useNoFolding)();
   const summarized = renderWorkspaceChanges != null;
   const { inlineAttachments, workspaceChanges } = useMemo(
     () =>
@@ -965,14 +968,30 @@ const ContentPartsBody = memo(function ContentPartsBody({
   const relativeLastContentIdx = lastCursorContentIdx(safeContent);
   const lastContentIdx = relativeLastContentIdx < 0 ? -1 : absoluteIndexAt(relativeLastContentIdx);
 
-  const renderGroups = (groups: ReturnType<typeof groupParts>, lastContentIdx: number) => {
+  const renderGroups = (allGroups: ReturnType<typeof groupParts>, lastContentIdx: number) => {
+    /* A part the host shows elsewhere (a relayed announcement) is not drawn twice. */
+    const hides = folding?.hides;
+    const groups =
+      hides == null
+        ? allGroups
+        : allGroups.filter((group) => group.type !== 'single' || !hides(group.part.part));
     let lastProseIndex = -1;
     for (const group of groups) {
       if (group.type === 'single' && group.part.part.type === ContentTypes.TEXT) {
         lastProseIndex = Math.max(lastProseIndex, group.part.idx);
       }
     }
-    return groups.flatMap((group) => {
+    /* Runs the host folds into one row; a tool group or a real reply ends a run. */
+    const singles = groups.map((group) => (group.type === 'single' ? group.part.part : null));
+    const runAt = folding?.runs != null ? folding.runs(singles) : NO_RUNS;
+    let skipTo = -1;
+    /* Margins add up in the flex column: a note line after a note line or a folded run takes
+       back what a block of text would have collapsed. */
+    let afterNote = false;
+    return groups.flatMap((group, groupIndex) => {
+      if (groupIndex <= skipTo) {
+        return [];
+      }
       const first = group.type === 'single' ? group.part : group.parts[0];
       const firstIdx = first?.idx ?? -1;
       const nodes: ReactElement[] = [];
@@ -983,11 +1002,39 @@ const ContentPartsBody = memo(function ContentPartsBody({
       if (attribution != null) {
         nodes.push(attribution);
       }
-      if (group.type === 'single') {
-        const { part, idx } = group.part;
-        nodes.push(renderPart(part, idx, idx === lastContentIdx), ...renderFiles([part]));
+      const runEnd = runAt.get(groupIndex);
+      if (runEnd != null && folding?.renderRun != null) {
+        skipTo = runEnd;
+        nodes.push(
+          <Fragment key={`background-${messageId}-${firstIdx}`}>
+            {folding.renderRun({
+              parts: singles.slice(groupIndex, runEnd + 1),
+              previous: singles[groupIndex - 1],
+              afterNote,
+            })}
+          </Fragment>,
+        );
+        afterNote = true;
         return nodes;
       }
+      if (group.type === 'single') {
+        const { part, idx } = group.part;
+        const node = renderPart(part, idx, idx === lastContentIdx);
+        const noteLine = folding?.isNoteLine?.(part) ?? false;
+        nodes.push(
+          noteLine && afterNote ? (
+            <div key={`note-${messageId}-${idx}`} className="-mt-0.5 min-w-0">
+              {node}
+            </div>
+          ) : (
+            node
+          ),
+          ...renderFiles([part]),
+        );
+        afterNote = noteLine;
+        return nodes;
+      }
+      afterNote = false;
       const { groupId } = group;
       nodes.push(
         <ToolCallGroup
@@ -1336,6 +1383,22 @@ export const ContentParts: NamedExoticComponent<ContentPartsProps> = memo(functi
     [props.slots],
   );
   const { renderApp, renderResource, renderSources, renderWorkspaceChanges } = slots;
+  const { renderAround } = slots;
+  /** What the host draws around this message's parts, if anything. */
+  const around = (body: ReactElement): ReactNode =>
+    renderAround == null
+      ? body
+      : renderAround(
+          {
+            content: props.content,
+            conversationId: props.conversationId,
+            edit: props.edit,
+            isCreatedByUser: props.isCreatedByUser,
+            isSubmitting: props.isSubmitting,
+            isLatestMessage: props.isLatestMessage,
+          },
+          body,
+        );
   const summarized = renderWorkspaceChanges != null;
   const useAppsEnabled = slots.useAppsEnabled ?? useAppsAllowed;
   const appsEnabled = useAppsEnabled() && renderApp != null;
@@ -1608,6 +1671,7 @@ export const ContentParts: NamedExoticComponent<ContentPartsProps> = memo(functi
   return (
     <NestedContentContext.Provider value={nested}>
       <MessageContext.Provider value={messageContext}>
+        {around(
         <MediaContext.Provider value={media}>
           <ResourceContext.Provider value={resourceScope}>
             <ReasoningDisclosureContext.Provider value={reasoningDisclosures}>
@@ -1636,7 +1700,8 @@ export const ContentParts: NamedExoticComponent<ContentPartsProps> = memo(functi
               </ToolDisclosureContext.Provider>
             </ReasoningDisclosureContext.Provider>
           </ResourceContext.Provider>
-        </MediaContext.Provider>
+        </MediaContext.Provider>,
+        )}
       </MessageContext.Provider>
     </NestedContentContext.Provider>
   );

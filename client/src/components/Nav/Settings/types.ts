@@ -36,6 +36,7 @@ export type SectionId =
   | 'apiKeys'
   | 'danger'
   | 'profile'
+  | 'family'
   | 'security'
   | 'billing'
   | 'about';
@@ -74,7 +75,11 @@ export interface SettingsContextValue {
   replyTabBadgeAllowed: boolean;
   replyNotificationsAllowed: boolean;
   replyNotificationSoundAllowed: boolean;
+  /** The server holds a VAPID key pair, so this deployment can send web push. */
+  webPushEnabled: boolean;
   analyticsConfigured: boolean;
+  /** The server runs the personal assistant, so family and assistant settings apply. */
+  assistantEnabled?: boolean;
 }
 
 export interface SettingEntry {
@@ -109,9 +114,11 @@ export const TABS: TabMeta[] = [
     labelKey: 'com_nav_setting_general',
     icon: createElement(GearIcon),
     sections: [
+      /* First: on a phone the opt-in is the setting people come here for, and below the
+         appearance and layout sections it sat out of sight. */
+      { id: 'notifications', labelKey: 'com_ui_settings_section_notifications' },
       { id: 'appearance', labelKey: 'com_ui_settings_section_appearance' },
       { id: 'layout', labelKey: 'com_ui_settings_section_layout' },
-      { id: 'notifications', labelKey: 'com_ui_settings_section_notifications' },
       { id: 'accessibility', labelKey: 'com_ui_settings_section_accessibility' },
       { id: 'admin', labelKey: 'com_ui_settings_section_admin' },
     ],
@@ -170,6 +177,7 @@ export const TABS: TabMeta[] = [
     icon: createElement(UserIcon),
     sections: [
       { id: 'profile', labelKey: 'com_ui_settings_section_profile' },
+      { id: 'family', labelKey: 'com_ui_settings_section_family' },
       { id: 'security', labelKey: 'com_ui_settings_section_security' },
       { id: 'billing', labelKey: 'com_ui_settings_section_billing' },
       { id: 'danger', labelKey: 'com_ui_settings_section_danger_zone' },

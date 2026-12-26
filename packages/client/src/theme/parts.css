@@ -55,6 +55,21 @@
 .tool-status-text {
   font-size: calc(0.9 * var(--markdown-font-size, var(--font-size-base, 1rem)));
   line-height: calc(1.25 * 0.9 * var(--markdown-font-size, var(--font-size-base, 1rem)));
+  font-weight: 400;
+}
+
+/* Thinking and tool rows are secondary to the answer, as in the TUI: muted ink. In the base layer,
+   so a row that names its own text colour keeps it. */
+@layer base {
+  .tool-status-text {
+    color: rgb(var(--text-secondary));
+  }
+}
+
+/* At regular weight too: a medium label outweighed the answer's regular prose beside it. Unlayered,
+   so it holds over the `font-medium` the labels inside a row still carry. */
+.tool-status-text :where(*) {
+  font-weight: 400;
 }
 
 /* Half of the sweep: the band travels two label widths, one period of its mask. */
@@ -698,6 +713,7 @@ html.high-contrast ::highlight(lc-quoted-passage) {
 [data-usage-gauge-fill] {
   transition:
     stroke-dashoffset 200ms cubic-bezier(0.23, 1, 0.32, 1),
+    stroke-dasharray 200ms cubic-bezier(0.23, 1, 0.32, 1),
     stroke 200ms cubic-bezier(0.23, 1, 0.32, 1);
 }
 
@@ -727,4 +743,81 @@ html.high-contrast ::highlight(lc-quoted-passage) {
   --theme-control-inset: calc(
     (var(--theme-control-height, 2.25rem) - max(calc(var(--spacing, 0.25rem) * 6), 24px)) / 2
   );
+}
+
+/* A finger needs a 40px box; a mouse keeps the compact 16px checkbox. The
+   visual square stays centered, so desktop density and every theme token hold. */
+@media (any-pointer: coarse) {
+  .checkbox-touch-target {
+    position: relative;
+    display: inline-flex;
+    width: 2.5rem;
+    height: 2.5rem;
+    align-items: center;
+    justify-content: center;
+    border-width: 0;
+    background-color: transparent;
+  }
+
+  .checkbox-touch-target::before {
+    content: '';
+    position: absolute;
+    width: var(--theme-checkbox-size, 1rem);
+    height: var(--theme-checkbox-size, 1rem);
+    box-sizing: border-box;
+    border: 1px solid rgb(var(--border-xheavy) / var(--border-xheavy-alpha, 1));
+    border-radius: var(--theme-checkbox-radius, calc(0.5rem - 4px));
+    background-color: transparent;
+  }
+
+  @container style(--theme-checkbox-fill-style: fill) {
+    .checkbox-touch-target::before {
+      background-color: rgb(var(--checkbox-fill, var(--surface-primary)));
+    }
+  }
+
+  .checkbox-touch-target[data-state='checked']::before,
+  .checkbox-touch-target[data-state='indeterminate']::before {
+    border-color: rgb(var(--surface-inverted));
+    background-color: rgb(var(--surface-inverted));
+  }
+
+  .checkbox-touch-target[data-state='checked'] {
+    color: rgb(var(--text-inverted));
+  }
+
+  .checkbox-touch-target > span {
+    position: relative;
+    z-index: 1;
+  }
+}
+
+/* A thought in markdown keeps the panel's muted ink, and its headings stay at body size: it is
+   working notes, not a second answer. Two classes, so `.prose` and `.markdown h2` give way. */
+.prose.thought-markdown {
+  --tw-prose-body: rgb(var(--text-secondary));
+  --tw-prose-headings: rgb(var(--text-secondary));
+  --tw-prose-bold: rgb(var(--text-secondary));
+  --tw-prose-quotes: rgb(var(--text-secondary));
+  --tw-prose-counters: rgb(var(--text-secondary));
+  --tw-prose-bullets: rgb(var(--text-secondary));
+  --tw-prose-invert-body: rgb(var(--text-secondary));
+  --tw-prose-invert-headings: rgb(var(--text-secondary));
+  --tw-prose-invert-bold: rgb(var(--text-secondary));
+  --tw-prose-invert-quotes: rgb(var(--text-secondary));
+  --tw-prose-invert-counters: rgb(var(--text-secondary));
+  --tw-prose-invert-bullets: rgb(var(--text-secondary));
+  color: rgb(var(--text-secondary));
+}
+
+.markdown.thought-markdown :is(h1, h2, h3, h4, h5, h6) {
+  font-size: inherit;
+  font-weight: 600;
+  margin-top: 0.5rem;
+  margin-bottom: 0.25rem;
+}
+
+.markdown.thought-markdown > :first-child,
+.markdown.thought-markdown > * > :first-child {
+  margin-top: 0;
 }

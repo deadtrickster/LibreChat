@@ -1,0 +1,155 @@
+# Staging LibreChat for the browser e2e suite. Own Mongo, own ArangoDB, mocked models and tools.
+# Started by up.sh, which sets LIBRECHAT_IMAGE, STAGING_STATE and STAGING_PORT.
+name: librechat-staging
+
+services:
+  api:
+    image: ${LIBRECHAT_IMAGE:?set by up.sh}
+    user: "${STAGING_UID:-1000}:${STAGING_GID:-1000}"
+    env_file: ${STAGING_STATE:?set by up.sh}/env
+    environment:
+      - HOST=0.0.0.0
+      - PORT=3080
+      - MONGO_URI=mongodb://mongodb:27017/LibreChat
+      - ARANGO_URL=http://arangodb:8529
+    ports:
+      - "127.0.0.1:${STAGING_PORT:-3380}:3080"
+    depends_on:
+      mongodb:
+        condition: service_healthy
+      arangodb:
+        condition: service_healthy
+      mock:
+        condition: service_started
+      games:
+        condition: service_healthy
+      cadmcp:
+        condition: service_healthy
+    networks:
+      - default
+      - games-internal
+    volumes:
+      - type: bind
+        source: ${STAGING_STATE}/librechat.yaml
+        target: /app/librechat.yaml
+        read_only: true
+      - ${STAGING_STATE}/images:/app/client/public/images
+      - ${STAGING_STATE}/uploads:/app/uploads
+      - ${STAGING_STATE}/logs:/app/logs
+      - ${STAGING_STATE}/data:/app/data
+      - type: bind
+        source: ${STAGING_STATE}/android
+        target: /app/android
+        read_only: true
+      # Deployment skills, as production mounts its skills directory.
+      - ./skills:/app/skill:ro
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3080/health').then(r=>process.exit(r.ok?0:1),()=>process.exit(1))"]
+      interval: 5s
+      timeout: 5s
+      retries: 60
+      start_period: 20s
+
+  mongodb:
+    image: docker.io/library/mongo:8.0.20
+    command: mongod --noauth --bind_ip_all
+    volumes:
+      - mongo-data:/data/db
+    healthcheck:
+      test: ["CMD", "mongosh", "--quiet", "--eval", "db.adminCommand('ping').ok"]
+      interval: 3s
+      timeout: 5s
+      retries: 40
+
+  arangodb:
+    image: docker.io/library/arangodb:3.12
+    environment:
+      - ARANGO_NO_AUTH=1
+    volumes:
+      - arango-data:/var/lib/arangodb3
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:8529/_api/version >/dev/null"]
+      interval: 3s
+      timeout: 5s
+      retries: 60
+
+  # The games service: the rules sandbox, the matches and the MCP board. It sits on an internal
+  # network with no published port on purpose — the api reaches it by name and a browser cannot,
+  # so the X-User-Id header that says whose game this is cannot be forged from outside.
+  # up.sh mints the token it reads; the image builds from services/games.
+  games:
+    build:
+      context: ../../services/games
+    image: ${GAMES_IMAGE:-librechat-games:staging}
+    environment:
+      - GAMES_DB=/var/lib/games/games.db
+      - GAMES_ADDR=0.0.0.0:9077
+      - GAMES_MCP_TOKEN_FILE=/run/secrets/games-token
+    volumes:
+      - games-data:/var/lib/games
+      - ${STAGING_STATE}/games-token:/run/secrets/games-token:ro
+    networks:
+      - games-internal
+
+  # OpenAI-compatible model, letibot head-api, speech and MCP servers, all deterministic.
+  mock:
+    image: docker.io/library/python:3.12-alpine
+    command: ["python", "-u", "/mock/server.py"]
+    environment:
+      - MOCK_PORT=8000
+      - MOCK_FIRST_TOKEN_DELAY=${MOCK_FIRST_TOKEN_DELAY:-1}
+      - MOCK_CHUNK_DELAY=${MOCK_CHUNK_DELAY:-0.05}
+      # Another head's selection change is pushed here, as head-api pushes it (S13).
+      - MOCK_NOTIFY_URL=http://api:3080/api/letibot/notify
+    ports:
+      # The specs seed letibot cards and read the mock's log from the host.
+      - "127.0.0.1:${STAGING_MOCK_PORT:-3381}:8000"
+    volumes:
+      - ./mock:/mock:ro
+      # The notify secret is read from here, so the mock pushes with the api's own.
+      - ${STAGING_STATE}/env:/state/env:ro
+
+  # The live cad-mcp the CAD card talks to (render, topology and view.bin under a bearer token).
+  cadmcp:
+    image: local/cad-mcp:5
+    environment:
+      - CAD_MCP_TOKEN=staging-cad
+      - CAD_MCP_PUBLIC_URL=http://cadmcp:8080
+      - CAD_MCP_SANDBOX=container
+      - CAD_MCP_TIMEOUT_S=60
+      - CAD_MCP_DATA_DIR=/data
+    read_only: true
+    user: "10001:10001"
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    pids_limit: 256
+    mem_limit: 4g
+    cpus: 4
+    tmpfs:
+      - /tmp:size=1536m,mode=1777
+      - /home/cad:size=32m,mode=1777
+    volumes:
+      - cad-data:/data
+    healthcheck:
+      test:
+        - CMD
+        - /opt/cad/bin/python
+        - -c
+        - "import sys,urllib.request; sys.exit(0 if urllib.request.urlopen('http://127.0.0.1:8080/health', timeout=5).status == 200 else 1)"
+      interval: 5s
+      timeout: 5s
+      retries: 40
+      start_period: 10s
+
+volumes:
+  mongo-data:
+  arango-data:
+  games-data:
+  cad-data:
+
+networks:
+  # `internal: true` means no route to the host or the internet, for either direction.
+  games-internal:
+    internal: true

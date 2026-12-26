@@ -14,6 +14,7 @@ import {
   useCatalogWarmup,
   useMessagesRetention,
   useUnseenConversations,
+  usePushPresence,
 } from '~/hooks';
 import {
   UnifiedSidebar,
@@ -50,11 +51,14 @@ import { ChatHostProvider, appChatHost } from '~/Providers/ChatHostContext';
 import useDraftUndo, { DraftUndoContext } from '~/hooks/Files/useDraftUndo';
 import KeyboardDeleteDialog from '~/components/Nav/KeyboardDeleteDialog';
 import { useUserTermsQuery, useGetStartupConfig } from '~/data-provider';
+import LetibotCardsLayer from '~/components/Letibot/Layer';
+import { letibotOpenCardsAtom } from '~/components/Letibot/state';
 import { MobileDrawerScrim } from '~/components/UnifiedSidebar/mobile';
 import { isWorkspaceRoute } from '~/components/Workspace/presentation';
 import { LeaveHistoryHost } from '~/components/Workspace/Page/guard';
 import AnalyticsConsent from '~/components/System/AnalyticsConsent';
 import useKeyboardShortcuts from '~/hooks/useKeyboardShortcuts';
+import { SocialProvider } from '~/components/Social/context';
 import useDrawerDismiss from '~/hooks/Nav/useDrawerDismiss';
 import useSidebarToggle from '~/hooks/Nav/useSidebarToggle';
 import EditorHost from '~/components/Workspace/Editor/Host';
@@ -67,6 +71,8 @@ import { useHealthCheck } from '~/data-provider';
 import SkipLink from '~/components/Nav/SkipLink';
 import Settings from '~/components/Nav/Settings';
 import { Banner } from '~/components/Banners';
+import LibraryViewerHost from '~/components/Library/LibraryViewer';
+import LetibotBanners from '~/components/Letibot/Banners';
 import ChatRecord from './Record';
 import store from '~/store';
 
@@ -74,8 +80,16 @@ import store from '~/store';
 function ReplyNotifications() {
   const replyState = useUnseenConversations();
   useReplyWatcher();
-  useUnseenBadge(replyState?.unseen.length ?? 0);
+  /* Waiting letibot cards join the unseen chats in the tab badge: both are things to answer. */
+  const openCards = useAtomValue(letibotOpenCardsAtom);
+  useUnseenBadge((replyState?.unseen.length ?? 0) + openCards.total);
   useReplyAlerts(replyState);
+  return null;
+}
+
+/** Tells the server which chat this tab is looking at, so its notifications stay quiet. */
+function PushPresence() {
+  usePushPresence();
   return null;
 }
 
@@ -99,6 +113,23 @@ function KeyboardShortcutsProvider() {
 function RootLayout() {
   const location = useLocation();
   const [showTerms, setShowTerms] = useState(false);
+  const bannersRef = useRef<HTMLDivElement>(null);
+  /* Fixed layers that sit under the header (the card island) move down by the banners above it. */
+  useEffect(() => {
+    const node = bannersRef.current;
+    if (node == null) {
+      return;
+    }
+    const write = () =>
+      document.documentElement.style.setProperty('--app-banners-h', `${node.offsetHeight}px`);
+    write();
+    if (typeof ResizeObserver === 'undefined') {
+      return;
+    }
+    const observer = new ResizeObserver(write);
+    observer.observe(node);
+    return () => observer.disconnect();
+  }, []);
   /** Shared with the drawer so the two agree on the breakpoint-transition frame. */
   const {
     isSmallScreen,
@@ -229,7 +260,12 @@ function RootLayout() {
               {/* The open drawer makes the pane inert, so there is nothing to skip to. */}
               {!paneInert && <SkipLink paneRef={paneRef} />}
               <div className="flex h-dvh flex-col">
-                <Banner />
+                {/* Measured as one block: fixed layers under the header (the card island) move
+                    down by the banners above it. */}
+                <div ref={bannersRef} className="shrink-0">
+                  <Banner />
+                  <LetibotBanners />
+                </div>
                 <div
                   className="relative z-0 flex min-h-0 w-full flex-1 overflow-hidden"
                   /** Drawer width also defines the uncovered dismiss strip. */
@@ -280,6 +316,8 @@ function RootLayout() {
                       )}
                     </MCPAppsPolicyProvider>
                   </div>
+                  {/* After the app pane, so the Tab key reaches the cited page from the chat. */}
+                  <LibraryViewerHost />
                   {/* Without the strip the scrim exists only for the travel:
                     through a close that began while the strip was still on
                     (disabling it unmounts the scrim at once, but the drawer
@@ -304,6 +342,8 @@ function RootLayout() {
             <KeyboardShortcutsProvider />
             <LeaveHistoryHost />
             <ReplyNotifications />
+            <LetibotCardsLayer />
+            <PushPresence />
             <MessagesRetention />
             <AnalyticsConsent
               gtmId={config?.analyticsGtmId}
@@ -337,7 +377,9 @@ export default function Root() {
             <StreamHostProvider host={appStreamHost}>
               <ComposerHostProvider host={appComposerHost}>
                 <DraftUndoContext.Provider value={capture}>
-                  <RootLayout />
+                  <SocialProvider>
+                    <RootLayout />
+                  </SocialProvider>
                 </DraftUndoContext.Provider>
               </ComposerHostProvider>
             </StreamHostProvider>

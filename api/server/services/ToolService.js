@@ -19,6 +19,8 @@ const {
   isActionDomainAllowed,
   resolveActionDomains,
   setWebSearchContext,
+  buildWebSearchContext,
+  buildWebSearchDynamicContext,
   buildImageToolContext,
   hasOpenAIImageEditTool,
   hasImageEditResourceTool,
@@ -86,6 +88,8 @@ const {
   setMissingCodeFilesContext,
   resolveMarkerTools,
   MARKER_CAPABILITY_GATES,
+  resolvePromptTime,
+  isStableHistoryProvider,
 } = require('@librechat/api');
 const {
   Tools,
@@ -1110,7 +1114,20 @@ async function loadToolDefinitionsWrapper({
   const hasExecuteCode = filteredTools.includes(Tools.execute_code);
 
   if (hasWebSearch) {
-    setWebSearchContext(req, toolContextMap, dynamicToolContextMap);
+    if (isStableHistoryProvider(agent?.provider, appConfig)) {
+      /* A stable-history custom endpoint dates the search context by the conversation's start,
+       * whether or not `promptCache.stableContext` is on, so its cached prefix holds. */
+      toolContextMap[Tools.web_search] = buildWebSearchContext();
+      dynamicToolContextMap[Tools.web_search] = buildWebSearchDynamicContext(
+        resolvePromptTime({
+          stableHistory: true,
+          turnStartedAt: req.turnStartedAt,
+          conversationCreatedAt: req.conversationCreatedAt,
+        }),
+      );
+    } else {
+      setWebSearchContext(req, toolContextMap, dynamicToolContextMap);
+    }
   }
 
   /**

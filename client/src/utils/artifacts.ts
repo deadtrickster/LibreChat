@@ -18,6 +18,7 @@ import type { PhrasingContent } from 'mdast';
 import type { TranslationKeys } from '~/hooks/useLocalize';
 import type { Artifact } from '~/common';
 import { MERMAID_ARTIFACT_TYPE } from '~/common/artifacts';
+import { DRAWIO_ARTIFACT_TYPE } from '~/utils/drawio';
 import { getCodeBlockFilename } from './downloadFile';
 
 const artifactFilename = {
@@ -369,12 +370,24 @@ const TAILWIND_ORDER_SCRIPT = `(() => {
 /** Same `.js` fragment hint as the CDN URL, so the static template injects a `<script>`. */
 export const TAILWIND_ORDER = `data:text/javascript,${encodeURIComponent(TAILWIND_ORDER_SCRIPT)}#tailwind-order.js`;
 
+/**
+ * Tailwind's preflight strips a form field's border and padding, so a plain `<input>` in an
+ * HTML artifact reads as text. A field that carries no class gets visible browser-like chrome
+ * back; one styled by class is the author's and is left alone.
+ */
+export const FORM_FIELD_CSS = `body :is(input:not([type=checkbox],[type=radio],[type=range],[type=color],[type=hidden],[type=submit],[type=button],[type=reset],[type=image],[type=file]),select,textarea):not([class]){border:1px solid #8a8f98;border-radius:4px;padding:2px 6px;background-color:Field;color:FieldText}`;
+
+/** A data URL, ending in a `.css` hint for the same file-type check the Tailwind URL needs. */
+export const FORM_FIELD_STYLESHEET = `data:text/css;charset=utf-8,${encodeURIComponent(
+  FORM_FIELD_CSS,
+)}#form-fields.css`;
+
 export const sharedOptions: SandpackProviderProps['options'] = {
-  externalResources: [TAILWIND_CDN],
+  externalResources: [TAILWIND_CDN, FORM_FIELD_STYLESHEET],
 };
 
 const staticOptions: SandpackProviderProps['options'] = {
-  externalResources: [TAILWIND_CDN, TAILWIND_ORDER],
+  externalResources: [TAILWIND_CDN, TAILWIND_ORDER, FORM_FIELD_STYLESHEET],
 };
 
 export type SandpackStartupConfig = Pick<
@@ -488,6 +501,7 @@ export const TOOL_ARTIFACT_TYPES = {
   REACT: 'application/vnd.react',
   MARKDOWN: 'text/markdown',
   MERMAID: MERMAID_ARTIFACT_TYPE,
+  DRAWIO: DRAWIO_ARTIFACT_TYPE,
   PLAIN_TEXT: 'text/plain',
   CODE: 'application/vnd.code',
   /* Office-format rich previews. The backend renders the binary file as a
@@ -614,6 +628,8 @@ const ARTIFACT_TYPE_ALIASES: Record<string, string> = {
   markdown: TOOL_ARTIFACT_TYPES.MARKDOWN,
   md: TOOL_ARTIFACT_TYPES.MARKDOWN,
   mermaid: TOOL_ARTIFACT_TYPES.MERMAID,
+  drawio: TOOL_ARTIFACT_TYPES.DRAWIO,
+  diagram: TOOL_ARTIFACT_TYPES.DRAWIO,
   svg: 'image/svg+xml',
 };
 
@@ -648,6 +664,12 @@ const ARTIFACT_ROW_KINDS: Record<string, ArtifactRowKind> = {
     fallbackGlyph: 'text',
   },
   [TOOL_ARTIFACT_TYPES.MERMAID]: {
+    lang: '',
+    label: { key: 'com_ui_artifact_format_diagram' },
+    rendersPreview: true,
+    fallbackGlyph: 'diagram',
+  },
+  [TOOL_ARTIFACT_TYPES.DRAWIO]: {
     lang: '',
     label: { key: 'com_ui_artifact_format_diagram' },
     rendersPreview: true,
@@ -750,6 +772,8 @@ const CODE_EXTENSION_TO_LANGUAGE: Record<string, string> = {
   mjs: 'javascript',
   cjs: 'javascript',
   ts: 'typescript',
+  mts: 'typescript',
+  cts: 'typescript',
   py: 'python',
   pyi: 'python',
   rb: 'ruby',
@@ -810,6 +834,8 @@ const CODE_EXTENSION_TO_LANGUAGE: Record<string, string> = {
   hcl: 'hcl',
   patch: 'diff',
   diff: 'diff',
+  // CAD
+  scad: 'openscad',
   // Stylesheets
   css: 'css',
   scss: 'scss',
@@ -960,6 +986,7 @@ const EXTENSION_TO_TOOL_ARTIFACT_TYPE: Record<string, ToolArtifactType> = {
   mdx: TOOL_ARTIFACT_TYPES.MARKDOWN,
   mmd: TOOL_ARTIFACT_TYPES.MERMAID,
   mermaid: TOOL_ARTIFACT_TYPES.MERMAID,
+  drawio: TOOL_ARTIFACT_TYPES.DRAWIO,
   txt: TOOL_ARTIFACT_TYPES.PLAIN_TEXT,
   // ODT has no rich HTML producer — it stays on the markdown-text path.
   odt: TOOL_ARTIFACT_TYPES.PLAIN_TEXT,
@@ -1000,6 +1027,7 @@ const MIME_TO_TOOL_ARTIFACT_TYPE: Record<string, ToolArtifactType> = {
   'application/vnd.react': TOOL_ARTIFACT_TYPES.REACT,
   'application/vnd.ant.react': TOOL_ARTIFACT_TYPES.REACT,
   'application/vnd.mermaid': TOOL_ARTIFACT_TYPES.MERMAID,
+  'application/vnd.drawio': TOOL_ARTIFACT_TYPES.DRAWIO,
   // Code MIME types — codeapi serves these via Content-Type for source
   // files (`text/x-python`, `text/x-typescript`, etc.) so a file whose
   // extension was stripped or renamed upstream still routes to CODE.

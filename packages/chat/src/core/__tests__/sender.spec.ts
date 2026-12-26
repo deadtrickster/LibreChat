@@ -64,6 +64,52 @@ describe('resolveSender', () => {
     );
   });
 
+  it('names a letibot session by its model, whatever label the endpoint carries', () => {
+    const config: TEndpointsConfig = {
+      letibot: { order: 0, userProvide: true, modelDisplayLabel: 'letibot' },
+    };
+    const session: TEndpointOption = {
+      endpoint: 'letibot',
+      endpointType: EModelEndpoint.custom,
+      model: 'artifacts@box1',
+    };
+    expect(resolveSender(session, config, modelSpecs)).toBe('artifacts@box1');
+    expect(resolveSender(session, undefined, undefined)).toBe('artifacts@box1');
+  });
+
+  it('treats an endpoint paired with a head-api as a letibot session under its own name', () => {
+    const config: TEndpointsConfig = {
+      head: { order: 0, userProvide: true, letibotPairing: true, modelDisplayLabel: 'Head' },
+    };
+    const session: TEndpointOption = {
+      endpoint: 'head',
+      endpointType: EModelEndpoint.custom,
+      model: 'notes@box1',
+      modelLabel: 'A preset label',
+      spec: 'fast-qwen',
+    };
+    expect(resolveSender(session, config, modelSpecs)).toBe('notes@box1');
+  });
+
+  it('falls back to the label chain when no letibot session is chosen yet', () => {
+    const config: TEndpointsConfig = {
+      letibot: { order: 0, userProvide: true, modelDisplayLabel: 'letibot' },
+    };
+    expect(resolveSender({ endpoint: 'letibot', model: '' }, config, undefined)).toBe('letibot');
+  });
+
+  it('leaves another custom endpoint on the label chain', () => {
+    const config: TEndpointsConfig = {
+      together: { order: 0, userProvide: false, modelDisplayLabel: 'Together' },
+    };
+    const option: TEndpointOption = {
+      endpoint: 'together',
+      endpointType: EModelEndpoint.custom,
+      model: 'Qwen/Qwen2.5-72B-Instruct',
+    };
+    expect(resolveSender(option, config, undefined)).toBe('Together');
+  });
+
   it('never reveals model or spec labels for agent conversations', () => {
     const option: TEndpointOption = {
       endpoint: EModelEndpoint.agents,

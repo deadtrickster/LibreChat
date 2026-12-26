@@ -4,6 +4,8 @@ export * from './bedrock';
 export * from './balance';
 export * from './config';
 export * from './clientLimits';
+/** The sidebar ranking's shared numbers: the new-chat band and its stored key. */
+export * from './importance';
 export * from './footer';
 export * from './theme';
 export * from './themes';
@@ -56,6 +58,10 @@ export * from './types/files';
 export * from './types/mcpServers';
 export * from './types/mutations';
 export * from './types/queries';
+export * from './push';
+export * from './selection';
+export * from './cad';
+export * from './mermaidSource';
 export * from './types/schedules';
 export * from './cadence';
 export * from './types/skills';
@@ -157,6 +163,12 @@ export * from './types/subscriptions';
 export * from './types/watches';
 
 export * from './subagentGraphs';
+export * from './types/social';
+export * from './personas';
+export * from './letibot';
+export * from './cards';
+export * from './letibotMedia';
+export * from './letibotRecover';
 
 export * from './codeSetup';
 
@@ -171,3 +183,7 @@ export * from './types/discord';
 export * from './protectionPolicy';
 
 export { discordKeyManifest, discordSignedManifest } from './discordEdge';
+export * from './operatorEdit';
+export * from './proposalSelectable';
+export * from './imageSelection';
+export * from './svgSelectable';

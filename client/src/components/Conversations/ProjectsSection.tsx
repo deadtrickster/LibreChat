@@ -54,6 +54,9 @@ import { ProjectIcon } from '~/components/Projects/icon';
 import { getSessionPrincipal } from '~/utils/session';
 import { withBasePath } from '~/utils/redirect';
 import { Collapse } from '~/components/ui';
+import LetibotSidebarProjects, {
+  useLetibotSidebarProjects,
+} from '~/components/Letibot/Projects/SidebarRows';
 import Convo from './Convo';
 import store from '~/store';
 
@@ -127,7 +130,7 @@ const ProjectRowSkeleton = () => (
 /** `cn` is what resolves the base utilities this variant overrides. */
 const iconButtonClassName = cn(
   buttonVariants({ variant: 'section-action', size: 'icon-xs' }),
-  'shrink-0 no-touch:opacity-0 no-touch:group-hover/section:opacity-100 no-touch:group-focus-within/section:opacity-100',
+  'shrink-0 max-lg:size-10 no-touch:opacity-0 no-touch:group-hover/section:opacity-100 no-touch:group-focus-within/section:opacity-100',
 );
 
 const noop = () => {};
@@ -623,6 +626,8 @@ const ProjectsSection = ({ toggleNav, isAuthenticated }: ProjectsSectionProps) =
   );
 
   const projects = useMemo(() => listedProjects(data), [data]);
+  /** The head's projects share this section with the chat folders: one place called Projects. */
+  const headProjects = useLetibotSidebarProjects();
 
   /** Bounds rendered sidebar rows even when a large payload or multi-page cache lands,
    *  while keeping the active project visible if it is in the loaded list. Shared projects get
@@ -711,7 +716,7 @@ const ProjectsSection = ({ toggleNav, isAuthenticated }: ProjectsSectionProps) =
   );
 
   const renderProjectsBody = () => {
-    if (isLoading && projects.length === 0) {
+    if (isLoading && projects.length === 0 && headProjects.length === 0) {
       if (cachedHint != null && cachedHint.count > 0) {
         return (
           <div data-testid="projects-section-loading" role="status" aria-busy="true">
@@ -739,30 +744,44 @@ const ProjectsSection = ({ toggleNav, isAuthenticated }: ProjectsSectionProps) =
     if (isError && projects.length === 0) {
       const errorStatus = getProjectErrorStatus(error);
       return (
-        <div
-          className="text-text-secondary min-h-theme-button-sm flex flex-wrap items-center gap-1 ps-2 text-xs"
-          data-testid="projects-section-error"
-          role="alert"
-        >
-          <span>
-            {errorStatus === 403
-              ? localize('com_ui_projects_permission_error')
-              : localize('com_ui_projects_load_error')}
-          </span>
-          <Button
-            type="button"
-            variant="ghost"
-            size="sm"
-            disabled={isFetching}
-            onClick={() => void refetch?.()}
+        <>
+          {headProjects.length > 0 && (
+            <ul className="m-0 flex list-none flex-col gap-1 p-0">
+              <LetibotSidebarProjects />
+            </ul>
+          )}
+          <div
+            className="text-text-secondary min-h-theme-button-sm flex flex-wrap items-center gap-1 ps-2 text-xs"
+            data-testid="projects-section-error"
+            role="alert"
           >
-            {localize('com_ui_retry')}
-          </Button>
-        </div>
+            <span>
+              {errorStatus === 403
+                ? localize('com_ui_projects_permission_error')
+                : localize('com_ui_projects_load_error')}
+            </span>
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              disabled={isFetching}
+              onClick={() => void refetch?.()}
+            >
+              {localize('com_ui_retry')}
+            </Button>
+          </div>
+        </>
       );
     }
 
     if (projects.length === 0) {
+      if (headProjects.length > 0) {
+        return (
+          <ul className="m-0 flex list-none flex-col gap-1 p-0">
+            <LetibotSidebarProjects />
+          </ul>
+        );
+      }
       return <EmptyState icon={ProjectIcon} title={localize('com_ui_no_projects')} />;
     }
 
@@ -779,6 +798,7 @@ const ProjectsSection = ({ toggleNav, isAuthenticated }: ProjectsSectionProps) =
             onDelete={openDeleteDialog}
           />
         ))}
+        <LetibotSidebarProjects />
         {hasMore && (
           <li className="list-none">
             <Button
@@ -796,18 +816,22 @@ const ProjectsSection = ({ toggleNav, isAuthenticated }: ProjectsSectionProps) =
     );
   };
 
+
   if (!isAuthenticated) {
     return null;
   }
 
   return (
-    <div className="group/section flex flex-col px-3 pt-3 text-sm">
-      <div className="flex h-8 w-full items-center pe-1">
+    <div data-testid="sidebar-projects-section" className="group/section flex flex-col px-3 pt-3 text-sm">
+      <div className="flex h-8 w-full items-center pe-1 max-md:h-10">
         <button
           ref={sectionToggleRef}
           type="button"
           onClick={() => setIsExpanded(!isExpanded)}
-          className={cn(buttonVariants({ variant: 'section-header' }), 'group min-w-0 flex-1')}
+          className={cn(
+            buttonVariants({ variant: 'section-header' }),
+            'group min-w-0 flex-1 max-md:min-h-10',
+          )}
           aria-expanded={isExpanded}
         >
           <span className="truncate select-none">{localize('com_ui_projects')}</span>

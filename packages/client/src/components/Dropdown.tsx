@@ -129,8 +129,10 @@ const Dropdown: React.FC<DropdownProps> = ({
   /** Inside an `OGDialog`, the first Escape closes the list and the dialog stays open. */
   useHeldEscape(selectProps);
 
+  /** `''` is a value like any other when an option carries it: the speech Language list stores
+   * auto-detect as `''`, and reading that as "nothing chosen" drew a blank trigger. */
   const getOptionObject = (val: string | undefined): Option | undefined => {
-    if (val == null || val === '') {
+    if (val == null) {
       return undefined;
     }
     return options
@@ -140,11 +142,8 @@ const Dropdown: React.FC<DropdownProps> = ({
   };
 
   const getOptionLabel = (currentValue: string | undefined) => {
-    if (currentValue == null || currentValue === '') {
-      return '';
-    }
     const option = getOptionObject(currentValue);
-    return option ? option.label : currentValue;
+    return option ? option.label : (currentValue ?? '');
   };
 
   const matches = useMemo(() => {
@@ -208,7 +207,7 @@ const Dropdown: React.FC<DropdownProps> = ({
         store={selectProps}
         disabled={disabled}
         className={cn(
-          'border-border-control text-text-primary hover:bg-surface-hover popup-open:bg-surface-hover min-h-theme-target min-w-theme-target duration-theme-fast relative inline-flex items-center justify-between border bg-transparent py-2 text-sm transition-colors ease-out motion-reduce:transition-none',
+          'border-border-control text-text-primary hover:bg-surface-hover popup-open:bg-surface-hover min-h-theme-target min-w-theme-target duration-theme-fast touch:min-h-10 relative inline-flex items-center justify-between border bg-transparent py-2 text-sm transition-colors ease-out motion-reduce:transition-none',
           /** A field-variant trigger keeps the field ink from `fieldControl` in every state. */
           variant !== 'field' && [
             shapeClasses[shape],

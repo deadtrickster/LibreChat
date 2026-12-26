@@ -1,6 +1,10 @@
 export const COLLAPSED_WIDTH = 52;
 export const LABELED_WIDTH = 224;
 export const EXPANDED_MIN = 362;
+/** A panel that is a page of its own (a project's sessions, form and board) opens at least this
+ *  wide on a desktop, still capped at 40% of the viewport. */
+export const WIDE_PANEL_MIN = 560;
+export const WIDE_PANELS: readonly string[] = ['letibot-projects'];
 
 /**
  * How much of the viewport the mobile drawer covers.

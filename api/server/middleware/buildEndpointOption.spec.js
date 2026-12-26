@@ -874,3 +874,64 @@ describe('buildEndpointOption - enforced server continuations', () => {
     },
   );
 });
+
+describe('buildEndpointOption - shared conversation selection', () => {
+  it('runs the turn with the shared model, not the sender’s local copy', async () => {
+    mockGetEndpointsConfig.mockResolvedValue({
+      MyEndpoint: { type: EModelEndpoint.custom },
+    });
+    const req = {
+      ...createReq(
+        { endpoint: 'MyEndpoint', endpointType: EModelEndpoint.custom, model: 'stale-model' },
+        { modelSpecs: null },
+      ),
+      baseUrl: '/api/agents/chat',
+    };
+    req.collab = {
+      conversationId: 'shared-1',
+      selection: { endpoint: 'MyEndpoint', endpointType: EModelEndpoint.custom, model: 'theirs' },
+    };
+    const res = createRes();
+    const next = jest.fn();
+
+    await buildEndpointOption(req, res, next);
+
+    expect(next).toHaveBeenCalled();
+    expect(mockAgentBuildOptions).toHaveBeenCalledWith(
+      req,
+      'MyEndpoint',
+      expect.objectContaining({ model: 'theirs' }),
+      EModelEndpoint.custom,
+    );
+    expect(req.body.model).toBe('theirs');
+  });
+
+  it('clears a selection field the shared conversation does not have', async () => {
+    mockGetEndpointsConfig.mockResolvedValue({
+      MyEndpoint: { type: EModelEndpoint.custom },
+    });
+    const req = {
+      ...createReq(
+        {
+          endpoint: 'MyEndpoint',
+          endpointType: EModelEndpoint.custom,
+          model: 'theirs',
+          promptPrefix: 'stale prefix',
+        },
+        { modelSpecs: null },
+      ),
+      baseUrl: '/api/agents/chat',
+    };
+    req.collab = {
+      conversationId: 'shared-1',
+      selection: { endpoint: 'MyEndpoint', endpointType: EModelEndpoint.custom, model: 'theirs' },
+    };
+    const res = createRes();
+    const next = jest.fn();
+
+    await buildEndpointOption(req, res, next);
+
+    expect(next).toHaveBeenCalled();
+    expect(mockAgentBuildOptions.mock.calls.at(-1)[2].promptPrefix).toBeUndefined();
+  });
+});

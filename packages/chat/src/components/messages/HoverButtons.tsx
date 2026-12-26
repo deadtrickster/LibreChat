@@ -1,5 +1,5 @@
 import React, { useState, useMemo, useCallback, useContext, memo } from 'react';
-import { Copy, Check, Trash2 } from 'lucide';
+import { Copy, Check, Trash2, RotateCcw } from 'lucide';
 import {
   getSpeechText,
   findMessageById,
@@ -7,6 +7,13 @@ import {
   isRetiredEndpoint,
 } from 'librechat-data-provider';
 import {
+  ContentTypes,
+  getSpeechText,
+  findMessageById,
+  isUserInitiatedCompaction,
+} from 'librechat-data-provider';
+import {
+  cn,
   Button,
   EditIcon,
   MorphIcon,
@@ -151,7 +158,14 @@ export const HoverButton: NamedExoticComponent<HoverButtonProps> = memo(
 HoverButton.displayName = 'HoverButton';
 
 type ToolbarIcons = Record<
-  'copy' | 'copied' | 'edit' | 'regenerate' | 'regenerating' | 'continue' | 'delete',
+  | 'copy'
+  | 'copied'
+  | 'edit'
+  | 'regenerate'
+  | 'regenerating'
+  | 'resend'
+  | 'continue'
+  | 'delete',
   ReactNode
 >;
 
@@ -181,9 +195,15 @@ function getToolbarIcons(): ToolbarIcons {
         <RegenerateIcon size="19" />
       </span>
     ),
+    resend: <MorphIcon icon={RotateCcw} size="1.1875rem" />,
     continue: <ContinueIcon className="size-4.75" />,
   };
   return toolbarIcons;
+}
+
+/** Whether a reply holds an error part: how an agent turn records its failure. */
+export function hasErrorPart(message: TMessage): boolean {
+  return (message.content ?? []).some((part) => part?.type === ContentTypes.ERROR);
 }
 
 /** What the toolbar takes from the pane's chat contract, beside what its row passes it. */
@@ -378,13 +398,22 @@ const Toolbar: NamedExoticComponent<MessageToolbarProps> = memo(function Toolbar
     return null;
   }
 
-  const { isCreatedByUser, error } = message;
+  const { isCreatedByUser } = message;
+  /** An agent turn fails as an error part rather than an error row; both are a failed reply,
+   *  whose card carries its own "Try again", so it offers no rating, rerun or fork. */
+  const error = message.error === true || hasErrorPart(message);
   const isSubagentThreadReadOnly = conversation.subagentThread != null;
   let deleteReason: string | undefined;
   if (isSubagentThreadReadOnly || conversation.messageDeletionLocked)
     deleteReason = localize('com_ui_delete_message_agent_thread');
   else if (covered) deleteReason = localize('com_ui_delete_message_compacted');
   const threadReadOnly = isSubagentThreadReadOnly || readOnly || retired;
+  /** A prompt re-runs in place: the same user message gets a new answer, so no copy of it is
+   *  saved. A chat's event row is nobody's prompt and never offers it. */
+  const isEventRow =
+    (message.metadata as { collabSystem?: unknown } | undefined)?.collabSystem != null;
+  const resendOffered =
+    isCreatedByUser === true && !isEventRow && !isEditing && !threadReadOnly && !hideEditButton;
   const icons = getToolbarIcons();
   const canFork =
     !retired &&
@@ -453,7 +482,15 @@ const Toolbar: NamedExoticComponent<MessageToolbarProps> = memo(function Toolbar
   const revealOnHover = !isLast && !playground;
 
   return (
-    <div className="group visible flex justify-center gap-0.5 self-end focus-within:outline-hidden lg:justify-start">
+    /* A row that wraps keeps its own edge: a prompt's actions under the bubble's end, an answer's
+       under its text, never a lone icon centred on a second line. The negative margin lines the
+       first icon up with the text rather than its touch target's edge. */
+    <div
+      className={cn(
+        'group visible flex gap-0.5 self-end focus-within:outline-hidden max-md:flex-wrap',
+        isCreatedByUser === true ? 'justify-end max-md:-me-2' : 'justify-start max-md:-ms-2',
+      )}
+    >
       {/* Text to Speech */}
       {!renderPlaygroundGap && !error && !isActiveStreamingMessage && speechText.length > 0 && (
         <MessageAudioSlot
@@ -468,14 +505,16 @@ const Toolbar: NamedExoticComponent<MessageToolbarProps> = memo(function Toolbar
               icon={props.icon}
               isActive={props.isActive}
               isLast={isLast}
-              dataTestId={isLast && !isCreatedByUser ? 'read-aloud-button' : undefined}
+              dataTestId={
+                props.dataTestId ?? (isLast && !isCreatedByUser ? 'read-aloud-button' : undefined)
+              }
             />
           )}
         />
       )}
 
-      {/* Copy Button */}
-      {!isActiveStreamingMessage && !withheld.has('copy') && (
+      {/* Copy Button: a failed reply with nothing to copy offers none rather than a grey one. */}
+      {!isActiveStreamingMessage && !withheld.has('copy') && !(error && !canCopy) && (
         <HoverButton
           onClick={handleCopy}
           title={
@@ -527,6 +566,7 @@ const Toolbar: NamedExoticComponent<MessageToolbarProps> = memo(function Toolbar
         !threadReadOnly &&
         regenerateOffered &&
         !isActiveStreamingMessage &&
+        !error &&
         !withheld.has('regenerate') && (
           <HoverButton
             onClick={onRegenerate}
@@ -538,6 +578,18 @@ const Toolbar: NamedExoticComponent<MessageToolbarProps> = memo(function Toolbar
             dataTestId={isLast ? 'regenerate-generation-button' : undefined}
           />
         )}
+
+      {/* Resend: concealed, not unmounted, while a run is in flight, for the reason above. */}
+      {!renderPlaygroundGap && resendOffered && !withheld.has('regenerate') && (
+        <HoverButton
+          onClick={onRegenerate}
+          title={localize('com_ui_resend_prompt')}
+          icon={icons.resend}
+          isLast={isLast}
+          concealed={isSubmitting || hasPendingTurn}
+          dataTestId="resend-prompt-button"
+        />
+      )}
 
       {/* Continue Button */}
       {!renderPlaygroundGap &&

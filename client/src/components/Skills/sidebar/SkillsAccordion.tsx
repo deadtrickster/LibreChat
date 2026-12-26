@@ -30,7 +30,7 @@ export default function SkillsAccordion() {
     );
   }
   return (
-    <div className="flex h-full w-full flex-col overflow-hidden">
+    <div data-testid="skills-panel" className="flex h-full w-full flex-col overflow-hidden">
       <SkillsSidePanel className="min-h-0 flex-1 border-e-0" />
       {user?.role === SystemRoles.ADMIN && !workspace && (
         <PanelFooter>

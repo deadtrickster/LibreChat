@@ -149,7 +149,10 @@ describe('ToolGroupBody', () => {
           lastContentIdx,
         }),
       );
-      expect(screen.getByRole('button', { name: label })).toHaveAttribute('aria-expanded', 'false');
+      expect(screen.getByRole('button', { name: new RegExp(`^${label}`) })).toHaveAttribute(
+        'aria-expanded',
+        'false',
+      );
       expect(screen.queryByTestId('streaming-thought-peek') != null).toBe(streaming);
     },
   );
@@ -193,9 +196,29 @@ describe('ToolGroupBody', () => {
     expect(rows?.children).toHaveLength(2);
     expect(rows?.firstElementChild).toContainElement(screen.getByText('Supplied tool'));
     expect(rows?.lastElementChild).toContainElement(
-      screen.getByRole('button', { name: 'Finished thoughts' }),
+      screen.getByRole('button', { name: 'Finished thoughts: Readable thought' }),
     );
     expect(renderPart).toHaveBeenCalledTimes(1);
-    expect(screen.getByText('Readable thought')).toBeInTheDocument();
+    expect(screen.getAllByText('Readable thought').length).toBeGreaterThan(0);
+  });
+
+  it('shows a settled thought by its first sentence, muted, and a live one by its label', () => {
+    const parts = [
+      {
+        part: thought('**Planning the search**\nI want the newest manual. Then the page.'),
+        idx: 2,
+      },
+    ];
+    const { rerender } = render(reasoningBody({ parts, lastContentIdx: 2 }));
+    const preview = screen.getByTestId('thought-preview');
+    expect(preview).toHaveTextContent('Planning the search');
+    expect(preview).toHaveClass('text-text-tertiary');
+    expect(
+      screen.getByRole('button', { name: 'Finished thoughts: Planning the search' }),
+    ).toBeInTheDocument();
+
+    rerender(reasoningBody({ parts, isSubmitting: true, isLast: true, lastContentIdx: 2 }));
+    expect(screen.queryByTestId('thought-preview')).toBeNull();
+    expect(screen.getByRole('button', { name: 'Thinking now' })).toBeInTheDocument();
   });
 });

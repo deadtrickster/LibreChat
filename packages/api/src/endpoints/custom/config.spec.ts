@@ -361,6 +361,24 @@ describe('loadCustomEndpointsConfig: nativeWebSearch', () => {
   });
 });
 
+describe('loadCustomEndpointsConfig – letibot pairing flag', () => {
+  it('serves letibotPairing to the client when the endpoint sets it', () => {
+    const config = loadCustomEndpointsConfig([
+      { ...baseEndpoint, name: 'letibot', letibotPairing: true },
+    ] as unknown as TCustomEndpoints);
+
+    expect(config?.['letibot']?.letibotPairing).toBe(true);
+  });
+
+  it('leaves the flag off an endpoint that does not set it', () => {
+    const config = loadCustomEndpointsConfig([
+      { ...baseEndpoint, name: 'Gateway' },
+    ] as unknown as TCustomEndpoints);
+
+    expect(config?.['Gateway']).not.toHaveProperty('letibotPairing');
+  });
+});
+
 describe('resolveServedCustomEndpoints', () => {
   const endpoints = [
     { ...baseEndpoint, name: 'Ollama', iconURL: 'first.png' },

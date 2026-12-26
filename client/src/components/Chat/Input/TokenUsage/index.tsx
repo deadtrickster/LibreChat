@@ -15,6 +15,8 @@ import useCompactConversation, { supportsCompaction } from '~/hooks/Chat/useComp
 import { useGetLangfuseSessionLinkQuery, useGetStartupConfig } from '~/data-provider';
 import useTokenUsage from '~/hooks/Chat/useTokenUsage';
 import { contextBreakdownExpandedAtom } from './store';
+import { isLetibotChat } from '~/components/Letibot/Verbs';
+import LetibotTokenUsage from './Letibot';
 import { formatTokens } from '~/utils';
 import { useLocalize } from '~/hooks';
 
@@ -148,9 +150,19 @@ function TokenUsageIndicator({
             aria-valuemax={hasMax ? view.maxTokens : undefined}
             aria-valuenow={view.usedTokens}
             aria-label={localize('com_ui_context_usage')}
-            className="flex size-5 shrink-0 items-center justify-center"
+            className="flex shrink-0 items-center justify-center gap-1"
           >
             <Gauge percent={view.percent} indeterminate={hasContext && !hasMax} />
+            {/* The number beside the ring: a bare ring read as a spinner. */}
+            {hasContext && (
+              <span
+                aria-hidden="true"
+                data-testid="token-usage-value"
+                className="text-text-secondary text-xs font-normal tabular-nums"
+              >
+                {hasMax ? `${Math.round(view.percent)}%` : formatTokens(view.usedTokens)}
+              </span>
+            )}
           </span>
         )
       }
@@ -179,6 +191,12 @@ const TokenUsage = memo(function TokenUsage(props: TokenUsageProps) {
    *  indicator and fire the token-config query on first load */
   if (startupConfig == null) {
     return null;
+  }
+  /* A letibot session keeps its own context: its ring is head-api's, never this chat's estimate. */
+  if (isLetibotChat(props.conversation?.endpoint)) {
+    return startupConfig.interface?.contextUsage === false ? null : (
+      <LetibotTokenUsage conversation={props.conversation} />
+    );
   }
   if (startupConfig.interface?.contextUsage === false) {
     return null;

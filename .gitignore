@@ -207,3 +207,7 @@ scripts/activity-labels/results/
 
 # Mutation testing sandboxes
 .stryker-tmp/
+/e2e/staging-report/
+
+# The staging mock's own tests import server.py, which leaves byte code beside it
+__pycache__/

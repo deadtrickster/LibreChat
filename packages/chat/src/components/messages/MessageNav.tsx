@@ -430,6 +430,9 @@ const MessageRibs = memo(function MessageRibs({
 });
 
 /** Built on call: this module must not read `@librechat/client` while it loads. */
+/** The rail's two chevrons, its two ends and their gaps: with less room than this it is not drawn. */
+const NAV_MIN_HEIGHT_REM = 9;
+
 const chevronButtonClasses = (): string =>
   cn(
     'pointer-events-auto -me-1 rounded-md p-0.5 text-text-tertiary opacity-40 transition-reveal duration-300 motion-reduce:transition-none high-contrast:opacity-50',
@@ -438,6 +441,8 @@ const chevronButtonClasses = (): string =>
     'group-hover/nav:hover:text-text-primary',
     'group-hover/nav:disabled:opacity-30 group-focus-within/nav:disabled:opacity-30',
     'focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-border-xheavy',
+    /* A finger needs a 40px box up to the tablet width; the glyph keeps its size. */
+    'max-lg:inline-flex max-lg:min-h-10 max-lg:min-w-10 max-lg:items-center max-lg:justify-center',
     disabledInkClasses,
   );
 
@@ -729,19 +734,41 @@ function MessageNav({
       const startScroll = container.scrollTop;
       const start = performance.now();
 
+      /** The reader's own scroll wins over the jump: without this the remaining
+       *  frames write the jump back over a wheel or a swipe made mid-flight. */
+      const userScrollEvents = ['wheel', 'touchstart', 'keydown'] as const;
+      const stop = () => {
+        for (const type of userScrollEvents) {
+          container.removeEventListener(type, onUserScroll);
+        }
+      };
+      const onUserScroll = () => {
+        if (token === scrollTokenRef.current) {
+          scrollTokenRef.current++;
+        }
+        stop();
+      };
+      for (const type of userScrollEvents) {
+        container.addEventListener(type, onUserScroll, { passive: true });
+      }
+
       const step = (now: number) => {
         if (token !== scrollTokenRef.current) {
+          stop();
           return;
         }
         const progress = Math.min(1, (now - start) / SCROLL_DURATION);
         const current = resolveEntryEl(id);
         if (!current) {
+          stop();
           return;
         }
         const clamped = computeTargetScroll(container, current, scrollMargin);
         container.scrollTop = startScroll + (clamped - startScroll) * easeOutCubic(progress);
         if (progress < 1) {
           requestAnimationFrame(step);
+        } else {
+          stop();
         }
       };
 
@@ -1786,7 +1813,39 @@ function MessageNav({
     return () => document.removeEventListener('keydown', onKeyDown);
   }, [focusNav]);
 
-  if (messageEntries.length < 3) {
+  /* The rail keeps to the band between the header and the transcript's foot. Where that band is
+     shorter than the rail's ends it is not drawn, rather than drawn over the header's controls. */
+  const [cramped, setCramped] = useState(false);
+  const hasNav = messageEntries.length >= 3;
+  useLayoutEffect(() => {
+    const area = navRef.current?.parentElement;
+    if (!hasNav || area == null || typeof ResizeObserver === 'undefined') {
+      return;
+    }
+    const length = (value: string) => {
+      const parsed = parseFloat(value);
+      return Number.isFinite(parsed) ? parsed : 0;
+    };
+    const check = () => {
+      const nav = navRef.current;
+      if (nav == null) {
+        return;
+      }
+      const style = getComputedStyle(nav);
+      const rem = length(getComputedStyle(document.documentElement).fontSize) || 16;
+      if (area.clientHeight === 0) {
+        return;
+      }
+      const room = area.clientHeight - length(style.top) - length(style.bottom);
+      setCramped(room < NAV_MIN_HEIGHT_REM * rem);
+    };
+    check();
+    const observer = new ResizeObserver(check);
+    observer.observe(area);
+    return () => observer.disconnect();
+  }, [hasNav]);
+
+  if (!hasNav) {
     return null;
   }
 
@@ -1823,9 +1882,13 @@ function MessageNav({
       ref={navRef}
       aria-label={localize('com_ui_message_nav')}
       aria-keyshortcuts="Shift+Alt+M"
+      data-cramped={cramped || undefined}
       className={cn(
-        'group/nav pointer-events-none absolute inset-e-2 top-1/2 z-40 hidden max-h-[min(24rem,calc(100%-2rem))]',
-        '-translate-y-1/2 flex-col items-end gap-1.5 px-1.5 py-2 md:flex',
+        /* Centred in the band under the header (and the island's band) and over the transcript's
+           foot, never above it: on a short screen the rail shrinks its ribs, not its top. */
+        'group/nav pointer-events-none absolute inset-e-2 top-[calc(3.5rem+var(--card-island-h,0px))] bottom-4 z-40 my-auto h-fit',
+        'max-h-[min(24rem,calc(100%-4.5rem-var(--card-island-h,0px)))] flex-col items-end gap-1.5 px-1.5 py-2',
+        cramped ? 'hidden' : 'hidden md:flex',
       )}
     >
       <button

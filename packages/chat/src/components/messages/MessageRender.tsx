@@ -8,7 +8,7 @@ import { areMessageFieldsEqual, isSameTailRelation } from '../../react/messages/
 import { getHeaderPrefixForScreenReader, getMessageAriaLabel } from './labels';
 import useContentMetadata from '../../react/messages/useContentMetadata';
 import { useUserTurnAuthor } from '../../react/messages/author';
-import { parseWakeupMessage } from '../../core/parts/wakeup';
+import { parseWakeupMessage, collabSystemLine } from '../../core/parts/wakeup';
 import { useMessagesHost } from '../../react/messages/host';
 import { hasEventOrigin } from '../../core/parts/origin';
 import { renderMessageIcon } from '../icons/MessageIcon';
@@ -130,8 +130,10 @@ const MessageRender: NamedExoticComponent<MessageRenderProps> = memo(function Me
       iconURL: msg?.iconURL,
       modelLabel: messageLabel,
       isCreatedByUser: msg?.isCreatedByUser,
+      author: msg?.author,
     }),
     [
+      msg?.author,
       messageLabel,
       conversation?.endpoint,
       conversation?.model,
@@ -144,6 +146,14 @@ const MessageRender: NamedExoticComponent<MessageRenderProps> = memo(function Me
 
   const { hasParallelContent } = useContentMetadata(msg);
   const wakeupDisplay = useMemo(() => parseWakeupMessage(msg), [msg]);
+  /** A shared chat's event row ("Alex switched the model: A → B"): a small system row with its
+   * time on it, and no actions: nothing in it is for editing, forking or reading aloud. */
+  const isCollabSystem =
+    (msg?.metadata as { collabSystem?: unknown } | undefined)?.collabSystem != null;
+  const collabSystem = useMemo(
+    () => (isCollabSystem ? collabSystemLine(msg) : null),
+    [isCollabSystem, msg],
+  );
   const messageId = msg?.messageId ?? '';
   const messageContextValue = useMemo(
     () => ({
@@ -180,6 +190,7 @@ const MessageRender: NamedExoticComponent<MessageRenderProps> = memo(function Me
   } else if (wakeupDisplay != null && subagentWakeup == null && !edit) {
     systemLabel = localize('com_ui_system_event');
   }
+  const systemLine = isCollabSystem ? collabSystem || localize('com_ui_system_event') : null;
 
   return (
     <Row
@@ -215,43 +226,47 @@ const MessageRender: NamedExoticComponent<MessageRenderProps> = memo(function Me
       hasParallelContent={hasParallelContent}
       fullWidth={maximizeChatSpace}
       isEditing={edit}
-      systemLabel={systemLabel}
+      systemTime={isCollabSystem}
+      systemLabel={systemLine ?? systemLabel}
       footer={
-        <MessageFooter
-          index={index}
-          isSubmitting={isSubmitting}
-          isLatestMessage={isLatestMessage}
-          isCreatedByUser={msg.isCreatedByUser}
-          isUserSide={isUserSide}
-          siblingsLast={isUserSide}
-          siblingIdx={siblingIdx}
-          siblingCount={siblingCount}
-          setSiblingIdx={setSiblingIdx}
-          toolbar={
-            <HoverButtons
-              index={index}
-              isEditing={edit}
-              message={msg}
-              enterEdit={enterEdit}
-              conversation={conversation ?? null}
-              regenerate={handleRegenerateMessage}
-              copyToClipboard={copyToClipboard}
-              getCanCopy={getCanCopy}
-              handleContinue={handleContinue}
-              latestMessageId={latestMessageId}
-              getLatestMessageId={getLatestMessageId}
-              handleFeedback={handleFeedback}
-              isLast={isLast}
-            />
-          }
-        />
+        systemLine != null ? null : (
+          <MessageFooter
+            index={index}
+            isSubmitting={isSubmitting}
+            isLatestMessage={isLatestMessage}
+            isCreatedByUser={msg.isCreatedByUser}
+            isUserSide={isUserSide}
+            siblingsLast={isUserSide}
+            siblingIdx={siblingIdx}
+            siblingCount={siblingCount}
+            setSiblingIdx={setSiblingIdx}
+            toolbar={
+              <HoverButtons
+                index={index}
+                isEditing={edit}
+                message={msg}
+                enterEdit={enterEdit}
+                conversation={conversation ?? null}
+                regenerate={handleRegenerateMessage}
+                copyToClipboard={copyToClipboard}
+                getCanCopy={getCanCopy}
+                handleContinue={handleContinue}
+                latestMessageId={latestMessageId}
+                getLatestMessageId={getLatestMessageId}
+                handleFeedback={handleFeedback}
+                isLast={isLast}
+              />
+            }
+          />
+        )
       }
     >
       <MessageContext.Provider value={messageContextValue}>
         {event && <EventOrigin message={msg} agentId={conversation?.agent_id} />}
-        {!event && showOwnerText && host.renderPrivateText({ message: msg })}
+        {!event && systemLine == null && showOwnerText && host.renderPrivateText({ message: msg })}
         {!event &&
           !showOwnerText &&
+          systemLine == null &&
           (wakeupDisplay != null && !edit
             ? (host.renderWakeup ?? renderWakeup)({
                 display: wakeupDisplay,
@@ -271,6 +286,11 @@ const MessageRender: NamedExoticComponent<MessageRenderProps> = memo(function Me
                 siblingIdx: siblingIdx ?? 0,
                 setSiblingIdx: setSiblingIdx ?? (() => ({})),
               }))}
+        {systemLine == null &&
+          wakeupDisplay == null &&
+          !edit &&
+          msg.isCreatedByUser === true &&
+          host.renderUnanswered?.({ message: msg })}
       </MessageContext.Provider>
     </Row>
   );

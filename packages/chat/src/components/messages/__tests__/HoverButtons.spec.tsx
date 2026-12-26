@@ -47,10 +47,11 @@ function renderButtons(
   overrides: Partial<MessagesHost> = {},
   isSubmitting = false,
   readOnly = false,
-  message = answer,
+  message: TMessage = answer,
   displayed: typeof conversation & { messageDeletionLocked?: boolean } = conversation,
   wrapper?: React.ComponentType<PropsWithChildren>,
   isLast = true,
+  regenerate: () => void = jest.fn(),
 ) {
   const chat = { index: 0, isSubmitting, readOnly } as ChatContract;
   return render(
@@ -63,11 +64,11 @@ function renderButtons(
           message={message}
           conversation={displayed}
           enterEdit={jest.fn()}
-          regenerate={jest.fn()}
+          regenerate={regenerate}
           handleContinue={jest.fn()}
           copyToClipboard={jest.fn()}
           getCanCopy={() => true}
-          latestMessageId={answer.messageId}
+          latestMessageId={message.messageId}
         />
       </MessagesHostProvider>
     </ChatContext.Provider>,
@@ -468,5 +469,63 @@ describe('HoverButtons', () => {
       expect(renders).toHaveBeenCalledTimes(2);
       expect(screen.queryByTestId('regenerate-generation-button')).toBeNull();
     });
+  });
+
+  it('offers Resend on a prompt, which re-runs that same message', () => {
+    const regenerate = jest.fn();
+    renderButtons(
+      { useGetMessages: () => () => [question, answer] },
+      false,
+      false,
+      question,
+      conversation,
+      undefined,
+      true,
+      regenerate,
+    );
+
+    const resend = screen.getByTestId('resend-prompt-button');
+    expect(resend).toHaveAccessibleName('Resend this prompt');
+    resend.click();
+    expect(regenerate).toHaveBeenCalledTimes(1);
+  });
+
+  it('offers no Resend on an answer', () => {
+    renderButtons({ useGetMessages: () => () => [question, answer] });
+
+    expect(screen.queryByTestId('resend-prompt-button')).toBeNull();
+  });
+
+  it('offers no Resend on a model switch row', () => {
+    const row = {
+      ...question,
+      messageId: 'event-1',
+      text: 'Kid switched the model: Model A → Model B',
+      metadata: { collabSystem: { kind: 'model' } },
+    } as TMessage;
+    renderButtons({ useGetMessages: () => () => [question, row] }, false, false, row);
+
+    expect(screen.queryByTestId('resend-prompt-button')).toBeNull();
+  });
+
+  it('conceals Resend while the pane is generating', () => {
+    const regenerate = jest.fn();
+    renderButtons(
+      { useGetMessages: () => () => [question] },
+      true,
+      false,
+      { ...question },
+      conversation,
+      undefined,
+      true,
+      regenerate,
+    );
+
+    const resend = screen.queryByTestId('resend-prompt-button');
+    if (resend != null) {
+      expect(resend).toHaveAttribute('data-concealed', 'true');
+      resend.click();
+    }
+    expect(regenerate).not.toHaveBeenCalled();
   });
 });

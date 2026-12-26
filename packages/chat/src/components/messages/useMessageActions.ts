@@ -119,7 +119,12 @@ export default function useMessageActions(props: TMessageActions): MessageAction
 
   const messageLabel = useMemo(() => {
     if (message?.isCreatedByUser === true) {
+      if (message.author != null && message.author.id !== user?.id) {
+        return message.author.name;
+      }
       return usernameDisplay ? (user?.name ?? '') || user?.username : localize('com_user_message');
+    } else if (message?.metadata?.personaId != null && message.sender) {
+      return message.sender;
     } else if (agent) {
       return agent.name ?? 'Assistant';
     } else {

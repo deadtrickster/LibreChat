@@ -1,6 +1,6 @@
 import { Fragment, memo, useMemo, useRef, useState, useCallback } from 'react';
 import { useLocalize } from '@librechat/client';
-import type { TFile, TMessage } from 'librechat-data-provider';
+import type { TAttachment, TFile, TMessage } from 'librechat-data-provider';
 import type { MouseEvent, NamedExoticComponent } from 'react';
 import { hydrateFileDeliveryMetadata, usesImagePreview } from '../../core/files';
 import { renderImage as defaultRenderImage } from '../renderers';
@@ -8,6 +8,7 @@ import { parseImageDimensions } from '../../core/dimensions';
 import FileContainer from '../composer/files/FileContainer';
 import { getCachedPreview } from '../../core/previewCache';
 import { useMessagePartsHost } from '../../react/host';
+import { useFilesHost } from '../../react/files';
 
 type FilesProps = {
   files?: TMessage['files'];
@@ -25,6 +26,7 @@ const MessageFiles: NamedExoticComponent<FilesProps> = memo(function MessageFile
     renderFilePreview,
     renderImage = defaultRenderImage,
   } = useMessagePartsHost();
+  const { classifyUpload, renderAttachmentArtifact } = useFilesHost();
   const fileMap = useFileMap();
   const { shareId } = useShare();
   const hydratedFiles = useMemo(
@@ -46,22 +48,33 @@ const MessageFiles: NamedExoticComponent<FilesProps> = memo(function MessageFile
 
   return (
     <>
-      {otherFiles.map((file) => (
-        <FileContainer
-          key={file.file_id}
-          file={file}
-          buttonClassName="border-surface-user-message max-w-full bg-transparent"
-          containerClassName="max-w-full"
-          onClick={(event) => {
-            if (onOpen) {
-              onOpen(file, event);
-              return;
-            }
-            trigger.current = event.currentTarget;
-            setSelectedFile(file);
-          }}
-        />
-      ))}
+      {otherFiles.map((file) => {
+        /* A file the host has an inline viewer for (a 3D model) is a card, not a chip. */
+        const artifact = classifyUpload(file);
+        if (artifact != null) {
+          return (
+            <Fragment key={file.file_id}>
+              {renderAttachmentArtifact({ attachment: file as TAttachment, artifact })}
+            </Fragment>
+          );
+        }
+        return (
+          <FileContainer
+            key={file.file_id}
+            file={file}
+            buttonClassName="border-surface-user-message max-w-full bg-transparent"
+            containerClassName="max-w-full"
+            onClick={(event) => {
+              if (onOpen) {
+                onOpen(file, event);
+                return;
+              }
+              trigger.current = event.currentTarget;
+              setSelectedFile(file);
+            }}
+          />
+        );
+      })}
       {imageFiles.map((file) => {
         const dims = parseImageDimensions(file.width, file.height);
         /** The picture the sender's own browser already holds. The server's address for the same
@@ -78,6 +91,7 @@ const MessageFiles: NamedExoticComponent<FilesProps> = memo(function MessageFile
               height: dims?.height,
               width: dims?.width,
               altText: file.filename ?? localize('com_ui_attached_image'),
+              ...(file.file_id ? { fileId: file.file_id } : {}),
             })}
           </Fragment>
         );

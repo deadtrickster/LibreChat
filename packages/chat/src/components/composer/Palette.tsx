@@ -1472,7 +1472,17 @@ function Palette({
               render={
                 <TooltipAnchor
                   description={disclosureLabel}
-                  render={<IconButton label={disclosureLabel} size="md" shape="theme" />}
+                  /* A phone, a tablet or a landscape phone needs a 44px target. The negative margin
+                     gives back the 8px the row reserved, so the composer does not move and the
+                     wrapper's highlight keeps its size; the extra 4px each side falls in the row's gap. */
+                  render={
+                    <IconButton
+                      label={disclosureLabel}
+                      size="md"
+                      shape="theme"
+                      className="max-lg:-m-1 max-lg:size-11"
+                    />
+                  }
                 />
               }
               data-testid="composer-palette-button"

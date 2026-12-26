@@ -36,6 +36,7 @@ export * from './code';
 export * from './markdown';
 export * from './clipboard';
 export {
+  SERVED_PATH_PATTERN,
   buildFilesByName,
   resolveInlineMedia,
   resolveSandboxLink,
@@ -78,3 +79,5 @@ export * from './apps';
 export { isImageURL, getIconEndpoint, resolveProviderIcon, resolveFallbackProvider } from './icons';
 export type { ProviderIconParams, ProviderIconResolution } from './icons';
 export * from './same';
+export { StreamPacer, fenceSafeCut, DEFAULT_PACER_CONFIG } from './stream/pacer';
+export type { PacerConfig } from './stream/pacer';

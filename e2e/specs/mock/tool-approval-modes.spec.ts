@@ -8,6 +8,7 @@ import {
   MOCK_ENDPOINTS,
   NEW_CHAT_PATH,
 } from './helpers';
+import { approveEveryCall, cardDock } from './approvals.helpers';
 import { expect, test } from './fixtures';
 
 for (const [theme, width] of [
@@ -155,12 +156,8 @@ test('a real MCP batch learns approval only after review, then reuses it in the 
     await form.getByRole('button', { name: 'Select Agent' }).click();
     const first = `first-${Date.now()}`;
     expect((await sendMessage(page, `E2E_ACTIVITY_REPLY:${first}`)).ok()).toBe(true);
-    const panel = page.locator('#pending-tool-approval-panel');
-    await expect(panel).toBeVisible();
-    await expect(panel.getByText(/Approving remembers this tool/).first()).toBeVisible();
-    for (const approve of await panel.getByRole('button', { name: 'Approve', exact: true }).all())
-      await approve.click();
-    await panel.getByRole('button', { name: 'Continue', exact: true }).click();
+    const panel = cardDock(page);
+    await approveEveryCall(page);
     const conversationId = new URL(page.url()).pathname.split('/').pop()!;
     await expect
       .poll(
@@ -189,6 +186,85 @@ test('a real MCP batch learns approval only after review, then reuses it in the 
       Array<{ content?: Array<{ tool_call?: { output?: string } }> }>
     >(page, `/api/messages/${conversationId}`, token);
     expect(JSON.stringify(completed)).toContain(`E2E MCP memory noted: activity alpha ${second}`);
+  } finally {
+    await cleanupAgent(page, agent.id);
+  }
+});
+
+test('an approval the chat learns is announced once, and Undo makes the tool ask again', async ({
+  page,
+}) => {
+  test.setTimeout(90000);
+  await page.goto(NEW_CHAT_PATH);
+  const token = await getAccessToken(page);
+  const name = uniqueAgentName('Remembered notice');
+  const toolName = 'remember_fact_mcp_e2e-memory';
+  const agent = await requestJson<{ id: string }>(page, {
+    path: '/api/agents',
+    method: 'POST',
+    token,
+    body: {
+      name,
+      provider: MOCK_ENDPOINTS[0].label,
+      model: MOCK_ENDPOINTS[0].model,
+      tools: ['sys__server__sys_mcp_e2e-memory', toolName],
+      tool_options: {
+        [toolName]: {
+          approval_mode: 'chat',
+          approval_revision: '5f0c3c4e-7d1a-4f43-9a55-0b8f1f0e2d61',
+        },
+      },
+    },
+  });
+  try {
+    const form = await openAgentBuilder(page);
+    await form.getByRole('combobox', { name: 'Agent', exact: true }).click();
+    await page.getByRole('option', { name }).click();
+    await form.getByRole('button', { name: 'Select Agent' }).click();
+    const first = `first-${Date.now()}`;
+    expect((await sendMessage(page, `E2E_ACTIVITY_REPLY:${first}`)).ok()).toBe(true);
+    await approveEveryCall(page);
+
+    const notice = page.getByTestId('card-remembered');
+    await expect(notice).toBeVisible({ timeout: 20000 });
+    await expect(notice).toHaveAttribute('data-scope', 'chat');
+    await expect(notice).toHaveText(
+      new RegExp(`${toolName} is now remembered for this agent in this chat\\.`),
+    );
+    const conversationId = new URL(page.url()).pathname.split('/').pop()!;
+    // The grant is written once the call ran: undo after that, or it is learned again.
+    await expect
+      .poll(
+        async () =>
+          JSON.stringify(await fetchJson<object[]>(page, `/api/messages/${conversationId}`, token)),
+        { timeout: 20000 },
+      )
+      .toContain(`E2E MCP memory noted: activity alpha ${first}`);
+
+    await Promise.all([
+      page.waitForResponse(
+        (response) =>
+          new URL(response.url()).pathname === '/api/agents/tools/approvals/reset' && response.ok(),
+      ),
+      notice.getByTestId('card-remembered-undo').click(),
+    ]);
+    await expect(notice.getByTestId('card-remembered-text')).toHaveText(
+      `${toolName} is forgotten. Its next call asks again.`,
+    );
+    await notice.getByTestId('card-remembered-dismiss').click();
+    await expect(notice).toHaveCount(0);
+
+    // Forgotten: the next call pauses for review again, and runs once approved.
+    const second = `second-${Date.now()}`;
+    expect((await sendMessage(page, `E2E_ACTIVITY_REPLY:${second}`)).ok()).toBe(true);
+    await approveEveryCall(page);
+    await expect
+      .poll(
+        async () =>
+          JSON.stringify(await fetchJson<object[]>(page, `/api/messages/${conversationId}`, token)),
+        { timeout: 20000 },
+      )
+      .toContain(`E2E MCP memory noted: activity alpha ${second}`);
   } finally {
     await cleanupAgent(page, agent.id);
   }

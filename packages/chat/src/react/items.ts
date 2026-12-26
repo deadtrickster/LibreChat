@@ -4,10 +4,11 @@ import {
   pendingQuotesByConvoId,
   pendingRepliesByConvoId,
   pendingManualSkillsByConvoId,
+  pendingProposalEditsByConvoId,
 } from './composer';
 import { replyTargetByConvoId } from './replies';
 
-export type ComposerItemKind = 'quote' | 'skill';
+export type ComposerItemKind = 'quote' | 'skill' | 'proposal';
 
 /**
  * One piece of context staged for the next submission.
@@ -47,6 +48,7 @@ export default function useComposerItems(
   const [replies, setReplies] = useAtom(pendingRepliesByConvoId(conversationId));
   const setTarget = useSetAtom(replyTargetByConvoId(conversationId));
   const [skills, setSkills] = useAtom(pendingManualSkillsByConvoId(conversationId));
+  const [proposals, setProposals] = useAtom(pendingProposalEditsByConvoId(conversationId));
 
   const removeQuoteAt = useCallback(
     (index: number) => setQuotes((prev) => prev.filter((_, i) => i !== index)),
@@ -66,6 +68,10 @@ export default function useComposerItems(
         measure: () => (chip.isConnected ? chip.getBoundingClientRect() : null),
       }),
     [setTarget],
+  );
+  const removeProposal = useCallback(
+    (key: string) => setProposals((prev) => prev.filter((edit) => edit.key !== key)),
+    [setProposals],
   );
   const removeSkill = useCallback(
     (name: string) => setSkills((prev) => prev.filter((skill) => skill !== name)),
@@ -116,16 +122,28 @@ export default function useComposerItems(
       });
     }
 
+    for (const edit of proposals) {
+      items.push({
+        id: `proposal:${edit.key}`,
+        kind: 'proposal',
+        label: edit.label,
+        title: edit.text,
+        remove: () => removeProposal(edit.key),
+      });
+    }
+
     return items;
   }, [
     quotes,
     replies,
     skills,
+    proposals,
     canReply,
     includeQuotes,
     editReply,
     removeQuoteAt,
     removeReply,
     removeSkill,
+    removeProposal,
   ]);
 }

@@ -1,8 +1,9 @@
 import react from '@vitejs/plugin-react';
 import fs from 'fs';
 import path from 'path';
+import { execFileSync } from 'child_process';
 import { constants } from 'zlib';
-import { defineConfig } from 'vite';
+import { defineConfig, transformWithOxc } from 'vite';
 import { Features } from 'lightningcss';
 import { THEME_BOOT_FILE } from 'librechat-data-provider';
 import { createRequire } from 'module';
@@ -57,8 +58,46 @@ const QUERY_DEVTOOLS_CHUNK_MODULES = [
 const CLICK_UI_PACKAGES =
   /node_modules[\\/](?:@clickhouse[\\/]click-ui|@h6s[\\/]calendar|@radix-ui[\\/]react-(?:avatar|context-menu|dropdown-menu|menu|tooltip)|react-sortablejs|sortablejs|react-syntax-highlighter|refractor|react-virtualized-auto-sizer)[\\/]/;
 
+/**
+ * The identity of the build this bundle is, baked into it: the image's BUILD_COMMIT when the
+ * Dockerfile passes one, else the checkout's HEAD for a local build. Settings → About reads it,
+ * so a page can say which build it is running even while the server on the other end is newer.
+ */
+function appBuildInfo(): {
+  commit: string | null;
+  commitShort: string | null;
+  branch: string | null;
+  buildDate: string | null;
+} {
+  const clean = (value: string | undefined | null): string | null =>
+    typeof value === 'string' && value.trim().length > 0 ? value.trim() : null;
+  const git = (args: string[]): string | null => {
+    try {
+      return clean(
+        execFileSync('git', args, {
+          cwd: path.join(import.meta.dirname, '..'),
+          encoding: 'utf8',
+          timeout: 2000,
+          stdio: ['ignore', 'pipe', 'ignore'],
+        }),
+      );
+    } catch {
+      return null;
+    }
+  };
+  const commit = clean(process.env.BUILD_COMMIT) ?? git(['rev-parse', 'HEAD']);
+  const branch = clean(process.env.BUILD_BRANCH) ?? git(['rev-parse', '--abbrev-ref', 'HEAD']);
+  return {
+    commit,
+    commitShort: commit ? commit.slice(0, 7) : null,
+    branch: branch === 'HEAD' ? null : branch,
+    buildDate: clean(process.env.BUILD_DATE),
+  };
+}
+
 export default defineConfig(({ command }) => ({
   base: '',
+  define: { __APP_BUILD__: JSON.stringify(appBuildInfo()) },
   server: {
     allowedHosts:
       (process.env.VITE_ALLOWED_HOSTS && process.env.VITE_ALLOWED_HOSTS.split(',')) || [],
@@ -102,11 +141,24 @@ export default defineConfig(({ command }) => ({
           fileName: 'sw-heal.js',
           source: fs.readFileSync(path.resolve(import.meta.dirname, 'sw/heal.js'), 'utf8'),
         });
+        /* Web Push lives beside the heal script, both pulled into the generated worker through
+           workbox `importScripts` — the worker itself is generated, so neither can be imported. */
+        this.emitFile({
+          type: 'asset',
+          fileName: 'sw-push.js',
+          source: fs.readFileSync(path.resolve(import.meta.dirname, 'sw/push.js'), 'utf8'),
+        });
+        this.emitFile({
+          type: 'asset',
+          fileName: 'sw-offline.js',
+          source: fs.readFileSync(path.resolve(import.meta.dirname, 'sw/offline.js'), 'utf8'),
+        });
       },
     },
     themeCacheVersion(),
     bootLoadingLabels(),
     lazyChunkGuard(),
+    tvLegacyChunk(),
     copyPublicAssets(),
     VitePWA({
       /** `auto` emits a parser-blocking `<script>` at the end of `<head>`. On a slow
@@ -121,20 +173,30 @@ export default defineConfig(({ command }) => ({
       useCredentials: true,
       includeManifestIcons: false,
       workbox: {
+        /** The plugin only turns these on itself when `injectRegister` is `auto` or unset. This
+         *  build registers with a deferred script for paint speed, so an installed worker would
+         *  otherwise sit in `waiting` (only a SKIP_WAITING message wakes it, and the injected
+         *  script never sends one) and every open page would keep the build it loaded. */
+        skipWaiting: true,
+        clientsClaim: true,
         globPatterns: [
           '**/*.{js,css,html}',
-          'assets/favicon*.png',
-          'assets/icon-*.png',
-          'assets/apple-touch-icon*.png',
           /** `manifest.webmanifest` is not listed: vite-plugin-pwa always appends it as an
            * additional manifest entry, so globbing it too duplicates the precache entry. */
-          'assets/maskable-icon.png',
+          'assets/letichat-*.{png,svg}',
         ],
         globIgnores: [
           'images/**/*',
+          /** The vendored draw.io editor and viewer: 28 MB of a diagram tool, fetched
+           *  only when a diagram is opened, never part of the install precache. */
+          'drawio/**/*',
           '**/*.map',
           'index.html',
           'sw-heal.js',
+          'sw-push.js',
+          'sw-offline.js',
+          /** Cached by `sw-offline.js` under its own name, for navigations with no network. */
+          'offline.html',
           'assets/rum.*.js',
           'assets/locale-*.js',
           'assets/query-devtools*.js',
@@ -154,7 +216,7 @@ export default defineConfig(({ command }) => ({
         /** Reloads window clients that cannot answer a ping after activation —
          * pages stuck on a previous build's purged precache (stale index.html)
          * have no working code of their own to recover with. */
-        importScripts: ['sw-heal.js'],
+        importScripts: ['sw-heal.js', 'sw-push.js', 'sw-offline.js'],
         runtimeCaching: [
           {
             urlPattern: ({ url }) => /\/assets\/locale-[^/]+\.js$/.test(url.pathname),
@@ -174,37 +236,37 @@ export default defineConfig(({ command }) => ({
       },
       includeAssets: [],
       manifest: {
-        name: 'LibreChat',
-        short_name: 'LibreChat',
+        name: 'letichat',
+        short_name: 'letichat',
+        description: 'letichat - a chat application for AI models and agents, based on LibreChat',
         display: 'standalone',
+        /** An installed app takes shares like the Android shell does: into the composer of a new
+         *  chat, never sent (`useQueryParams` joins the three into the prompt). */
+        share_target: {
+          action: 'c/new',
+          method: 'GET',
+          params: { title: 'share_title', text: 'share_text', url: 'share_url' },
+        },
         background_color: '#000000',
-        theme_color: '#009688',
+        theme_color: '#171717',
         icons: [
+          { src: 'assets/letichat-48.png', sizes: '48x48', type: 'image/png' },
+          { src: 'assets/letichat-32.png', sizes: '32x32', type: 'image/png' },
+          { src: 'assets/letichat-16.png', sizes: '16x16', type: 'image/png' },
+          { src: 'assets/letichat-touch-180.png', sizes: '180x180', type: 'image/png' },
+          { src: 'assets/letichat-192.png', sizes: '192x192', type: 'image/png' },
+          { src: 'assets/letichat-512.png', sizes: '512x512', type: 'image/png' },
           {
-            src: 'assets/favicon-32x32.png',
-            sizes: '32x32',
-            type: 'image/png',
-          },
-          {
-            src: 'assets/favicon-16x16.png',
-            sizes: '16x16',
-            type: 'image/png',
-          },
-          {
-            src: 'assets/apple-touch-icon-180x180.png',
-            sizes: '180x180',
-            type: 'image/png',
-          },
-          {
-            src: 'assets/icon-192x192.png',
-            sizes: '192x192',
-            type: 'image/png',
-          },
-          {
-            src: 'assets/maskable-icon.png',
+            src: 'assets/letichat-maskable-512.png',
             sizes: '512x512',
             type: 'image/png',
             purpose: 'maskable',
+          },
+          {
+            src: 'assets/letichat-badge-96.png',
+            sizes: '96x96',
+            type: 'image/png',
+            purpose: 'monochrome',
           },
         ],
       },
@@ -522,12 +584,21 @@ export default defineConfig(({ command }) => ({
                   if (/\/(?:html-to-image|export-from-json|downloadjs)\//.test(normalizedId)) {
                     return 'export-tools';
                   }
+                  /** three.js is imported only by the lazy STL viewer; in `vendor` every page
+                   *  downloaded and evaluated it at boot. */
+                  if (normalizedId.includes('/node_modules/three/')) {
+                    return 'three';
+                  }
 
                   // Everything else falls into a generic vendor chunk.
                   return 'vendor';
                 }
                 if (normalizedId.includes('/src/polyfills/')) {
                   return 'polyfills';
+                }
+                /* The TV screen is one chunk, lowered for Chrome 83 by `tvLegacyChunk`. */
+                if (normalizedId.includes('/client/src/tv/')) {
+                  return 'tv';
                 }
                 // Keep lazy-loaded locale files in one chunk per locale.
                 const localeMatch = normalizedId.match(
@@ -714,6 +785,30 @@ export function lazyChunkGuard(): Plugin {
   };
 }
 
+/**
+ * The TV screen also runs in old Android WebViews (Chrome 83), so its chunk is lowered to that
+ * target while the rest of the bundle keeps the default one. `scripts/check-tv-chunk.cjs`
+ * checks the result.
+ */
+export function tvLegacyChunk(): Plugin {
+  return {
+    name: 'tv-legacy-chunk',
+    apply: 'build',
+    /* After minification, which would otherwise reintroduce syntax such as `&&=`. */
+    async generateBundle(_options, bundle) {
+      for (const output of Object.values(bundle)) {
+        if (output.type === 'chunk' && output.name === 'tv') {
+          const lowered = await transformWithOxc(output.code, output.fileName, {
+            target: 'chrome83',
+          });
+          output.code = lowered.code;
+          output.map = null;
+        }
+      }
+    },
+  };
+}
+
 interface SourcemapExclude {
   excludeNodeModules?: boolean;
 }
@@ -736,7 +831,8 @@ export function sourcemapExclude(opts?: SourcemapExclude): Plugin {
 /**
  * Production builds set `publicDir: false`, so nothing under public/ reaches dist on its
  * own. This copies what the server actually has to serve: all of public/assets (the PWA
- * icons plus the endpoint, tool and language logos referenced at runtime) and robots.txt.
+ * icons plus the endpoint, tool and language logos referenced at runtime), robots.txt, the
+ * favicon.ico that browsers ask for without reading the page, and the worker's offline page.
  * The font files live in the component library (`packages/client/src/theme/fonts`) and are
  * emitted as bundle assets through the `@font-face` rules `tokens.css` imports, so only their
  * licence texts are copied, next to them in assets/fonts: the SIL OFL lets a font be
@@ -763,10 +859,20 @@ export function copyPublicAssets(): Plugin {
       await fs.promises.cp(path.join(publicDir, 'assets'), path.join(outDir, 'assets'), {
         recursive: true,
       });
-      await fs.promises.copyFile(
-        path.join(publicDir, 'robots.txt'),
-        path.join(outDir, 'robots.txt'),
-      );
+      /* The vendored draw.io editor and viewer (client/scripts/vendor-drawio.sh):
+       * the diagram card frames them at /drawio/, so they have to be served from
+       * the same origin as the app. */
+      await fs.promises.cp(path.join(publicDir, 'drawio'), path.join(outDir, 'drawio'), {
+        recursive: true,
+      });
+      /* The vendored three-cad-viewer bundle: the CAD card fetches it to inline into the
+       * sandboxed frame's srcdoc, so it has to be served from the same origin as the app. */
+      await fs.promises.cp(path.join(publicDir, 'cad-viewer'), path.join(outDir, 'cad-viewer'), {
+        recursive: true,
+      });
+      for (const name of ['robots.txt', 'favicon.ico', 'offline.html']) {
+        await fs.promises.copyFile(path.join(publicDir, name), path.join(outDir, name));
+      }
       const licences = (await fs.promises.readdir(fontsDir)).filter((name) =>
         name.endsWith('.txt'),
       );

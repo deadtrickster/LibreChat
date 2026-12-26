@@ -88,6 +88,7 @@ const {
   getCodeApprovalModeSince,
   markNativeCodeToolApprovalRequests,
   markToolApprovalAllowAlways,
+  markToolApprovalValueEntry,
   resolveRunToolApprovalAllows,
   getRunMCPToolAliases,
   collectAllowAlwaysAliases,
@@ -172,6 +173,8 @@ const {
   createHistoryRowMapping,
   getReasoningReplayFormatOptions,
   filterMalformedContentParts,
+  finaliseLetibotParts,
+  letibotPromptParts,
   countFormattedMessageTokens,
   createHistoryPrompt,
   hydrateMissingIndexTokenCounts,
@@ -272,7 +275,24 @@ const {
   readEventBinding,
   readChatTurnState,
   isConcurrencyExempt,
+  emitLetibotCardOpened,
+  nativeCardTitle,
+  pendingCardOfAction,
 } = require('@librechat/api');
+
+/** Whether a turn's parts hold anything a reader got as an answer: text or a tool call. */
+function turnHasAnswer(parts) {
+  return (parts ?? []).some((part) => {
+    if (part?.type === ContentTypes.TOOL_CALL) {
+      return true;
+    }
+    if (part?.type !== ContentTypes.TEXT) {
+      return false;
+    }
+    const text = typeof part.text === 'string' ? part.text : part.text?.value;
+    return typeof text === 'string' && text.trim() !== '';
+  });
+}
 const {
   Run,
   Callback,
@@ -296,6 +316,19 @@ const {
   removeNullishValues,
   DEFAULT_MEMORY_MAX_INPUT_TOKENS,
 } = require('librechat-data-provider');
+const { getAuthors, prependAuthor } = require('~/server/services/Collab');
+const { noteTurnError, noteTurnSucceeded } = require('~/server/services/Endpoints/availability');
+/**
+ * The picker's name for a turn's endpoint: a custom endpoint is its own name, while the
+ * ephemeral agent behind it carries the provider (openAI) that the picker never lists.
+ */
+function pickerEndpointOf(client) {
+  if (client.options.endpointType === 'custom' || client.options.agent?.provider == null) {
+    return client.options.endpoint;
+  }
+  return client.options.agent.provider;
+}
+const { withCardText } = require('~/server/services/Personas/cards');
 const { filterFilesByAgentAccess } = require('~/server/services/Files/permissions');
 const { encodeAndFormat } = require('~/server/services/Files/images/encode');
 const { createContextHandlers } = require('~/app/clients/prompts');
@@ -308,6 +341,7 @@ const { getAccessibleMCPServers } = require('~/server/services/MCP');
 const BaseClient = require('~/app/clients/BaseClient');
 const { getMCPManager, getMCPServersRegistry } = require('~/config');
 const db = require('~/models');
+const { createSelectionTools } = require('~/server/services/Selection/tools');
 
 const loadAgent = (params) =>
   loadAgentFn(params, {
@@ -348,6 +382,12 @@ const captureRunContextMeta = (client) =>
     a2a: getA2ARunContext(client.run),
     getEncoding: () => client.getEncoding(),
   });
+
+/** Ask rides along by default only on a person's own turn: a scheduled fire or an agent trigger
+ *  has nobody to answer, so there only an agent that declares ask gets it. */
+function askUserQuestionDefaultOn(req) {
+  return req?._isScheduledFire !== true && req?._isAgentTrigger !== true;
+}
 
 class AgentClient extends BaseClient {
   isUnbilled() {
@@ -526,6 +566,8 @@ class AgentClient extends BaseClient {
 
   constructor(options = {}) {
     super(null, options);
+    /** A remote session's parts were mapped from its fences: the saved text is trimmed prose. */
+    this.letibot = options.letibot === true;
     /** The current client class
      * @type {string} */
     this.clientName = EModelEndpoint.agents;
@@ -2154,13 +2196,17 @@ class AgentClient extends BaseClient {
       this.contextMeta = undefined;
       this.compactionSemanticIndexSnapshot = undefined;
     }
-    const orderedMessages = this.constructor.getMessagesForConversation({
-      messages,
-      parentMessageId,
-      summary: this.shouldSummarize,
-      omit: excludeAssistantPrefix,
-      ...createHistoryRowMapping(createMultiAgentMapper(this.options.agent, this.agentConfigs)),
-    });
+    const orderedMessages = this.constructor
+      .getMessagesForConversation({
+        messages,
+        parentMessageId,
+        summary: this.shouldSummarize,
+        omit: excludeAssistantPrefix,
+        ...createHistoryRowMapping(createMultiAgentMapper(this.options.agent, this.agentConfigs)),
+      })
+      /* A shared chat's event row ("Alex switched the model: A → B") is shown in the chat
+         but is neither something the model said nor something anybody asked it. */
+      .filter((message) => message?.metadata?.collabSystem == null);
     /**
      * Answers the user gave to earlier `ask_user_question` calls. Read from the
      * rows before `messages` is narrowed to `orderedMessages`; when those rows
@@ -2456,7 +2502,27 @@ class AgentClient extends BaseClient {
       userName: this.options?.name,
       assistantName: this.options?.modelLabel,
       isVisionModel: this.isVisionModel,
+      prepareRow: withCardText,
+      decorate: (formattedMessage, message) => {
+        if (collabAuthors != null && message.isCreatedByUser) {
+          const author = collabAuthors.get(String(message.user ?? turnUserId));
+          prependAuthor(formattedMessage, author?.name);
+        } else if (collabAuthors != null && message.metadata?.personaId != null) {
+          prependAuthor(formattedMessage, message.sender);
+        }
+        /** A letibot reply's card, notice, file list and media parts reach the model as text. */
+        if (this.letibot) {
+          letibotPromptParts(formattedMessage);
+        }
+      },
     });
+
+    const turnUserId = this.user ?? this.options.req?.user?.id;
+    const collabAuthors = this.options.req?.collab
+      ? await getAuthors(
+          orderedMessages.filter((m) => m.isCreatedByUser).map((m) => m.user ?? turnUserId),
+        )
+      : null;
 
     const formattedMessages = orderedMessages.map((message, i) => {
       const {
@@ -2924,6 +2990,8 @@ class AgentClient extends BaseClient {
         codeEnvAvailable: memoryCodeEnabled && memoryToolGrants?.runCode === true,
         statefulSessionsAvailable: memoryCapabilities.has(AgentCapabilities.stateful_code_sessions),
         useChatProjectContext: false,
+        /** Extraction is background work: its calls queue behind the person's turn. */
+        background: true,
         /** A saved memory agent may itself link its instructions to a native
          *  prompt group; without a resolver `initializeAgent` falls back to
          *  empty instructions for it. This path never counts a generation —
@@ -3159,7 +3227,9 @@ class AgentClient extends BaseClient {
       abortController: opts.abortController,
     });
 
-    const completion = filterMalformedContentParts(this.contentParts);
+    const completion = filterMalformedContentParts(
+      this.letibot ? finaliseLetibotParts(this.contentParts) : this.contentParts,
+    );
     if (this.isCompactionTurn()) {
       markCompactionOutcome(completion, {
         aborted: this.abortController?.signal?.aborted === true,
@@ -3629,6 +3699,23 @@ class AgentClient extends BaseClient {
       { expectedCreatedAt: this.jobCreatedAt },
     );
     this.exposedApprovalActionId = staged.pendingAction.actionId;
+    /* A paused native run raises the same card a remote fence does: the sidebar badge, the island,
+     * the tab title and web push all hear it, and the dock below the composer draws the payload
+     * the stream just sent. A pause the dock cannot draw (no approve/reject) announces nothing. */
+    const card = pendingCardOfAction(staged.pendingAction);
+    const userId = this.options.req?.user?.id;
+    if (card != null && userId && this.conversationId) {
+      try {
+        emitLetibotCardOpened({
+          userId,
+          conversationId: this.conversationId,
+          title: nativeCardTitle(card),
+          reqId: staged.pendingAction.actionId,
+        });
+      } catch (error) {
+        logger.warn('[AgentClient] card-opened listener failed', error?.message);
+      }
+    }
     logger.debug(
       `[AgentClient] Paused ${staged.streamId} for ${staged.interruptType} (action ${staged.pendingAction.actionId})`,
     );
@@ -3737,30 +3824,34 @@ class AgentClient extends BaseClient {
       this.options.agent,
       ...(this.agentConfigs?.values() ?? []),
     ]);
+    const toolApprovalPolicy = appConfig?.endpoints?.[EModelEndpoint.agents]?.toolApproval;
     const interruptPayload =
       interrupt.payload?.type === 'tool_approval'
-        ? markToolApprovalAllowAlways(
-            markNativeCodeToolApprovalRequests(interrupt.payload, reachableAgents),
-            {
-              policy: resolveAgentBuilderAllowAlwaysPolicy(
-                appConfig?.endpoints?.[EModelEndpoint.agents],
-              ),
-              agents: reachableAgents,
-              aliases: getRunMCPToolAliases(run),
-              storedTools: resolveRunToolApprovalAllows(
-                appConfig?.endpoints?.[EModelEndpoint.agents]?.toolApproval,
-                this.options.req?.resolvedConversation,
-                this.conversationId,
-              ),
-              hookContext: {
-                userId: this.options.req?.user?.id,
-                conversationId: this.conversationId,
-                tenantId: resolveRequestTenantId(this.options.req ?? {}),
-                appConfig,
+        ? markToolApprovalValueEntry(
+            markToolApprovalAllowAlways(
+              markNativeCodeToolApprovalRequests(interrupt.payload, reachableAgents),
+              {
+                policy: resolveAgentBuilderAllowAlwaysPolicy(
+                  appConfig?.endpoints?.[EModelEndpoint.agents],
+                ),
+                agents: reachableAgents,
+                aliases: getRunMCPToolAliases(run),
+                storedTools: resolveRunToolApprovalAllows(
+                  appConfig?.endpoints?.[EModelEndpoint.agents]?.toolApproval,
+                  this.options.req?.resolvedConversation,
+                  this.conversationId,
+                ),
+                hookContext: {
+                  userId: this.options.req?.user?.id,
+                  conversationId: this.conversationId,
+                  tenantId: resolveRequestTenantId(this.options.req ?? {}),
+                  appConfig,
+                },
+                pluginHookSource: getPluginHookSource(),
+                asksEveryUse: asksEveryUse(this.options.req),
               },
-              pluginHookSource: getPluginHookSource(),
-              asksEveryUse: asksEveryUse(this.options.req),
-            },
+            ),
+            toolApprovalPolicy,
           )
         : interrupt.payload;
     const codeExecutionBinding =
@@ -3981,6 +4072,7 @@ class AgentClient extends BaseClient {
         resolvedProgrammaticHooks: admissionToolApprovalHooks,
         pluginHookSource: getPluginHookSource(),
         askUserQuestionAdminDisabled,
+        askUserQuestionDefaultOn: askUserQuestionDefaultOn(this.options?.req),
         toolApprovalAllows: resolveRunToolApprovalAllows(
           agentsEConfig?.toolApproval,
           this.options.req?.resolvedConversation,
@@ -3991,6 +4083,7 @@ class AgentClient extends BaseClient {
         policy: effectiveToolApprovalPolicy,
         agents: topLevelAgents,
         askUserQuestionAdminDisabled,
+        askUserQuestionDefaultOn: askUserQuestionDefaultOn(this.options?.req),
       });
       const pause = await resolveRunPause({
         req: this.options.req,
@@ -4362,6 +4455,7 @@ class AgentClient extends BaseClient {
           activityPhase?.handlers(offsetHandlers) ??
           (activityLabel ? createAssistantPhaseStampingHandlers(offsetHandlers) : offsetHandlers);
         const loopPromise = createRunLoop({
+          hostGraphTools: createSelectionTools(this.options.req),
           agentUsage: this.options.agentUsage,
           sessionSpend,
           onSkillPrimed: this.options.onSkillPrimed,
@@ -4404,6 +4498,7 @@ class AgentClient extends BaseClient {
           hitlCapable: pause.capable,
           approvalCard: showsApprovalCard(this.options.req),
           pauseGap: pause.missing,
+          askUserQuestionDefaultOn: askUserQuestionDefaultOn(this.options?.req),
           toolApprovalStorage: db,
           resolvedToolApprovalHooks,
           skillLearning,
@@ -4555,6 +4650,33 @@ class AgentClient extends BaseClient {
       this.options.startupTelemetry?.mark('run_input_prepared');
       await runAgents(initialMessages);
 
+      /* A clean resolve is not a clean answer: a close-delimited stream that drops ends without a
+       * finish reason, and a provider can finish with nothing in it. Either is a failure. A
+       * letibot session ends a stream early on purpose and says so in its own notices. */
+      if (
+        !this.letibot &&
+        !abortController.signal.aborted &&
+        !this.run?.getInterrupt?.()?.payload
+      ) {
+        const streamEnd = terminalRunError.getStreamEndError({
+          provider: this.options.agent?.provider,
+          turnHasAnswer: turnHasAnswer(this.contentParts),
+        });
+        if (streamEnd != null) {
+          logger.warn(
+            '[api/server/controllers/agents/client.js #sendCompletion] Model stream end',
+            {
+              conversationId: this.conversationId,
+              kind: streamEnd.kind,
+            },
+          );
+          this.contentParts.push({
+            type: ContentTypes.ERROR,
+            [ContentTypes.ERROR]: streamEnd.text,
+          });
+        }
+      }
+
       /**
        * Surface a completed `skill` tool_call content part per *manually*-
        * primed skill so the existing `SkillCall` frontend renderer shows
@@ -4680,6 +4802,13 @@ class AgentClient extends BaseClient {
           );
         } else {
           terminalRunError.log(err, abortController.signal);
+          /* The provider itself may be out: this is what greys the endpoint in the picker until a
+           * probe says otherwise. A rate limit or a bad minute is not marked. */
+          noteTurnError({
+            endpoint: pickerEndpointOf(this),
+            model: this.model,
+            error: err,
+          });
           const protection = settleAssistantPrefix(run, err, this.metadata);
           this.metadata = protection.fields;
           const videoError = resolveGoogleVideoError({
@@ -4724,6 +4853,12 @@ class AgentClient extends BaseClient {
       this.finalizeSubagentContent();
       this.stampMcpServerIdentities();
       await this.settleActivityLabels();
+      /* A chat that stayed on a marked endpoint and got its answer proves the provider is back. */
+      noteTurnSucceeded({
+        endpoint: pickerEndpointOf(this),
+        contentParts: this.contentParts,
+        aborted: abortController?.signal?.aborted === true,
+      });
 
       /** Flush subagent usage emits the sink fired without awaiting, so their
        *  persist/publish completes before we return and the job is cleaned up
@@ -5138,6 +5273,7 @@ class AgentClient extends BaseClient {
         activityPhase?.handlers(offsetHandlers) ??
         (activityLabel ? createAssistantPhaseStampingHandlers(offsetHandlers) : offsetHandlers);
       const loop = await createRunLoop({
+        hostGraphTools: createSelectionTools(this.options.req),
         sdkModelHost: this.options.req?.app?.locals?.sdkModelHost,
         sdkFiles: this.options.sdkFiles,
         ...createA2ARunOptions(this.options, {
@@ -5170,6 +5306,7 @@ class AgentClient extends BaseClient {
         // controller owns that lifecycle, so it must keep the HITL wiring on the rebuilt run.
         hitlCapable: true,
         approvalCard: showsApprovalCard(this.options.req),
+        askUserQuestionDefaultOn: askUserQuestionDefaultOn(this.options?.req),
         toolApprovalStorage: db,
         reviewedToolApprovals,
         skillLearning: resolveChatSkillLearning({
@@ -5365,6 +5502,13 @@ class AgentClient extends BaseClient {
         );
       } else {
         terminalRunError.log(err, abortController.signal);
+        /* The provider itself may be out: this is what greys the endpoint in the picker until a
+         * probe says otherwise. A rate limit or a bad minute is not marked. */
+        noteTurnError({
+          endpoint: pickerEndpointOf(this),
+          model: this.model,
+          error: err,
+        });
         this.contentParts.push({
           type: ContentTypes.ERROR,
           [ContentTypes.ERROR]: terminalRunError.getUserFacingError(err, () =>
@@ -5388,6 +5532,12 @@ class AgentClient extends BaseClient {
       this.finalizeSubagentContent();
       this.stampMcpServerIdentities();
       await this.settleActivityLabels();
+      /* A chat that stayed on a marked endpoint and got its answer proves the provider is back. */
+      noteTurnSucceeded({
+        endpoint: pickerEndpointOf(this),
+        contentParts: this.contentParts,
+        aborted: abortController?.signal?.aborted === true,
+      });
 
       if (this.pendingSubagentEmits.length > 0) {
         await Promise.allSettled(this.pendingSubagentEmits);

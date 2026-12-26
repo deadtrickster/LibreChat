@@ -58,9 +58,30 @@ import { useChatContext, useChatFormContext } from '~/Providers';
 import { isHistoryRevalidating } from '~/hooks/Chat/ask/guards';
 import { consumeComposerQuery } from '~/utils/drafts';
 import { consumeQueuedPrompt } from './queuedPrompt';
+import { SETTINGS_PARAM } from '~/components/Nav/Settings/url';
+import { CARD_LINK_PARAM } from '~/components/Letibot/cardLink';
+import { PANEL_PARAM } from '~/hooks/Nav/usePanelRestore';
 import store from '~/store';
 
 const PROJECT_ID_SEARCH_PARAM = 'projectId';
+
+/** Params other features read and clear themselves: the open settings section, a side panel
+ *  deep link and a tapped card. They are no chat settings, so a URL prompt leaves them be. */
+const PAGE_PARAMS = [SETTINGS_PARAM, PANEL_PARAM, CARD_LINK_PARAM] as const;
+
+/** The installed app's share target (`share_target` in the web manifest) names these. */
+const SHARE_PARAMS = ['share_title', 'share_text', 'share_url'] as const;
+
+/** One prompt from a share, as the Android shell joins it: a title the text already holds and
+ *  a link the text already holds are not repeated. */
+export function sharedPrompt(get: (name: string) => string | null | undefined): string {
+  const title = get('share_title')?.trim() ?? '';
+  const text = get('share_text')?.trim() ?? '';
+  const url = get('share_url')?.trim() ?? '';
+  return [title !== '' && !text.includes(title) ? title : '', text, !text.includes(url) ? url : '']
+    .filter((part) => part !== '')
+    .join('\n');
+}
 
 /** What the history observer reports while a submission waits for the history to settle. */
 const HISTORY_SETTLING_PROPS: Array<'status' | 'fetchStatus' | 'dataUpdatedAt'> = [
@@ -239,6 +260,12 @@ export default function useQueryParams({
         preservedParams.set(key, value);
       }
     }
+    for (const name of PAGE_PARAMS) {
+      const value = current.get(name);
+      if (value != null) {
+        preservedParams.set(name, value);
+      }
+    }
     return preservedParams;
   }, []);
 
@@ -346,7 +373,10 @@ export default function useQueryParams({
   useEffect(() => {
     const identityChanged = previousRequestIdentityRef.current !== requestIdentity;
     previousRequestIdentityRef.current = requestIdentity;
-    const prompt = searchParams.get('prompt') || searchParams.get('q');
+    const prompt =
+      searchParams.get('prompt') ||
+      searchParams.get('q') ||
+      sharedPrompt((name) => searchParams.get(name));
     const hasMcp = searchParams.has(MCP_SEARCH_PARAM);
     if (identityChanged && (prompt || hasMcp)) {
       /** Project rewrites retain this identity; a new prompt or MCP URL starts a separate request. */
@@ -805,14 +835,17 @@ export default function useQueryParams({
       });
 
       // Support both 'prompt' and 'q' as query parameters, with 'prompt' taking precedence
-      const decodedPrompt = queryParams.prompt || queryParams.q || '';
+      const decodedPrompt =
+        queryParams.prompt || queryParams.q || sharedPrompt((name) => queryParams[name]);
       const shouldAutoSubmit = queryParams.submit?.toLowerCase() === 'true';
       const requestedMcp = parseMcpQueryParam(searchParams);
       delete queryParams.prompt;
       delete queryParams.q;
+      SHARE_PARAMS.forEach((name) => delete queryParams[name]);
       delete queryParams.submit;
       delete queryParams[PROJECT_ID_SEARCH_PARAM];
       delete queryParams[MCP_SEARCH_PARAM];
+      PAGE_PARAMS.forEach((name) => delete queryParams[name]);
       const validSettings = processValidSettings(queryParams);
 
       return { decodedPrompt, validSettings, shouldAutoSubmit, requestedMcp };
@@ -857,8 +890,14 @@ export default function useQueryParams({
         onBeforePrompt?.();
         methods.setValue('text', decodedPrompt, { shouldValidate: true });
         if (!hasOpenPopup()) {
-          textAreaRef.current.focus();
-          textAreaRef.current.setSelectionRange(decodedPrompt.length, decodedPrompt.length);
+          const box = textAreaRef.current;
+          box.focus();
+          box.setSelectionRange(decodedPrompt.length, decodedPrompt.length);
+          /* A long share starts with its subject or link: show that, not the last lines. The
+             caret stays at the end, so typing still adds to it and scrolls there. */
+          requestAnimationFrame(() => {
+            box.scrollTop = 0;
+          });
         }
       }
 

@@ -31,6 +31,7 @@ import type { SettingDefinition } from './generate';
 import type { TMinimalFeedback } from './feedback';
 import type { ContentTypes } from './types/runs';
 import type { ProviderId } from './providers';
+import type { LetibotTurn } from './letibot';
 
 export * from './schemas';
 export * from './types/subagents';
@@ -189,6 +190,9 @@ export type TPayload = Partial<TMessage> &
      * server may create only if this observed predecessor is still current or
      * the conversation is still idle after its cleanup. */
     expectedPredecessorCreatedAt?: number;
+    /** letibot turn marker, e.g. `{ follow: true }` to stream the rest of the
+     *  turn a card answer unblocked. Absent on an ordinary prompt. */
+    letibot?: LetibotTurn;
   };
 
 export type TEditedContent =
@@ -212,6 +216,9 @@ export type TSubmission = {
   /** Client-only full message context used to restore branch siblings after scoped regenerate. */
   regenerateMessages?: TMessage[];
   isRegenerate?: boolean;
+  /** Copied to the payload so the endpoint sees a follow turn; no user message
+   *  is created for it. */
+  letibot?: LetibotTurn;
   /** Manual context compaction; shaped like a regenerate on the client (no new
    *  user bubble) and sent to the server as a summarize-only turn. */
   compact?: boolean;
@@ -333,13 +340,17 @@ export type TUser = {
   personalization?: {
     memories?: boolean;
     statefulCodeEnvironment?: StatefulCodeEnvironment;
+    /** Archive single-question chats untouched for this many days; 0 or absent never. */
+    quietChatArchiveDays?: number;
   };
   createdAt: string;
   updatedAt: string;
 };
 
 export type TUpdateUserPreferencesRequest = {
-  statefulCodeEnvironment: StatefulCodeEnvironment;
+  statefulCodeEnvironment?: StatefulCodeEnvironment;
+  /** Archive single-question chats untouched for this many days; 0 = never. */
+  quietChatArchiveDays?: number;
 };
 
 export type TUpdateUserPreferencesResponse = {
@@ -500,12 +511,41 @@ export type TClearConversationsRequest = Pick<TDeleteConversationRequest, 'trash
 export type TDeleteConversationResponse = {
   acknowledged: boolean;
   deletedCount: number;
-  messages: {
+  messages?: {
     acknowledged: boolean;
     deletedCount: number;
   };
   /** The files asked to move to Trash are still moving. */
   filesPending?: boolean;
+  conversationIds?: string[];
+  /** Set when the chats went to the trash rather than being deleted. */
+  trashed?: boolean;
+};
+
+export type TTrashedConversation = {
+  conversationId: string;
+  title?: string | null;
+  endpoint?: string | null;
+  model?: string | null;
+  trashedAt: string;
+  /** When the purge deletes it for good; null when the trash is off. */
+  purgeAt: string | null;
+  updatedAt?: string;
+};
+
+export type TConversationTrashResponse = {
+  retentionDays: number;
+  conversations: TTrashedConversation[];
+};
+
+export type TRestoreConversationsResponse = {
+  restoredCount: number;
+  conversationIds: string[];
+};
+
+export type TDeleteTrashedConversationsResponse = {
+  deletedCount: number;
+  conversationIds: string[];
 };
 
 export type TArchiveConversationRequest = {
@@ -801,10 +841,20 @@ export type ResponsesApiRoute = {
 };
 export type ResponsesApiRouting = Record<string, ResponsesApiRoute>;
 
+/** Why an endpoint is out of the picker, and since when. The server learns it from a failed turn
+ *  and forgets it when a later probe reaches the provider, so nothing here is persisted. */
+export type TEndpointAvailability = {
+  unavailable: true;
+  reason: 'out_of_balance' | 'invalid_key';
+  since: number;
+};
+
 export type TConfig = {
   responsesApiRouting?: ResponsesApiRouting;
   /** Whether enabling `web_search` without an explicit `useResponsesApi` setting switches this custom endpoint to the Responses API. */
   webSearchResponsesApi?: boolean;
+  /** Set only while the provider has refused its own API; see `TEndpointAvailability`. */
+  availability?: TEndpointAvailability;
   /** Azure model name -> the `reasoning_effort` values its deployment declares. */
   modelReasoningEfforts?: Record<string, string[]>;
   /** Deployment `addParams.web_search` override (boolean for custom endpoints, or Azure model map). */
@@ -831,6 +881,8 @@ export type TConfig = {
   addressBlocked?: boolean;
   userProvide?: boolean | null;
   userProvideURL?: boolean | null;
+  /** This custom endpoint links to a letibot `head-api` by device code. */
+  letibotPairing?: boolean;
   userProvideAccessKeyId?: boolean;
   userProvideSecretAccessKey?: boolean;
   userProvideSessionToken?: boolean;
@@ -877,6 +929,7 @@ export type TConfig = {
     reasoningKey?: ReasoningResponseKey;
     includeReasoningContent?: boolean;
     includeReasoningHistory?: boolean;
+    stableHistory?: boolean;
     paramDefinitions?: Partial<SettingDefinition>[];
     reasoningCatalogTimeoutMs?: number;
     reasoningCatalogMaxPages?: number;

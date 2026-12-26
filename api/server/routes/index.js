@@ -1,4 +1,17 @@
 const accessPermissions = require('./accessPermissions');
+const artifactsShare = require('./artifactsShare');
+const artifactsGallery = require('./artifactsGallery');
+const letibot = require('./letibot');
+const push = require('./push');
+const androidDownload = require('./androidDownload');
+const deviceLogin = require('./deviceLogin');
+const bootReport = require('./bootReport');
+const library = require('./library');
+const assistant = require('./assistant');
+const social = require('./social');
+const personaMemory = require('./personaMemory');
+const personas = require('./personas');
+const assistants = require('./assistants');
 const categories = require('./categories');
 const adminAuth = require('./admin/auth');
 const adminConfig = require('./admin/config');
@@ -52,12 +65,30 @@ const user = require('./user');
 const mcp = require('./mcp');
 const rum = require('./rum');
 const insights = require('./insights');
+const mindmap = require('./mindmap');
+const selection = require('./selection');
+const imageSelection = require('./imageSelection');
 
 module.exports = {
+  artifactsShare,
+  artifactsGallery,
+  letibot,
+  push,
+  androidDownload,
+  deviceLogin,
+  bootReport,
+  library,
+  assistant,
+  social,
+  personaMemory,
+  personas,
   pullRequests,
   backgroundSignIn,
   integrations,
   insights,
+  mindmap,
+  selection,
+  imageSelection,
   rum,
   mcp,
   auth,

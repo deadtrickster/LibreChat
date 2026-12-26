@@ -17,6 +17,7 @@ const {
   createOpenIDTokenRefresh,
   createQueuedSessionMiddleware,
   createKeyRunResume,
+  approvalValueGuard,
 } = require('@librechat/api');
 const { PermissionTypes, Permissions, PermissionBits } = require('librechat-data-provider');
 const {
@@ -32,10 +33,12 @@ const { negotiateExistingGenerationProtocol } = require('~/server/controllers/ag
 const { initializeClient } = require('~/server/services/Endpoints/agents');
 const backgroundSignIn = require('~/server/services/BackgroundSignIn');
 const guardSubagentThreadTurn = require('~/server/middleware/validate/subagentThreadTurn');
+const guardCollabTurn = require('~/server/middleware/validate/collabTurn');
 const AgentController = require('~/server/controllers/agents/request');
 const ResumeController = require('~/server/controllers/agents/resume');
 const addTitle = require('~/server/services/Endpoints/agents/title');
 const balance = require('~/server/services/Agents/balance');
+const { selectionTurn } = require('~/server/services/Selection/turn');
 const {
   getFiles,
   getRoleByName,
@@ -69,6 +72,8 @@ const restoreResumeContext = createChatResumeContext({
 });
 
 router.use(rejectClientOrigin);
+/* A value typed into an approval card leaves the body before any middleware reads it. */
+router.use(approvalValueGuard);
 router.use(admitAssistantRequest);
 router.use(validateChatMessageIds);
 router.use(restoreResumeContext);
@@ -95,7 +100,9 @@ router.use(
   }),
 );
 router.use(backgroundSignIn.attach);
+router.use(guardCollabTurn);
 router.use(buildEndpointOption);
+router.use(selectionTurn);
 router.use(
   createOpenIDTokenRefresh({
     getAccessibleMCPServers,

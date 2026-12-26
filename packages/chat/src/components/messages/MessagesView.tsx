@@ -262,7 +262,13 @@ export default function MessagesView({
           onScroll={debouncedHandleScroll}
           ref={scrollableRef}
         >
-          <div ref={contentRef} className="flex flex-col pt-14 pb-9">
+          {/* The message rail floats over the pane end from md up. A pane too narrow to keep the
+              centered column clear of it gives the column the rail's width at that end. */}
+          <div
+            ref={contentRef}
+            /* `transcript-top`: under the header, and under the card island's band when shown. */
+            className="transcript-top flex flex-col pb-9 md:@max-[65.5rem]:pe-[4.75rem]"
+          >
             {messagesTree === null || messagesTree?.length === 0 ? (
               <div
                 className={cn(

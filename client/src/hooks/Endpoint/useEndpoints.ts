@@ -1,5 +1,4 @@
 import React, { useMemo, useCallback } from 'react';
-import { Feather } from 'lucide-react';
 import { ProviderIcon } from '@librechat/client';
 import { getProviderName, isUserProvidedEndpointConfig } from '@librechat/chat';
 import {
@@ -15,6 +14,7 @@ import type { ProviderIconResolution } from './useProviderIcon';
 import type { Endpoint } from '~/common';
 import { ResolvedProviderIcon } from '~/components/Endpoints/ResolvedProviderIcon';
 import { resolveProviderIcon, resolveFallbackProvider } from './useProviderIcon';
+import LetichatMark from '~/components/Brand/LetichatMark';
 import { useModelCatalog, useGetEndpointsQuery } from '~/data-provider';
 import { useHasAccess, useShowMarketplace } from '~/hooks';
 import useLocalize from '~/hooks/useLocalize';
@@ -34,7 +34,7 @@ export const createEndpointIcon = (
   fallbackProvider?: ProviderId | null,
 ): React.ReactNode => {
   if (endpoint === EModelEndpoint.agents) {
-    return React.createElement(Feather, { size: artSize, className: artClassName });
+    return React.createElement(LetichatMark, { size: artSize, className: artClassName });
   }
 
   if (imageURL != null) {
@@ -129,6 +129,8 @@ export const useEndpoints = ({
       const isUnavailable = query?.isError ?? false;
       const isBlocked = getEndpointField(endpointsConfig, ep, 'addressBlocked') === true;
       const modelLabels = getEndpointField(endpointsConfig, ep, 'modelLabels');
+      /** Only the server's own mark that a provider stopped answering, not a failed model list. */
+      const availability = endpointsConfig?.[ep]?.availability;
       const hasModels =
         !isBlocked &&
         (isLoading ||
@@ -151,6 +153,7 @@ export const useEndpoints = ({
         isLoading,
         isUnavailable,
         ...(isBlocked && { isBlocked }),
+        ...(availability?.unavailable === true ? { availability } : {}),
         onRetry: query
           ? () => {
               void query.refetch();

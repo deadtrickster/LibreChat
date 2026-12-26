@@ -53,6 +53,7 @@ function errorCopy(): Record<string, string> {
     [ErrorTypes.SUBSCRIPTION_RUN_REFUSED]: 'com_error_subscription_run_refused',
     [ErrorTypes.MODEL_STREAM_CLOSED]: 'com_error_model_stream_closed',
     [ErrorTypes.MODEL_STREAM_STALLED]: 'com_error_model_stream_stalled',
+    [ErrorTypes.MODEL_EMPTY_RESPONSE]: 'com_error_model_empty_response',
     [ErrorTypes.COMPACTION_FAILED]: 'com_error_compaction_failed',
     [ErrorTypes.DOCUMENT_PAGE_LIMIT]: 'com_error_document_page_limit',
     [ErrorTypes.SESSION_RUN_BUDGET_EXHAUSTED]: 'com_error_session_run_budget_exhausted',
@@ -81,6 +82,11 @@ function errorCopy(): Record<string, string> {
     [ErrorTypes.AUTH_CROSS_ORIGIN]: 'com_auth_error_login_cross_origin',
     [ViolationTypes.BAN]: 'com_error_ban',
     [ViolationTypes.CONVO_ACCESS]: 'com_error_convo_access',
+    /* Shared conversations: another participant holds the turn, the bot was not named, or the
+     * turn being changed belongs to someone else. */
+    collab_busy: 'com_error_collab_busy',
+    collab_not_addressed: 'com_error_collab_not_addressed',
+    collab_foreign_turn: 'com_error_collab_foreign_turn',
     [ViolationTypes.TOOL_CALL_LIMIT]: 'com_error_tool_call_limit',
     [ViolationTypes.SHARE_LIMIT]: 'com_error_share_limit',
     [ViolationTypes.LOGINS]: 'com_error_logins',

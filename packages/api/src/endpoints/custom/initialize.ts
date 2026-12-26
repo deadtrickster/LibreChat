@@ -5,6 +5,7 @@ import {
   EModelEndpoint,
   FetchTokenConfig,
   extractEnvVariable,
+  isLetibotEndpoint,
 } from 'librechat-data-provider';
 import type { TEndpoint } from 'librechat-data-provider';
 import type { AppConfig } from '@librechat/data-schemas';
@@ -17,12 +18,15 @@ import type {
 import { assertStoredAddress, getEndpointURLs, isStoredEndpoint } from '~/endpoints/address';
 import { getLLMConfig as getAnthropicLLMConfig } from '~/endpoints/anthropic/llm';
 import { resolveModelTransportTimeouts } from '~/agents/config';
+import { withBackgroundPriority } from '~/endpoints/priority';
 import { extractDefaultParams } from '~/endpoints/openai/llm';
 import { isUserProvided, checkUserKeyExpiry } from '~/utils';
 import { withSupportedEffort } from '~/endpoints/reasoning';
 import { getOpenAIConfig } from '~/endpoints/openai/config';
+import { withLetibotTurnContinues } from '~/letibot/completion';
 import { getScopedTokenConfigKey } from '~/endpoints/keys';
 import { resolveCustomEndpointParameters } from './config';
+import { LETIBOT_FENCES } from '~/letibot/fences';
 import { getCustomEndpointConfig } from '~/app/config';
 import { resolveEndpointRuntime } from '~/types';
 import { fetchModels } from '~/endpoints/models';
@@ -142,8 +146,13 @@ function buildCustomOptions(
   endpointTokenConfig?: Record<string, unknown>,
   forwardHeaders = true,
 ) {
+  /** A head-api session writes a fence only when the completion request lists it: the fences this
+   *  fork reads travel on every letibot completion body, beside the params the admin added. */
+  const addParams = isLetibotEndpoint(endpointConfig)
+    ? { ...endpointConfig.addParams, letibot: { fences: [...LETIBOT_FENCES] } }
+    : endpointConfig.addParams;
   const customOptions: Record<string, unknown> = {
-    addParams: endpointConfig.addParams,
+    addParams,
     dropParams: endpointConfig.dropParams,
     customParams: endpointConfig.customParams,
     titleConvo: endpointConfig.titleConvo,
@@ -189,6 +198,7 @@ function buildAnthropicCustomConfig({
   userProvidesURL,
   storedEndpoint,
   allowedAddresses,
+  background,
 }: {
   apiKey: string;
   baseURL: string;
@@ -198,6 +208,7 @@ function buildAnthropicCustomConfig({
   userProvidesURL: boolean;
   storedEndpoint?: string;
   allowedAddresses?: string[] | null;
+  background?: boolean;
 }): InitializeResultBase {
   const result = getAnthropicLLMConfig(apiKey, {
     modelOptions,
@@ -207,7 +218,11 @@ function buildAnthropicCustomConfig({
     baseURLIsUserProvided: userProvidesURL,
     storedEndpoint,
     allowedAddresses,
-    headers: userProvidesURL ? undefined : endpointConfig.headers,
+    headers: withBackgroundPriority({
+      baseURL,
+      headers: userProvidesURL ? undefined : endpointConfig.headers,
+      background,
+    }),
     addParams: endpointConfig.addParams,
     dropParams: endpointConfig.dropParams,
     bearerAuth: endpointConfig.bearerAuth === true,
@@ -380,6 +395,8 @@ export async function initializeCustom(
       // and leak the user's identity token to a destination the user controls.
       headers: userProvidesURL ? undefined : endpointConfig.headers,
       timeout: endpointConfig.models.fetchTimeoutMs,
+      /** A flagged endpoint's list is never read from or written to the model cache. */
+      skipCache: endpointConfig.models?.fetchNoCache === true,
       // Note: when both `headers` and `userObject` are supplied below, the
       // MODEL_QUERIES cache inside `fetchModels` is automatically skipped,
       // which prevents a per-user filtered model list from leaking across
@@ -410,6 +427,7 @@ export async function initializeCustom(
     allowedAddresses,
     transportTimeouts: resolveModelTransportTimeouts(appConfig?.endpoints?.agents),
     proxy: PROXY ?? null,
+    background: params.background === true,
     ...customOptions,
   };
 
@@ -429,6 +447,7 @@ export async function initializeCustom(
       userProvidesURL,
       storedEndpoint,
       allowedAddresses,
+      background: params.background === true,
     });
     options.endpointTokenConfig = endpointTokenConfig;
   } else {
@@ -442,6 +461,15 @@ export async function initializeCustom(
     if (options != null) {
       options.useLegacyContent = true;
       options.endpointTokenConfig = endpointTokenConfig;
+      /** A letibot completion that outlives its stream deadline re-attaches to the same turn. */
+      if (
+        isLetibotEndpoint({ name: endpoint, letibotPairing: endpointConfig.letibotPairing }) &&
+        options.configOptions != null
+      ) {
+        const inner = (options.configOptions.fetch ??
+          ((...args: Parameters<typeof fetch>) => fetch(...args))) as typeof fetch;
+        options.configOptions.fetch = withLetibotTurnContinues(inner) as never;
+      }
     }
   }
 

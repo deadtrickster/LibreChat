@@ -2,9 +2,10 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useState } 
 import { atom, useAtom } from 'jotai';
 import type { StoredContentPart } from 'librechat-data-provider';
 import type { PrimitiveAtom } from 'jotai';
-import type { Context } from 'react';
+import type { Context, SetStateAction } from 'react';
 import type { ToolContentQuery } from '../host';
-import { useMessagePartsHost } from '../host';
+import { useHostToolVerbosity, useMessagePartsHost } from '../host';
+import { rowOpensAt } from '../../core/parts/verbosity';
 
 /** The reader opened or closed something a reply folds away. `key` is the tool card's
  *  {@link ToolDisclosureKeyContext}, and `parts` what a group's header stands for. */
@@ -112,11 +113,13 @@ export const GeneratedToolLabelContext: Context<boolean> = createContext(false);
 export const LoneGroupContext: Context<boolean> = createContext<boolean>(false);
 
 /** Whether a tool card opens by default: the user's "auto-expand tools"
- *  preference, or being the only call inside its group. */
+ *  preference, the chat's `raw` verbosity, or being the only call inside its group. */
 export function useToolAutoExpand(): boolean {
-  const autoExpand = useMessagePartsHost().useAutoExpandTools();
+  const host = useMessagePartsHost();
+  const autoExpand = host.useAutoExpandTools();
+  const verbosity = useHostToolVerbosity(host);
   const soleTool = useContext(SoleToolContext);
-  return autoExpand || soleTool === true;
+  return autoExpand || rowOpensAt(verbosity) || soleTool === true;
 }
 
 /** Asks the enclosing tool-call part to load its stored content in place of a server preview.
@@ -146,20 +149,31 @@ export function useToolContentRequest(active: boolean): void {
 /** A tool card's disclosure. The reader's explicit choice lives in the
  *  per-tool atom, so it survives the card remounting when a live batch
  *  regroups. Until they choose, the card follows `useToolAutoExpand` and
- *  closes again if a sole call's group gains a second call. */
-export function useToolExpansion(canExpand: boolean): readonly [boolean, (open: boolean) => void] {
+ *  closes again if a sole call's group gains a second call. A panel that
+ *  draws the part's own payload control passes `requestContent = false`:
+ *  the whole is read when the reader asks for it, not when the card opens. A card whose panel
+ *  is the result itself (an edit's diff) passes `openByDefault`. */
+export function useToolExpansion(
+  canExpand: boolean,
+  requestContent = true,
+  openByDefault = false,
+): readonly [boolean, (update: SetStateAction<boolean | undefined>) => void] {
   const autoExpand = useToolAutoExpand();
   const report = useContext(DisclosureReportContext);
   const key = useContext(ToolDisclosureKeyContext);
   const [override, setOverride] = useAtom(useToolDisclosure());
-  const expanded = override ?? (autoExpand && canExpand);
-  useToolContentRequest(expanded);
+  const expanded = override ?? ((autoExpand || openByDefault) && canExpand);
+  // An open-by-default card holds what it shows; the stored part is read once the reader acts.
+  useToolContentRequest(requestContent && expanded && (override != null || !openByDefault));
   const setExpanded = useCallback(
-    (open: boolean) => {
+    (update: SetStateAction<boolean | undefined>) => {
+      const open = typeof update === 'function' ? update(override) : update;
       setOverride(open);
-      report?.({ kind: 'tool', open, key });
+      if (open != null) {
+        report?.({ kind: 'tool', open, key });
+      }
     },
-    [setOverride, report, key],
+    [override, setOverride, report, key],
   );
   return [expanded, setExpanded] as const;
 }

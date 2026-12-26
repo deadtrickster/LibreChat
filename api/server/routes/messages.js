@@ -43,6 +43,9 @@ const {
   sanitizeAzureMessages,
   getAzureResponseEndpoint,
   withMessageToolCallPreviews,
+  normaliseLetibotMessage,
+  normaliseLetibotMessages,
+  replaceDrawioInMessage,
 } = require('@librechat/api');
 const subagentThreadTaskStore = require('~/server/services/Endpoints/agents/subagentThreadStore');
 const { getAppConfig, getEndpointsConfig } = require('~/server/services/Config');
@@ -56,6 +59,7 @@ const {
   createMessageRequestValidation,
   prepareMessageRequestValidation,
 } = require('~/server/middleware');
+const Collab = require('~/server/services/Collab');
 const db = require('~/models');
 
 const retentionStore = { stampForcedRetention: db.stampForcedRetention };
@@ -129,6 +133,74 @@ router.post(
   filterStoredMessageContent,
   playgroundHandler(true, playground),
 );
+
+const SHARED_ACCESS_REVOKED = Symbol('sharedAccessRevoked');
+const SHARED_MESSAGE_SELECT = CLIENT_MESSAGE_SELECT.split(' ')
+  .filter((field) => field !== '-user')
+  .join(' ');
+
+/**
+ * A persona message renders the persona's current name: the row keeps its author id
+ * (`metadata.personaId`), so a rename by the owner changes every message it wrote.
+ */
+async function withCurrentPersonaNames(conversationId, messages) {
+  if (!messages?.some((m) => m?.metadata?.personaId)) {
+    return messages;
+  }
+  try {
+    const Personas = require('~/server/services/Personas');
+    if (!Personas.isEnabled()) {
+      return messages;
+    }
+    const service = Personas.getService();
+    let personas = await service.personasIn(conversationId);
+    if (!personas?.length) {
+      const home = await service.personaByHome?.(conversationId);
+      personas = home ? [home] : [];
+    }
+    if (!personas.length) {
+      return messages;
+    }
+    const names = new Map(personas.map((p) => [p.personaId, p.name]));
+    return messages.map((message) => {
+      const id = message?.metadata?.personaId;
+      const name = id ? names.get(id) : undefined;
+      return name && name !== message.sender ? { ...message, sender: name } : message;
+    });
+  } catch (error) {
+    logger.warn('[messages] persona names unavailable', error?.message);
+    return messages;
+  }
+}
+
+/**
+ * Every participant's rows of a shared conversation, each human message with its author.
+ * Null when the conversation is not shared with the caller, so the owner-only path applies.
+ */
+async function readSharedMessages(req, conversationId) {
+  if (!Collab.enabled() || !conversationId || conversationId === 'new') {
+    return null;
+  }
+  const access = await Collab.resolveAccess(conversationId, req.user.id);
+  if (access.role === 'member') {
+    if (!access.seat) {
+      await Collab.ensureSeat(access, req.user.id);
+    }
+  } else if (access.role == null && Collab.isSeat(access.seat)) {
+    await Collab.dropSeat(conversationId, req.user.id);
+    return SHARED_ACCESS_REVOKED;
+  } else if (!(access.role === 'owner' && access.shared)) {
+    return null;
+  }
+  const authorIds = [...new Set([...Collab.getAuthorIds(access.ownerConvo), req.user.id])];
+  const messages = await db.getMessages(
+    Collab.sharedHistoryFilter({ conversationId }, authorIds),
+    SHARED_MESSAGE_SELECT,
+  );
+  /* Other authors' rows leave through the same public projection as the owner's own. */
+  return (await Collab.attachAuthors(messages)).map((message) => stripPrivateMessageFields(message));
+}
+/** Both message reads answer persona messages under the persona's current name. */
 router.post(
   '/:conversationId/owner-text',
   createPrivateTextView({
@@ -141,6 +213,17 @@ const rejectConversationWrite = createConversationWriteGuard({
   getConvo: db.getConvo,
   store: subagentThreadTaskStore,
 });
+
+/**
+ * Every stored message the client reads leaves through here: an old letibot reply that still
+ * carries its fences in `text` becomes parts first, with the mapping the live stream runs.
+ */
+function forClient(req, messages) {
+  const options = { backend: 'letibot', userId: req?.user?.id };
+  return Array.isArray(messages)
+    ? normaliseLetibotMessages(messages, options)
+    : normaliseLetibotMessage(messages, options);
+}
 
 router.get('/', async (req, res) => {
   try {
@@ -209,7 +292,7 @@ router.get('/', async (req, res) => {
       const messages = messageResult.value;
       response = {
         messages: sanitizeAzureMessages(
-          await previewToolCalls(messages?.length ? [messages[0]] : []),
+          forClient(req, await previewToolCalls(messages?.length ? [messages[0]] : [])),
           getAzureResponseEndpoint(process.env),
         ),
         nextCursor: null,
@@ -222,7 +305,7 @@ router.get('/', async (req, res) => {
       response = {
         ...messageResult.value,
         messages: sanitizeAzureMessages(
-          await previewToolCalls(messageResult.value.messages),
+          forClient(req, await previewToolCalls(messageResult.value.messages)),
           getAzureResponseEndpoint(process.env),
         ),
       };
@@ -233,7 +316,10 @@ router.get('/', async (req, res) => {
         res,
         search,
         limit,
-        () => searchCurrentMessages(db, { user, search, cursor, limit }),
+        async () => {
+          const found = await searchCurrentMessages(db, { user, search, cursor, limit });
+          return { ...found, messages: forClient(req, found.messages) };
+        },
         getAzureResponseEndpoint(process.env),
       );
     } else {
@@ -437,6 +523,212 @@ router.post('/artifact/:messageId', configMiddleware, (req, res) =>
   handleArtifactEdit(req, res, artifactEditDeps),
 );
 
+/**
+ * The message a diagram is stored in: the caller's own, or - in a shared conversation - one of
+ * the participants' rows of that conversation.
+ */
+async function readDiagramMessage(req, conversationId, messageId) {
+  const fields =
+    'messageId conversationId user text content userSubmittedPaths isTemporary expiredAt metadata';
+  const own = await db.getMessages({ messageId, conversationId, user: req.user.id }, fields);
+  if (own?.[0]) {
+    return own[0];
+  }
+  if (!Collab.enabled()) {
+    return null;
+  }
+  const access = await Collab.resolveAccess(conversationId, req.user.id);
+  if (access.role == null) {
+    return null;
+  }
+  const authorIds = [...new Set([...Collab.getAuthorIds(access.ownerConvo), req.user.id])];
+  const shared = await db.getMessages(
+    Collab.sharedHistoryFilter({ conversationId, messageId }, authorIds),
+    fields,
+  );
+  return shared?.[0] ?? null;
+}
+
+/**
+ * A draw.io diagram edited in the embedded editor. The XML replaces the ```drawio fence it was
+ * opened from, in the message that holds it, and is saved through `saveMessage` so a shared
+ * chat's participants get the new diagram on their live events.
+ *
+ * The author of the message, or any participant of a shared conversation, may edit a diagram:
+ * it is the drawing that changes, not anybody's words.
+ */
+router.post('/drawio/:conversationId/:messageId', messageMutationMiddleware, async (req, res) => {
+  try {
+    const { conversationId, messageId } = req.params;
+    const { xml, previous } = req.body ?? {};
+    const message = await readDiagramMessage(req, conversationId, messageId);
+    if (!message) {
+      return res.status(404).json({ error: 'Message not found' });
+    }
+    if (await rejectConversationWrite(req, res, message.conversationId)) {
+      return;
+    }
+
+    const update = replaceDrawioInMessage(message, xml, previous);
+    if (!update.ok) {
+      const status = update.code === 'invalid_xml' ? 400 : 409;
+      return res
+        .status(status)
+        .json({ type: update.code, error: update.code, message: update.message });
+    }
+
+    assertStoredMessageMutationAllowed(req.config?.filters, { text: update.text });
+    if (update.content != null && update.content !== message.content) {
+      assertStoredMessageMutationAllowed(req.config?.filters, { content: update.content });
+    }
+
+    const reqCtx = {
+      userId: req?.user?.id,
+      isTemporary: message.isTemporary,
+      expiredAt: message.expiredAt,
+      interfaceConfig: req?.config?.interfaceConfig,
+    };
+    const saved = await db.saveMessage(
+      reqCtx,
+      {
+        messageId,
+        conversationId: message.conversationId,
+        text: update.text,
+        content: update.content,
+        /* The diagram changes under its author: keeping their id keeps the message theirs. */
+        user: message.user,
+        userSubmittedPaths: mergeUserSubmittedPaths(
+          message.userSubmittedPaths,
+          update.content != null && update.content !== message.content
+            ? '/content/0/text'
+            : '/text',
+        ),
+      },
+      { context: 'POST /api/messages/drawio/:conversationId/:messageId' },
+    );
+    await applyForcedRetention(retentionStore, {
+      ctx: reqCtx,
+      conversationId: message.conversationId,
+      messageId,
+    });
+
+    res.status(200).json({
+      conversationId: saved.conversationId ?? message.conversationId,
+      messageId,
+      content: saved.content,
+      text: saved.text,
+    });
+  } catch (error) {
+    if (isContentFilterError(error)) {
+      return res.status(error.statusCode).json(error.body);
+    }
+    logger.error('Error saving a diagram:', error);
+    res.status(500).json({ error: 'Internal server error' });
+  }
+});
+
+const PROPOSAL_ID = /^[A-Za-z0-9][A-Za-z0-9_.-]{0,39}$/;
+const PROPOSAL_TEXT_MAX = 64 * 1024;
+const PROPOSAL_VERSIONS_MAX = 50;
+
+/** Whether the message's own text carries a ```proposal fence with this id. */
+function messageHasProposal(message, id) {
+  const escaped = id.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const fence = new RegExp(
+    '^ {0,3}(`{3,}|~{3,})proposal\\b[^\\n]*\\bid=["\']?' + escaped + '(?![\\w.-])',
+    'm',
+  );
+  const texts = [message.text ?? ''];
+  for (const part of Array.isArray(message.content) ? message.content : []) {
+    if (part && typeof part.text === 'string') {
+      texts.push(part.text);
+    } else if (part?.text && typeof part.text.value === 'string') {
+      texts.push(part.text.value);
+    }
+  }
+  return texts.some((text) => fence.test(text));
+}
+
+/**
+ * The person's versions of a ```proposal block, kept on the message under
+ * `metadata.proposals[id]` as `{ kind, versions: [v2, v3, ...] }`. The fence keeps the model's
+ * text as v1 and the newest version is current, so a restore is appended as a copy. Anyone who may
+ * edit the message's diagrams may edit its proposals.
+ */
+router.post('/proposal/:conversationId/:messageId', messageMutationMiddleware, async (req, res) => {
+  try {
+    const { conversationId, messageId } = req.params;
+    const { id, kind, text, version } = req.body ?? {};
+    if (typeof id !== 'string' || !PROPOSAL_ID.test(id)) {
+      return res.status(400).json({ error: 'invalid_id' });
+    }
+    if (typeof text !== 'string' || text.length > PROPOSAL_TEXT_MAX) {
+      return res.status(400).json({ error: 'invalid_text' });
+    }
+    const message = await readDiagramMessage(req, conversationId, messageId);
+    if (!message) {
+      return res.status(404).json({ error: 'Message not found' });
+    }
+    if (await rejectConversationWrite(req, res, message.conversationId)) {
+      return;
+    }
+    if (!messageHasProposal(message, id)) {
+      return res.status(409).json({ error: 'no_proposal' });
+    }
+
+    const metadata =
+      message.metadata && typeof message.metadata === 'object' ? message.metadata : {};
+    const proposals =
+      metadata.proposals && typeof metadata.proposals === 'object' ? metadata.proposals : {};
+    const stored = proposals[id] ?? {};
+    const versions = Array.isArray(stored.versions)
+      ? stored.versions.filter((v) => typeof v === 'string')
+      : [];
+    if (version !== versions.length + 2) {
+      return res.status(409).json({ error: 'version_conflict', latest: versions.length + 1 });
+    }
+    if (versions.length + 1 >= PROPOSAL_VERSIONS_MAX) {
+      return res.status(409).json({ error: 'too_many_versions' });
+    }
+    assertStoredMessageMutationAllowed(req.config?.filters, { text });
+    const entry = {
+      kind: typeof kind === 'string' ? kind.slice(0, 20) : stored.kind,
+      versions: [...versions, text],
+    };
+    const nextMetadata = { ...metadata, proposals: { ...proposals, [id]: entry } };
+
+    const reqCtx = {
+      userId: req?.user?.id,
+      isTemporary: message.isTemporary,
+      expiredAt: message.expiredAt,
+      interfaceConfig: req?.config?.interfaceConfig,
+    };
+    const saved = await db.saveMessage(
+      reqCtx,
+      {
+        messageId,
+        conversationId: message.conversationId,
+        metadata: nextMetadata,
+        /* The versions belong to the message: keeping its author keeps the message theirs. */
+        user: message.user,
+      },
+      { context: 'POST /api/messages/proposal/:conversationId/:messageId' },
+    );
+    res.status(200).json({
+      conversationId: saved?.conversationId ?? message.conversationId,
+      messageId,
+      metadata: saved?.metadata ?? nextMetadata,
+      proposal: entry,
+    });
+  } catch (error) {
+    if (isContentFilterError(error)) {
+      return res.status(error.statusCode).json(error.body);
+    }
+    logger.error('Error saving a proposal version:', error);
+    res.status(500).json({ error: 'Internal server error' });
+  }
+});
+
 router.get('/:conversationId', prepareMessageRequestValidation, async (req, res) => {
   try {
     const { conversationId } = req.params;
@@ -455,6 +747,24 @@ router.get('/:conversationId', prepareMessageRequestValidation, async (req, res)
           )
       : null;
 
+    const sharedMessages = await readSharedMessages(req, conversationId);
+    if (sharedMessages === SHARED_ACCESS_REVOKED) {
+      return res.status(404).json({ error: 'Conversation not found' });
+    }
+    if (sharedMessages != null) {
+      await validation.promise.catch(() => undefined);
+      await messagesPromise;
+      const named = await withCurrentPersonaNames(conversationId, sharedMessages);
+      return res
+        .status(200)
+        .json(
+          sanitizeAzureMessages(
+            forClient(req, await previewToolCalls(named)),
+            getAzureResponseEndpoint(process.env),
+          ),
+        );
+    }
+
     const validationResult = await validation.promise;
     if (!validationResult.ok) {
       return sendValidationResponse(res, validationResult);
@@ -466,11 +776,12 @@ router.get('/:conversationId', prepareMessageRequestValidation, async (req, res)
     }
 
     const messages = messagesResult?.messages ?? [];
+    const named = await withCurrentPersonaNames(conversationId, messages);
     res
       .status(200)
       .json(
         sanitizeAzureMessages(
-          await previewToolCalls(messages),
+          forClient(req, await previewToolCalls(named)),
           getAzureResponseEndpoint(process.env),
         ),
       );
@@ -537,7 +848,9 @@ router.get('/:conversationId/:messageId', validateMessageReq, async (req, res) =
     if (!message) {
       return res.status(404).json({ error: 'Message not found' });
     }
-    res.status(200).json(sanitizeAzureMessages(message, getAzureResponseEndpoint(process.env)));
+    res
+      .status(200)
+      .json(sanitizeAzureMessages(forClient(req, message), getAzureResponseEndpoint(process.env)));
   } catch (error) {
     return sendHistoryReadError(res, error, logger);
   }

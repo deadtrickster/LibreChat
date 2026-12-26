@@ -59,4 +59,22 @@ describe('Chip', () => {
       '-me-1',
     );
   });
+
+  it('gives the remove button its own classes, beside the classes of the chip box', () => {
+    render(
+      <Chip
+        className="mr-2"
+        onRemove={jest.fn()}
+        removeLabel="Remove filter"
+        removeClassName="max-md:size-11"
+      >
+        Filter
+      </Chip>,
+    );
+
+    const remove = screen.getByRole('button', { name: 'Remove filter' });
+    expect(remove).toHaveClass('max-md:size-11');
+    expect(remove).not.toHaveClass('mr-2');
+    expect(remove.parentElement).toHaveClass('mr-2');
+  });
 });

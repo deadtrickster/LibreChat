@@ -11,6 +11,7 @@ import useFollowScroll from '../../react/parts/useFollowScroll';
 import { parseCommandOutput } from '../../core/parts/command';
 import CommandTime, { useCommandClock } from './CommandTime';
 import { useToolCallIntent } from '../../react/parts/intent';
+import { toolRowPhrase } from '../../core/parts/toolPhrases';
 import { useMessagePartsHost } from '../../react/host';
 import useToolCallState from './useToolCallState';
 import useLazyHighlight from './useLazyHighlight';
@@ -42,6 +43,9 @@ export default function BashCall({
   onExpand,
   toolCallId,
   stepId,
+  infoBody,
+  label,
+  target,
 }: {
   initialProgress: number;
   isSubmitting: boolean;
@@ -58,10 +62,21 @@ export default function BashCall({
   onExpand?: () => void;
   toolCallId?: string;
   stepId?: string;
+  /** What the expanded panel holds, when the caller draws its own; absent uses command and output. */
+  infoBody?: React.ReactNode;
+  /** The callee's own wording (`PartMetadata.label`), the row's fallback title. */
+  label?: string;
+  /** The command the head reported (`PartMetadata.target`), when the arguments carry none. */
+  target?: string;
 }): React.JSX.Element {
   const localize = useLocalize();
   const [showTimeoutDetails, setShowTimeoutDetails] = useState(false);
-  const command = useMemo(() => parseJsonField(args, commandField), [args, commandField]);
+  const command = useMemo(
+    () => parseJsonField(args, commandField) || target?.trim() || '',
+    [args, commandField, target],
+  );
+  /** The part's own words, so a collapsed row has a title before any lookup answers. */
+  const own = label?.trim() ?? '';
   const isWritingCommand = !command || !areToolCallArgsComplete(args);
   const { useSandboxStarting } = useMessagePartsHost();
   const sandboxStarting = useSandboxStarting(toolCallId ?? '');
@@ -135,13 +150,13 @@ export default function BashCall({
       initialProgress,
       isSubmitting,
       output,
-      hasInput: !!command,
+      hasInput: !!command || infoBody != null,
       onExpand,
       runStepStatus,
       extraError: backgroundFailed || result?.failed === true,
       extraCancelled: cancelledInBackground,
       keepRow: backgroundHandle != null,
-      keepLabelRow: intent != null,
+      keepLabelRow: intent != null || own !== '',
     });
   /** Measured once per card, so the time survives moving from the row into the panel. */
   const commandMs = useCommandClock(phase, runStepDurationMs);
@@ -168,27 +183,35 @@ export default function BashCall({
     timerRef.current = setTimeout(() => setIsCopied(false), 3000);
   }, [command, contentPending]);
 
-  /** The model-authored `intent` streams as the FIRST args key, so it is the
-   *  live label from the earliest delta — before the command exists and while
-   *  it runs. It persists as the settled label too (completion is a UI state,
-   *  not a tense change); the generic texts are the no-intent fallback. */
+  /** The call as a sentence from the one phrase table every row shares: `Running ls -la…` before
+   *  the command resolves to its words, `Ran ls -la - notes.txt` once it settled, `Couldn't run …`
+   *  when it failed. A detached task reads its own background state instead. */
+  const phrase = (running: boolean): string =>
+    toolRowPhrase({
+      name: 'bash_tool',
+      args,
+      output,
+      target: command,
+      label,
+      displayTitle: own || localize('com_ui_tool_name_code'),
+      outcome: phase === 'failed' ? 'failed' : runStepStatus,
+      running,
+      cancelled: phase === 'cancelled',
+      modelPhrase: intent ?? undefined,
+    });
+
   const inProgressText = (() => {
-    if (intent != null) {
-      return intent;
-    }
     if (isWritingCommand) {
       return localize('com_ui_writing_command');
     }
     if (sandboxStarting) {
       return localize('com_ui_sandbox_starting');
     }
-    return localize('com_ui_running_command');
+    return phrase(true);
   })();
 
   const finishedText =
-    phase === 'cancelled'
-      ? localize('com_ui_cancelled')
-      : (backgroundFinishedText ?? intent ?? localize('com_ui_command_finished'));
+    phase === 'cancelled' ? phrase(false) : (backgroundFinishedText ?? phrase(false));
 
   const showPaneTime = bare && backgroundHandle == null && backgrounded !== true;
 
@@ -199,6 +222,7 @@ export default function BashCall({
         <div
           className={TOOL_ROW_CLASSES}
           ref={rowRef}
+          data-testid="tool-call"
           data-task-tool-call={toolCallId}
           data-task-step={stepId}
         >
@@ -250,94 +274,98 @@ export default function BashCall({
               'border-border-light overflow-hidden rounded-lg border',
             )}
           >
-            {command && (
-              // The command is a code surface, so it takes the role every other one takes
-              // (`DiffView`, the user-turn code bars) instead of a palette shade a theme
-              // cannot reach: the previous dark-only gray-950 fill was Tailwind's blue-black,
-              // outside this palette entirely.
-              <div className="bg-surface-code group/copy relative">
-                {/* With no row of its own, the time rides the command's line,
+            {infoBody ?? (
+              <>
+                {command && (
+                  // The command is a code surface, so it takes the role every other one takes
+                  // (`DiffView`, the user-turn code bars) instead of a palette shade a theme
+                  // cannot reach: the previous dark-only gray-950 fill was Tailwind's blue-black,
+                  // outside this palette entirely.
+                  <div className="bg-surface-code group/copy relative">
+                    {/* With no row of its own, the time rides the command's line,
                     just inside the copy control. */}
-                {showPaneTime && (
-                  <span className={cn('absolute end-9 top-2 z-[1]', NAV_CLEARANCE.edge)}>
-                    <CommandTime phase={phase} ms={commandMs} />
-                  </span>
-                )}
-                <CopyButton
-                  iconOnly
-                  compact
-                  isCopied={isCopied}
-                  onClick={handleCopy}
-                  disabled={contentPending}
-                  className={cn(
-                    'bg-surface-code absolute inset-e-2 top-2 z-[1]',
-                    PANE_COPY_REVEAL,
-                    NAV_CLEARANCE.edge,
-                  )}
-                  label={localize('com_ui_copy_code')}
-                />
-                <div
-                  ref={commandPaneRef}
-                  onScroll={onCommandPaneScroll}
-                  className={cn('max-h-[18.75rem] overflow-auto', NAV_CLEARANCE.edge)}
-                >
-                  <pre
-                    dir="ltr"
-                    className={cn(
-                      'py-2.5 ps-3 font-mono text-xs break-words whitespace-pre-wrap',
-                      showPaneTime ? 'pe-20' : 'pe-8',
+                    {showPaneTime && (
+                      <span className={cn('absolute end-9 top-2 z-[1]', NAV_CLEARANCE.edge)}>
+                        <CommandTime phase={phase} ms={commandMs} />
+                      </span>
                     )}
-                  >
-                    <span className="text-text-tertiary select-none" aria-hidden="true">
-                      {'$ '}
-                    </span>
-                    {/* `code.hljs` in style.css sets `white-space: pre`, `word-wrap: normal`
+                    <CopyButton
+                      iconOnly
+                      compact
+                      isCopied={isCopied}
+                      onClick={handleCopy}
+                      disabled={contentPending}
+                      className={cn(
+                        'bg-surface-code absolute inset-e-2 top-2 z-[1]',
+                        PANE_COPY_REVEAL,
+                        NAV_CLEARANCE.edge,
+                      )}
+                      label={localize('com_ui_copy_code')}
+                    />
+                    <div
+                      ref={commandPaneRef}
+                      onScroll={onCommandPaneScroll}
+                      className={cn('max-h-[18.75rem] overflow-auto', NAV_CLEARANCE.edge)}
+                    >
+                      <pre
+                        dir="ltr"
+                        className={cn(
+                          'py-2.5 ps-3 font-mono text-xs break-words whitespace-pre-wrap',
+                          showPaneTime ? 'pe-20' : 'pe-8',
+                        )}
+                      >
+                        <span className="text-text-tertiary select-none" aria-hidden="true">
+                          {'$ '}
+                        </span>
+                        {/* `code.hljs` in style.css sets `white-space: pre`, `word-wrap: normal`
                         and 0.85rem, which would stop long commands wrapping and size the
                         command larger than the `$` prompt. */}
-                    <code className="hljs language-bash !text-xs !break-words !whitespace-pre-wrap">
-                      {highlighted ?? command}
-                    </code>
-                  </pre>
-                </div>
-              </div>
-            )}
-            <PtcToolTrace
-              toolCallId={toolCallId}
-              expanded={showCode}
-              className={cn(command && 'border-border-inset border-t')}
-            />
-            {hasOutput && backgroundHandle == null && (
-              <div className={cn('p-3', command && 'border-border-inset border-t')}>
-                {outputIsEmpty ? (
-                  <p className="text-text-secondary text-xs italic">
-                    {localize('com_ui_no_output')}
-                  </p>
-                ) : (
-                  <OutputRenderer
-                    text={output}
-                    copyText={output}
-                    error={result == null && outputHasError}
-                    segments={outputSegments}
-                    variant="terminal"
-                  />
-                )}
-                {result?.timedOut === true && (
-                  <div className="mt-2 flex items-center justify-between gap-2 text-xs">
-                    <span className="text-text-secondary">
-                      {localize('com_ui_command_timeout_note')}
-                    </span>
-                    <Button
-                      type="button"
-                      variant="inline-link"
-                      size="bare"
-                      aria-expanded={showTimeoutDetails}
-                      onClick={() => setShowTimeoutDetails((previous) => !previous)}
-                    >
-                      {localize(showTimeoutDetails ? 'com_ui_hide' : 'com_ui_details')}
-                    </Button>
+                        <code className="hljs language-bash !text-xs !break-words !whitespace-pre-wrap">
+                          {highlighted ?? command}
+                        </code>
+                      </pre>
+                    </div>
                   </div>
                 )}
-              </div>
+                <PtcToolTrace
+                  toolCallId={toolCallId}
+                  expanded={showCode}
+                  className={cn(command && 'border-border-inset border-t')}
+                />
+                {hasOutput && backgroundHandle == null && (
+                  <div className={cn('p-3', command && 'border-border-inset border-t')}>
+                    {outputIsEmpty ? (
+                      <p className="text-text-secondary text-xs italic">
+                        {localize('com_ui_no_output')}
+                      </p>
+                    ) : (
+                      <OutputRenderer
+                        text={output}
+                        copyText={output}
+                        error={result == null && outputHasError}
+                        segments={outputSegments}
+                        variant="terminal"
+                      />
+                    )}
+                    {result?.timedOut === true && (
+                      <div className="mt-2 flex items-center justify-between gap-2 text-xs">
+                        <span className="text-text-secondary">
+                          {localize('com_ui_command_timeout_note')}
+                        </span>
+                        <Button
+                          type="button"
+                          variant="inline-link"
+                          size="bare"
+                          aria-expanded={showTimeoutDetails}
+                          onClick={() => setShowTimeoutDetails((previous) => !previous)}
+                        >
+                          {localize(showTimeoutDetails ? 'com_ui_hide' : 'com_ui_details')}
+                        </Button>
+                      </div>
+                    )}
+                  </div>
+                )}
+              </>
             )}
           </div>
         </div>

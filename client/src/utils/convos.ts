@@ -138,7 +138,7 @@ const dateGroupsSet = new Set([
 type ConversationDateField = 'updatedAt' | 'createdAt' | 'archivedAt';
 
 export type ConversationGroupOptions = {
-  field?: ConversationDateField | 'title';
+  field?: ConversationDateField | 'title' | 'importance';
   direction?: 'asc' | 'desc';
   includePinned?: boolean;
 };
@@ -178,6 +178,26 @@ export const groupConversations = (
 
   const seenConversationIds = new Set<string | null>();
   const groups = new Map<string, TConversation[]>();
+  /* Importance is the server's ranking, carried on one stored key per row. The rows arrive in
+     that order, and the same comparison is applied here so a row the client wrote optimistically
+     sits where the server will put it rather than where it happened to be inserted. */
+  if (field === 'importance') {
+    const ranked: TConversation[] = [];
+    conversations.forEach((conversation) => {
+      if (!conversation || (!includePinned && conversation.pinned)) {
+        return;
+      }
+      if (seenConversationIds.has(conversation.conversationId)) {
+        return;
+      }
+      seenConversationIds.add(conversation.conversationId);
+      ranked.push(conversation);
+    });
+    ranked.sort(
+      direction === 'asc' ? (a, b) => compareConversationsByRank(b, a) : compareConversationsByRank,
+    );
+    return ranked.length > 0 ? [['', ranked]] : [];
+  }
   /* Title paging is a keyset over the server's own string order, so re-sorting what arrived
      can only disagree with it: a title that belongs before this page sits behind its cursor
      and arrives later. These groups therefore keep the fetched order, which means a heading
@@ -311,18 +331,86 @@ function getConversationListQueryParams(queryKey: readonly unknown[]): {
 }
 
 /**
- * Newest-first is the only order these writers can reproduce. A title or created-at
- * variant, or an ascending one, orders rows by a key the client cannot place a row
- * against without the server's cursor, so moving a row to the front of those pages —
- * or seeding one there — would invent an order the next page contradicts. Those
- * variants take the field update in place and are refetched instead.
+ * The order a list cache holds its rows in, or `null` for one these writers cannot reproduce.
+ * A title or created-at variant, or an ascending one, orders rows by a key the client cannot
+ * place a row against without the server's cursor, so moving a row to the front of those pages
+ * — or seeding one there — would invent an order the next page contradicts.
  */
-function queryListsNewestFirst(queryKey: readonly unknown[]): boolean {
+type ConversationListOrder = 'activity' | 'importance' | null;
+
+function conversationListOrder(queryKey: readonly unknown[]): ConversationListOrder {
   const { sortBy, sortDirection } = getConversationListQueryParams(queryKey);
-  return (
-    (sortBy == null || sortBy === 'updatedAt') &&
-    (sortDirection == null || sortDirection === 'desc')
-  );
+  if (sortDirection != null && sortDirection !== 'desc') {
+    return null;
+  }
+  if (sortBy == null || sortBy === 'updatedAt') {
+    return 'activity';
+  }
+  return sortBy === 'importance' ? 'importance' : null;
+}
+
+/** The stored ranking key, or `null` for a row the server has not ranked yet. */
+function importanceRankOf(conversation: TConversation): number | null {
+  const rank = conversation.importanceRank;
+  return typeof rank === 'number' && Number.isFinite(rank) ? rank : null;
+}
+
+/**
+ * The client's copy of the order the ranked list pages by: the stored key first, then last
+ * activity, which is what orders the new-chat band — the rows in it share one key, so a first
+ * turn cannot move a chat down. A row with no key goes last, where MongoDB's descending sort
+ * puts a missing field. The sort is stable, so rows the key cannot separate keep the order the
+ * server sent, which is the `_id` tie-break behind its cursor.
+ */
+export function compareConversationsByRank(a: TConversation, b: TConversation): number {
+  const rankA = importanceRankOf(a);
+  const rankB = importanceRankOf(b);
+  if (rankA !== rankB) {
+    if (rankA == null) {
+      return 1;
+    }
+    if (rankB == null) {
+      return -1;
+    }
+    return rankB - rankA;
+  }
+  return (Date.parse(b.updatedAt ?? '') || 0) - (Date.parse(a.updatedAt ?? '') || 0);
+}
+
+/**
+ * Writes a row where the ranked order says it belongs, across the pages already loaded. Every
+ * page keeps the size it was fetched with, because a page's cursor names the row the next page
+ * starts after; the one row an insert adds goes to the end of the last page.
+ */
+function placeConvoInRankedPages(
+  data: InfiniteData<ConversationCursorData>,
+  updated: TConversation,
+): InfiniteData<ConversationCursorData> {
+  if (data.pages.length === 0) {
+    return { ...data, pages: [{ conversations: [updated], nextCursor: null }] };
+  }
+  const sizes = data.pages.map((page) => page.conversations.length);
+  const rows: TConversation[] = [];
+  for (const page of data.pages) {
+    for (const row of page.conversations) {
+      if (row.conversationId !== updated.conversationId) {
+        rows.push(row);
+      }
+    }
+  }
+  rows.push(updated);
+  rows.sort(compareConversationsByRank);
+  let offset = 0;
+  return {
+    ...data,
+    pages: data.pages.map((page, pageIndex) => {
+      const size =
+        pageIndex === data.pages.length - 1 ? rows.length - offset : (sizes[pageIndex] ?? 0);
+      const conversations = rows.slice(offset, offset + size);
+      offset += conversations.length;
+      return { ...page, conversations };
+    }),
+  };
 }
 
 /**
@@ -403,7 +491,7 @@ function conversationBelongsToListQuery(
  * not carry, and the pinned facet, which a pin or unpin flips without moving the row.
  */
 function queryNeedsServerReconciliation(queryKey: readonly unknown[]): boolean {
-  if (!queryListsNewestFirst(queryKey)) {
+  if (conversationListOrder(queryKey) == null) {
     return true;
   }
   const { search, hasFiles, sharedOnly, pinned } = getConversationListQueryParams(queryKey);
@@ -588,6 +676,7 @@ export function addConvoToAllQueries(queryClient: QueryClient, newConvo: TConver
       queryClient.invalidateQueries({ queryKey: query.queryKey, refetchType: 'active' });
       continue;
     }
+    const listOrder = conversationListOrder(query.queryKey);
     queryClient.setQueryData<InfiniteData<ConversationCursorData>>(query.queryKey, (oldData) => {
       if (!oldData) {
         return oldData;
@@ -598,6 +687,11 @@ export function addConvoToAllQueries(queryClient: QueryClient, newConvo: TConver
         )
       ) {
         return oldData;
+      }
+      if (listOrder === 'importance') {
+        /* A new chat carries the new-chat band, so this puts it above the scored rows — the
+           same place the server's first page will put it. */
+        return placeConvoInRankedPages(oldData, newConvo);
       }
       /** Removing the last loaded row leaves a cache with no pages at all, so the
        * first page has to be recreated rather than spread from `undefined`. */
@@ -665,7 +759,7 @@ export function upsertConvoInAllQueries(
   for (const query of queries) {
     /* A variant the writers cannot order takes the merge in place and is refetched, so the
        row's new text shows at once while the server decides where it belongs. */
-    const newestFirst = queryListsNewestFirst(query.queryKey);
+    const listOrder = conversationListOrder(query.queryKey);
     const verdict = conversationInsertVerdict(query.queryKey, listConvo);
     queryClient.setQueryData<InfiniteData<ConversationCursorData>>(query.queryKey, (oldData) => {
       if (!oldData) {
@@ -690,16 +784,17 @@ export function upsertConvoInAllQueries(
         if (verdict !== 'insert') {
           return oldData;
         }
+        const inserted = { ...listConvo, updatedAt: listConvo.updatedAt ?? now };
+        if (listOrder === 'importance') {
+          return placeConvoInRankedPages(oldData, inserted);
+        }
         const firstPage = oldData.pages[0] ?? { conversations: [], nextCursor: null };
         return {
           ...oldData,
           pages: [
             {
               ...firstPage,
-              conversations: [
-                { ...listConvo, updatedAt: listConvo.updatedAt ?? now },
-                ...firstPage.conversations,
-              ],
+              conversations: [inserted, ...firstPage.conversations],
             },
             ...oldData.pages.slice(1),
           ],
@@ -717,7 +812,14 @@ export function upsertConvoInAllQueries(
         return removeConvoFromInfinitePages(oldData, updated.conversationId ?? '');
       }
 
-      if (!moveToTop || !newestFirst || (pageIdx === 0 && convoIdx === 0)) {
+      /* In a ranked list the stored key decides the row's place; `moveToTop` has no say in it.
+         A chat whose key did not change stays where it was, which is what keeps a first turn
+         from dropping it down the list. */
+      if (listOrder === 'importance') {
+        return placeConvoInRankedPages(oldData, updated);
+      }
+
+      if (!moveToTop || listOrder !== 'activity' || (pageIdx === 0 && convoIdx === 0)) {
         return {
           ...oldData,
           pages: oldData.pages.map((page, pi) =>
@@ -1218,18 +1320,20 @@ export function applyServerReplyStamp(
  * Flags the sidebar owns rather than the chat: `isShared` is derived per list request from
  * the shared-links collection, and `pinned` is set by the pin mutation alone. Neither is
  * carried by the single-conversation payloads callers swap in wholesale, so an omitted flag
- * means "unchanged" rather than "cleared".
+ * means "unchanged" rather than "cleared". The ranking key belongs here for the same reason:
+ * the list ranks its own rows, and a payload that says nothing about the rank must not drop
+ * the row out of the band it is in.
  */
-const listFlags = ['isShared', 'pinned'] as const;
+const listFlags = ['isShared', 'pinned', 'importanceRank'] as const;
 
 function preserveListFlags(next: TConversation, found: TConversation): TConversation {
-  const carried = listFlags.filter((flag) => next[flag] === undefined && found[flag] !== undefined);
-  if (carried.length === 0) {
-    return next;
-  }
   const merged = { ...next };
-  for (const flag of carried) {
-    merged[flag] = found[flag];
+  /* One `Object.assign` per flag instead of an indexed write: these flags are not one type, and
+     an index into a union of keys only takes a value every one of them could hold. */
+  for (const flag of listFlags) {
+    if (merged[flag] === undefined && found[flag] !== undefined) {
+      Object.assign(merged, { [flag]: found[flag] });
+    }
   }
   return merged;
 }
@@ -1761,7 +1865,7 @@ export function updateConvoInAllQueries(
   for (const query of queries) {
     /* A variant ordered by a key the client cannot place a row against keeps its positions
        and is refetched instead: a rename also moves a row under a title sort. */
-    const newestFirst = queryListsNewestFirst(query.queryKey);
+    const listOrder = conversationListOrder(query.queryKey);
     queryClient.setQueryData<InfiniteData<ConversationCursorData>>(query.queryKey, (oldData) => {
       if (!oldData) {
         return oldData;
@@ -1808,8 +1912,14 @@ export function updateConvoInAllQueries(
         return removeConvoFromInfinitePages(oldData, conversationId);
       }
 
+      /* The stored key decides the row's place in a ranked list, so a turn that left it in the
+         same band leaves the row exactly where the user sees it. */
+      if (listOrder === 'importance') {
+        return placeConvoInRankedPages(oldData, updated);
+      }
+
       // If not moving to top, or already at top of page 0, update in place
-      if (!moveToTop || !newestFirst || (pageIdx === 0 && convoIdx === 0)) {
+      if (!moveToTop || listOrder !== 'activity' || (pageIdx === 0 && convoIdx === 0)) {
         return {
           ...oldData,
           pages: oldData.pages.map((page, pi) =>

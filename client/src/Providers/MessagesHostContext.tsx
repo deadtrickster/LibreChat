@@ -31,6 +31,7 @@ import { useForkConvoMutation, useCachedMessages, useGetEndpointsQuery } from '~
 import EventSubscription from '~/components/Chat/Messages/Content/EventSubscription';
 import { runPlaygroundAction } from '~/components/Chat/Playground/state';
 import EditMessage from '~/components/Chat/Messages/Content/EditMessage';
+import MessageContent from '~/components/Chat/Messages/Content/MessageContent';
 import useConversationSeenSource from '~/hooks/Conversations/seenSource';
 import { autoScrollAtom, followResponseAtom } from '~/store/autoScroll';
 import useGetAddedConvo from '~/hooks/Conversations/useGetAddedConvo';
@@ -40,6 +41,7 @@ import { FLAT_THREAD } from '~/components/Chat/Messages/Thread/flag';
 import DeleteDialog from '~/components/Chat/Messages/DeleteDialog';
 import MessageAudio from '~/components/Chat/Messages/MessageAudio';
 import MessageUsage from '~/components/Chat/Input/TokenUsage/Turn';
+import Unanswered from '~/components/Chat/Messages/Unanswered';
 import { useFileMapContext } from '~/Providers/FileMapContext';
 import { useScreenshot } from '~/hooks/ScreenshotContext';
 import { useAgentsMapContext } from './AgentsMapContext';
@@ -196,10 +198,12 @@ export const appMessagesHost: MessagesHost = {
   useHideSelectedAuthor,
   useSelectedSender,
   useAgentsMap: useAgentsMapContext,
+  renderMessageBody: (props) => <MessageContent {...props} />,
   renderMessageEditor: (props) => <EditMessage {...props} />,
   renderPrivateText: (props) => <PrivateText {...props} />,
   renderEventSubscription: (props) => <EventSubscription {...props} />,
   renderActivity: (props) => <EventSubagentActivityGroup {...props} />,
+  renderUnanswered: (props) => <Unanswered {...props} />,
   useFileMap: useFileMapContext,
 };
 

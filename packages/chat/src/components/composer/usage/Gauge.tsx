@@ -3,7 +3,6 @@ export type GaugeTone = 'normal' | 'warning' | 'danger';
 const SIZE = 20;
 const STROKE_WIDTH = 2.5;
 const RADIUS = (SIZE - STROKE_WIDTH) / 2;
-const CIRCUMFERENCE = 2 * Math.PI * RADIUS;
 
 export interface GaugeProps {
   /** 0 to 100, clamped by the caller */
@@ -37,18 +36,23 @@ function getStrokeClass(percent: number, indeterminate: boolean, tone?: GaugeTon
 }
 
 /**
- * The ring is drawn in whole percents, the figure its label announces. A live run moves the
- * figure by a fraction of a percent several times a second, and each new dash offset starts a
+ * The share is drawn in whole percents, the figure its label announces. A live run moves the
+ * figure by a fraction of a percent several times a second, and each new dash starts a
  * transition the browser runs on the main thread: drawing every fraction repaints at the
- * display's rate for as long as the reply streams, to move the ring by less than a pixel. Any
- * usage at all still draws its first percent, so a ring is never empty with tokens in it.
+ * display's rate for as long as the reply streams. Any usage at all still draws its first
+ * percent, so a gauge is never empty with tokens in it.
  */
 function drawnPercent(percent: number): number {
   return percent > 0 ? Math.max(1, Math.round(percent)) : 0;
 }
 
+/** The used share is drawn as a wedge inside the track: a thin arc on a ring reads as a loading
+ *  spinner, and a nearly empty context then looked like a turn still running. */
+const PIE_RADIUS = RADIUS / 2 - 0.5;
+const PIE_CIRCUMFERENCE = 2 * Math.PI * PIE_RADIUS;
+
 export default function Gauge({ percent, indeterminate, tone }: GaugeProps): React.JSX.Element {
-  const offset = CIRCUMFERENCE - (drawnPercent(percent) / 100) * CIRCUMFERENCE;
+  const share = Math.min(drawnPercent(percent), 100) / 100;
 
   return (
     <svg
@@ -58,28 +62,30 @@ export default function Gauge({ percent, indeterminate, tone }: GaugeProps): Rea
       className="size-5 -rotate-90"
       aria-hidden="true"
       focusable="false"
+      data-gauge={indeterminate ? 'unknown' : 'share'}
     >
       <circle
         cx={SIZE / 2}
         cy={SIZE / 2}
         r={RADIUS}
         fill="transparent"
-        strokeWidth={STROKE_WIDTH}
+        strokeWidth={STROKE_WIDTH / 2}
         className="stroke-border-heavy"
         strokeDasharray={indeterminate ? '2 4' : undefined}
       />
-      <circle
-        cx={SIZE / 2}
-        cy={SIZE / 2}
-        r={RADIUS}
-        fill="transparent"
-        strokeWidth={STROKE_WIDTH}
-        strokeDasharray={CIRCUMFERENCE}
-        strokeDashoffset={indeterminate ? CIRCUMFERENCE : offset}
-        strokeLinecap="round"
-        data-usage-gauge-fill
-        className={getStrokeClass(percent, indeterminate, tone)}
-      />
+      {!indeterminate && share > 0 && (
+        <circle
+          cx={SIZE / 2}
+          cy={SIZE / 2}
+          r={PIE_RADIUS}
+          fill="transparent"
+          strokeWidth={PIE_RADIUS * 2}
+          strokeDasharray={`${share * PIE_CIRCUMFERENCE} ${PIE_CIRCUMFERENCE}`}
+          className={getStrokeClass(percent, indeterminate, tone)}
+          data-testid="gauge-share"
+          data-usage-gauge-fill
+        />
+      )}
     </svg>
   );
 }

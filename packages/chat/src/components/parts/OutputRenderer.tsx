@@ -1,6 +1,7 @@
-import { useRef, useState, useMemo, useCallback, useLayoutEffect } from 'react';
+import { useRef, useState, useMemo, lazy, Suspense, useCallback, useLayoutEffect } from 'react';
 import copy from 'copy-to-clipboard';
 import { cn, Button, useLocalize } from '@librechat/client';
+import { Code2, Eye } from 'lucide-react';
 import type { UIEvent } from 'react';
 import type { OutputVariant } from '../../core/parts/output';
 import {
@@ -12,6 +13,10 @@ import {
 import { useToolContentPending } from '../../react/parts/disclosure';
 import { NAV_CLEARANCE, PANE_COPY_REVEAL } from './rows';
 import CopyButton from './CopyButton';
+
+/** The markdown renderer carries KaTeX, highlight.js and mermaid, and the build keeps it off the
+ *  boot path: a tool panel loads it the first time a document is actually drawn. */
+const Markdown = lazy(() => import('../Markdown'));
 
 export interface OutputSegment {
   text: string;
@@ -29,6 +34,9 @@ export interface OutputRendererProps {
   /** Terminal output split into styled runs whose texts join to `text` (for example stdout,
    *  stderr and an exit trailer). Rendered in place of the plain text. */
   segments?: OutputSegment[];
+  /** `markdown` draws the output as a document through the app's own markdown renderer, with a
+   *  switch to its raw source. Plain output stays verbatim. */
+  format?: 'plain' | 'markdown';
 }
 
 export default function OutputRenderer({
@@ -37,6 +45,7 @@ export default function OutputRenderer({
   error: forceError = false,
   variant = 'default',
   segments,
+  format = 'plain',
 }: OutputRendererProps): React.JSX.Element | null {
   const localize = useLocalize();
   const terminal = variant === 'terminal';
@@ -45,6 +54,8 @@ export default function OutputRenderer({
   const error = extracted.error || forceError;
   const [showErrorDetails, setShowErrorDetails] = useState(false);
   const [isCopied, setIsCopied] = useState(false);
+  /** A document opens rendered; the switch shows the markdown bytes it was drawn from. */
+  const [showRaw, setShowRaw] = useState(false);
   const outputRef = useRef<HTMLPreElement>(null);
   /** Whether the reader is at the bottom of the box; scrolling up stops the follow. */
   const followRef = useRef(true);
@@ -77,41 +88,62 @@ export default function OutputRenderer({
     return null;
   }
 
-  const structured = !isJson && (terminal || isStructuredText(displayText));
+  /** A failure and raw JSON are read as they are: the formatted view is only for a document. */
+  const document = format === 'markdown' && !terminal && !error && !isJson;
+  const structured = !isJson && (terminal || document || isStructuredText(displayText));
   const styled = terminal && segments != null && !error;
+  const rendered = document && !showRaw;
+
+  /** Raw output: JSON highlighted, anything else as text. */
+  const plain = isJson ? (
+    <pre dir="ltr" className="max-h-[18.75rem] overflow-auto rounded pe-6 text-xs">
+      <code className="hljs language-json !break-words !whitespace-pre-wrap">{displayText}</code>
+    </pre>
+  ) : (
+    <pre
+      dir="ltr"
+      ref={outputRef}
+      onScroll={terminal ? handleOutputScroll : undefined}
+      className={cn(
+        'max-h-[18.75rem] overflow-auto pe-6 text-xs break-words whitespace-pre-wrap',
+        error && 'text-status-error font-mono',
+        !error && structured && 'font-mono',
+        !error && structured && (terminal ? 'text-text-primary' : 'text-text-secondary'),
+        !error && !structured && 'text-text-primary font-sans text-sm',
+      )}
+    >
+      {styled
+        ? segments?.map((segment, i) =>
+            segment.text === '' ? null : (
+              <span key={i} className={segment.className}>
+                {segment.text}
+              </span>
+            ),
+          )
+        : displayText}
+    </pre>
+  );
 
   return (
     <div className={NAV_CLEARANCE.pad}>
       <div className="group/copy relative">
-        {isJson ? (
-          <pre dir="ltr" className="max-h-[18.75rem] overflow-auto rounded pe-6 text-xs">
-            <code className="hljs language-json !break-words !whitespace-pre-wrap">
-              {displayText}
-            </code>
-          </pre>
-        ) : (
-          <pre
-            dir="ltr"
-            ref={outputRef}
-            onScroll={terminal ? handleOutputScroll : undefined}
-            className={cn(
-              'max-h-[18.75rem] overflow-auto pe-6 text-xs break-words whitespace-pre-wrap',
-              error && 'text-status-error font-mono',
-              !error && structured && 'font-mono',
-              !error && structured && (terminal ? 'text-text-primary' : 'text-text-secondary'),
-              !error && !structured && 'text-text-primary font-sans text-sm',
-            )}
+        {rendered ? (
+          <div
+            data-testid="tool-output-markdown"
+            className="markdown markdown-pane prose message-content light text-text-primary max-h-[18.75rem] w-full max-w-full overflow-auto pe-6 break-words [--markdown-font-size:0.875rem]"
           >
-            {styled
-              ? segments?.map((segment, i) =>
-                  segment.text === '' ? null : (
-                    <span key={i} className={segment.className}>
-                      {segment.text}
-                    </span>
-                  ),
-                )
-              : displayText}
-          </pre>
+            <Suspense
+              fallback={
+                <pre className="text-text-secondary font-mono text-xs break-words whitespace-pre-wrap">
+                  {displayText}
+                </pre>
+              }
+            >
+              <Markdown content={displayText} isLatestMessage={false} />
+            </Suspense>
+          </div>
+        ) : (
+          plain
         )}
         <CopyButton
           isCopied={isCopied}
@@ -125,6 +157,22 @@ export default function OutputRenderer({
           className={cn('bg-presentation absolute -inset-e-1 -top-1 z-[1]', PANE_COPY_REVEAL)}
         />
       </div>
+      {document && (
+        <button
+          type="button"
+          className="text-text-secondary hover:text-text-primary focus-visible:ring-focus-subtle mt-1 inline-flex items-center gap-1 rounded text-xs focus-visible:ring-2 focus-visible:outline-hidden"
+          onClick={() => setShowRaw((previous) => !previous)}
+          aria-pressed={showRaw}
+          data-testid="tool-output-raw-toggle"
+        >
+          {showRaw ? (
+            <Eye className="size-3" aria-hidden="true" />
+          ) : (
+            <Code2 className="size-3" aria-hidden="true" />
+          )}
+          {showRaw ? localize('com_ui_preview') : localize('com_ui_view_raw')}
+        </button>
+      )}
       {error && rawError && rawError !== displayText && (
         <Button
           variant="link"

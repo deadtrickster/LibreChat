@@ -22,6 +22,12 @@ import { mergeHeaders, setLiteralHeader } from '~/utils/headers';
 import { rememberOpenAITransport } from './transportIdentity';
 import { transformToOpenAIConfig } from './transform';
 import { createFetch } from '~/utils/generators';
+import { backgroundPriorityHeaders } from '~/endpoints/priority';
+import {
+  isStableHistoryEnabled,
+  installStableHistoryReplay,
+  STABLE_HISTORY_CONFIG_KEY,
+} from '~/agents/stableHistory';
 
 type Fetch = (input: string | URL | Request, init?: RequestInit) => Promise<Response>;
 type FetchOptions = RequestInit & { dispatcher?: Dispatcher };
@@ -148,6 +154,11 @@ export function getOpenAIConfig(
 
   let azure = options.azure;
   let headers = options.headers;
+  /** A background call on a self-hosted server asks it to schedule behind interactive work.
+   *  A priority the endpoint's own `headers` state wins over the mark. */
+  if (options.background === true) {
+    headers = mergeHeaders(backgroundPriorityHeaders(baseURL), headers);
+  }
   if (isAnthropic) {
     const anthropicResult = getAnthropicLLMConfig(apiKey, {
       modelOptions,
@@ -262,9 +273,11 @@ export function getOpenAIConfig(
    * OpenAI client). `includeReasoningHistory` implies it, since reconstructed
    * history reasoning is only sent when the within-run flag is set.
    */
+  const stableHistory = isStableHistoryEnabled(options.customParams);
   if (
     options.customParams?.includeReasoningContent === true ||
-    options.customParams?.includeReasoningHistory === true
+    options.customParams?.includeReasoningHistory === true ||
+    stableHistory
   ) {
     llmConfig.includeReasoningContent = true;
   }
@@ -273,6 +286,9 @@ export function getOpenAIConfig(
   let defaultHeaders: Record<string, string> | undefined;
   if (baseURL) {
     configOptions.baseURL = baseURL;
+  }
+  if (stableHistory && installStableHistoryReplay()) {
+    (configOptions as Record<string, unknown>)[STABLE_HISTORY_CONFIG_KEY] = true;
   }
   if (useOpenRouter || isVercel) {
     defaultHeaders = Object.assign(

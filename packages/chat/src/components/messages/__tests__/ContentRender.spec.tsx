@@ -2,6 +2,7 @@
  * @jest-environment jsdom
  */
 import { memo, createContext, useContext } from 'react';
+import { Constants } from 'librechat-data-provider';
 import { render, screen, within } from '@testing-library/react';
 import type { Agent, TConversation, TMessage } from 'librechat-data-provider';
 import type { ReactNode } from 'react';
@@ -91,7 +92,10 @@ const setSiblingIdx = jest.fn();
 const setCurrentEditId = jest.fn();
 
 /** Renders one row with no agent resolved yet, and lets the test land the agents list. */
-const renderRow = (message: TMessage) => {
+const renderRow = (
+  message: TMessage,
+  { isSubmitting = false }: { isSubmitting?: boolean } = {},
+) => {
   const view = (agent?: Agent): ReactNode => (
     <MessagesHostProvider host={messagesHost}>
       <MessagePartsHostProvider host={partsHost}>
@@ -99,6 +103,7 @@ const renderRow = (message: TMessage) => {
           <ContentRender
             message={message}
             chatContext={chatContext}
+            isSubmitting={isSubmitting}
             siblingIdx={0}
             siblingCount={1}
             setSiblingIdx={setSiblingIdx}
@@ -152,5 +157,45 @@ describe('ContentRender resume author header', () => {
     const alerts = screen.getAllByRole('alert');
     expect(alerts).toHaveLength(1);
     expect(alerts[0]).toHaveTextContent('This response was stopped by a content filter.');
+  });
+});
+
+describe('ContentRender a letibot turn with no parts', () => {
+  /** What a session that answered with an empty body saves: the row, and nothing under it. */
+  const silent = {
+    ...assistantMessage,
+    text: '',
+    content: [],
+    endpoint: 'letibot',
+  } as TMessage;
+
+  it('says the session had no reply instead of leaving the row empty', () => {
+    renderRow(silent);
+
+    expect(screen.getByTestId('letibot-no-reply')).toHaveTextContent(
+      'The session ended its turn without a reply.',
+    );
+  });
+
+  it('stays quiet while the turn is still running', () => {
+    renderRow(silent, { isSubmitting: true });
+
+    expect(screen.queryByTestId('letibot-no-reply')).toBeNull();
+  });
+
+  it('stays quiet for a plain endpoint that saved no parts', () => {
+    renderRow({ ...silent, endpoint: 'OpenAI' });
+
+    expect(screen.queryByTestId('letibot-no-reply')).toBeNull();
+  });
+
+  it('leaves a turn that ran out of agent steps to its own card', () => {
+    renderRow({
+      ...silent,
+      unfinished: true,
+      finish_reason: Constants.TOOL_CALL_LIMIT_FINISH_REASON,
+    });
+
+    expect(screen.queryByTestId('letibot-no-reply')).toBeNull();
   });
 });

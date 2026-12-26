@@ -4,6 +4,7 @@ import { Constants } from 'librechat-data-provider';
 import type { TMessage } from 'librechat-data-provider';
 import type { PrimitiveAtom, createStore } from 'jotai';
 import type { QuoteReply } from '../core/turns/replies';
+import type { TurnRefusal } from '../core/turns/types';
 import type { Family } from './steer/family';
 
 /** Unsaved split panes share the sentinel conversation id, so include the pane
@@ -59,6 +60,22 @@ export const replyDraftsByConvoId: Family<ReadonlyMap<string, string>> = atomFam
   (_conversationId: string) => atom<ReadonlyMap<string, string>>(new Map()),
 );
 
+/**
+ * Proposal edits the person finished with Done, staged for the next submission. `text` is the
+ * operator-edit line the model receives; it is appended to the typed text on send. `send` asks
+ * the composer to send at once, which it does only when nothing else is staged or typed.
+ */
+export type PendingProposalEdit = { key: string; label: string; text: string; send: boolean };
+
+export const pendingProposalEditsByConvoId: Family<PendingProposalEdit[]> = atomFamily(
+  (_conversationId: string) => atom<PendingProposalEdit[]>([]),
+);
+
+/** One line under the composer per pane: the next send or a change of text clears it. */
+export const turnRefusalFamily: Family<TurnRefusal | null> = atomFamily((_index: string | number) =>
+  atom<TurnRefusal | null>(null),
+);
+
 /** Release every staged reasoning selection except the `keep` keys. A selection
  * survives navigation by design, so members of conversations no longer on
  * screen still hold one; clearing only the mounted panes would carry them
@@ -103,6 +120,12 @@ export const clearPendingComposerContext = (
     if (!keep.has(key)) {
       jotaiStore.set(replyDraftsByConvoId(key), new Map());
       replyDraftsByConvoId.remove(key);
+    }
+  }
+  for (const key of Array.from(pendingProposalEditsByConvoId.getParams())) {
+    if (!keep.has(key)) {
+      jotaiStore.set(pendingProposalEditsByConvoId(key), []);
+      pendingProposalEditsByConvoId.remove(key);
     }
   }
 };

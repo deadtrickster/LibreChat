@@ -162,6 +162,41 @@ export function prepareReasoningPartForStep(
   return { ...message, content: nextContent };
 }
 
+/**
+ * The call metadata a callee defines itself — its own label and target, its outcome word, its
+ * structured diff, and whether its arguments or output were cut. A delta and a completion each
+ * rebuild the tool call, so whichever event carries a field keeps it on the part.
+ */
+const CARRIED_TOOL_FIELDS = [
+  'label',
+  'summary',
+  'target',
+  'outcome',
+  'rawName',
+  'edits',
+  'truncated',
+  'bytes',
+  'payloadRef',
+  'argsTruncated',
+  'argsLength',
+  'outputTruncated',
+  'outputLength',
+] as const;
+
+function carryToolMetadata(
+  incoming: Record<string, unknown>,
+  existing?: Record<string, unknown>,
+): Partial<Agents.ToolCall> & PartMetadata {
+  const carried: Record<string, unknown> = {};
+  for (const key of CARRIED_TOOL_FIELDS) {
+    const value = incoming[key] ?? existing?.[key];
+    if (value !== undefined) {
+      carried[key] = value;
+    }
+  }
+  return carried as Partial<Agents.ToolCall> & PartMetadata;
+}
+
 /** OAuth presentation has its own identity domain, independent of future SDK step indices. */
 export function updateContent(
   message: TMessage,
@@ -261,6 +296,16 @@ export function updateContent(
  * never overwrites an occupied slot.
  * Returns the input message unchanged when the part is rejected.
  */
+/** Parts that arrive whole in one delta, never in pieces: a later write replaces the slot. */
+function isWholePart(type: string): boolean {
+  return (
+    type === ContentTypes.CARD ||
+    type === ContentTypes.NOTICE ||
+    type === ContentTypes.CHANGED_FILES ||
+    type === ContentTypes.MEDIA
+  );
+}
+
 function writeContent(
   message: TMessage,
   index: number,
@@ -364,6 +409,8 @@ function writeContent(
     };
 
     updatedContent[index] = update;
+  } else if (isWholePart(contentType)) {
+    updatedContent[index] = contentPart as unknown as TMessageContentParts;
   } else if (contentType === ContentTypes.IMAGE_URL && 'image_url' in contentPart) {
     const currentContent = updatedContent[index] as {
       type: ContentTypes.IMAGE_URL;
@@ -422,6 +469,7 @@ function writeContent(
         existingToolCall?.toolPreparationStartedAt,
       toolDispatchedAt:
         contentPart.tool_call.toolDispatchedAt ?? existingToolCall?.toolDispatchedAt,
+      ...carryToolMetadata(contentPart.tool_call, existingToolCall),
     };
 
     if (finalUpdate) {

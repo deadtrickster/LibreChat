@@ -4,7 +4,7 @@ import { useNavigate } from 'react-router-dom';
 import { useQueryClient } from '@tanstack/react-query';
 import { useLocalize, useToastContext } from '@librechat/client';
 import { launchedConversationFamily } from '@librechat/chat/react';
-import { QueryKeys, isForcedTemporaryRetention } from 'librechat-data-provider';
+import { Constants, QueryKeys, isForcedTemporaryRetention } from 'librechat-data-provider';
 import type { ChatTurnsParams, TurnServices } from '@librechat/chat/react';
 import type { TEndpointsConfig } from 'librechat-data-provider';
 import {
@@ -116,7 +116,10 @@ export default function useTurnServices({
     }),
     openNewChat: (path) => {
       requestChatFocus();
-      navigate(path);
+      /** Sent from the new chat itself: the chat takes over this entry, so Back from it goes
+       *  where the person was before the new chat, not to a second empty one. */
+      const onNewChat = window.location.pathname === `/c/${Constants.NEW_CONVO}`;
+      navigate(path, { replace: onNewChat });
     },
     cancelUploads,
     notifyPasteTooLarge: () =>

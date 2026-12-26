@@ -9,16 +9,140 @@
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
     <meta
       name="description"
-      content="LibreChat - An open source chat application with support for multiple AI models"
+      content="letichat - a chat application for AI models and agents, based on LibreChat"
     />
-    <title>LibreChat</title>
-    <link rel="icon" type="image/png" sizes="32x32" href="assets/favicon-32x32.png" />
-    <link rel="icon" type="image/png" sizes="16x16" href="assets/favicon-16x16.png" />
-    <link rel="apple-touch-icon" href="assets/apple-touch-icon-180x180.png" />
+    <title>letichat</title>
+    <link rel="icon" type="image/png" sizes="48x48" href="assets/letichat-48.png" />
+    <link rel="icon" type="image/png" sizes="32x32" href="assets/letichat-32.png" />
+    <link rel="icon" type="image/png" sizes="16x16" href="assets/letichat-16.png" />
+    <link rel="apple-touch-icon" href="assets/letichat-touch-180.png" />
     <meta
       name="viewport"
       content="width=device-width, initial-scale=1, interactive-widget=resizes-content"
     />
+    <script>
+      /* ES5 only: this must run in browsers too old for the rest of the page. It records boot
+       * errors and, when the app has not replaced the spinner after 10 s, says why on screen
+       * and reports the user agent, so an unsupported browser is a message and a log line. */
+      (function () {
+        var errors = [];
+        var reported = false;
+        function note(text) {
+          if (errors.length < 8) {
+            errors.push(String(text).slice(0, 300));
+          }
+        }
+        window.addEventListener('error', function (e) {
+          if (e && e.message) {
+            note(
+              e.message + (e.filename ? ' @ ' + e.filename.split('/').pop() + ':' + e.lineno : ''),
+            );
+          }
+        });
+        window.addEventListener('unhandledrejection', function (e) {
+          var r = e && e.reason;
+          note('unhandled rejection: ' + ((r && (r.message || r)) || 'unknown'));
+        });
+        function booted() {
+          return !document.getElementById('loading-container');
+        }
+        function report(kind) {
+          if (reported) {
+            return;
+          }
+          reported = true;
+          try {
+            var base = document.querySelector('base');
+            var url = (base ? base.href : '/').replace(/\/?$/, '/') + 'api/boot-report';
+            var xhr = new XMLHttpRequest();
+            xhr.open('POST', url, true);
+            xhr.setRequestHeader('Content-Type', 'application/json');
+            xhr.send(JSON.stringify({ kind: kind, path: location.pathname, errors: errors }));
+          } catch (e) {
+            /* Reporting is best effort. */
+          }
+        }
+        function el(tag, text, style) {
+          var node = document.createElement(tag);
+          if (text) {
+            node.appendChild(document.createTextNode(text));
+          }
+          if (style) {
+            node.setAttribute('style', style);
+          }
+          return node;
+        }
+        function showPanel(kind) {
+          var holder = document.getElementById('loading-container');
+          if (!holder) {
+            return;
+          }
+          var old = kind === 'too-old';
+          var panel = el(
+            'div',
+            '',
+            'max-width:40em;margin:0 auto;padding:2em;font:1.25em/1.5 sans-serif;text-align:left',
+          );
+          panel.id = 'boot-too-old';
+          panel.setAttribute('role', 'alert');
+          panel.appendChild(
+            el(
+              'h1',
+              old ? 'This browser is too old for letichat.' : 'letichat is taking long to start.',
+              'font-size:1.5em;margin:0 0 0.5em',
+            ),
+          );
+          panel.appendChild(
+            el(
+              'p',
+              old
+                ? 'Update the browser or the Android System WebView, then open the page again.'
+                : 'The connection may be slow. Try again in a moment.',
+            ),
+          );
+          panel.appendChild(
+            el('p', 'Browser: ' + navigator.userAgent, 'word-break:break-all;opacity:0.8'),
+          );
+          for (var i = 0; i < errors.length; i++) {
+            panel.appendChild(
+              el(
+                'p',
+                errors[i],
+                'font-family:monospace;font-size:0.8em;word-break:break-all;opacity:0.8',
+              ),
+            );
+          }
+          var again = el('button', 'Reload', 'font-size:1em;padding:0.5em 1.5em;margin-top:1em');
+          again.onclick = function () {
+            location.reload();
+          };
+          panel.appendChild(again);
+          holder.innerHTML = '';
+          holder.style.height = 'auto';
+          holder.style.minHeight = '100vh';
+          holder.appendChild(panel);
+          again.focus();
+        }
+        function fail(kind) {
+          if (booted()) {
+            return;
+          }
+          report(kind);
+          showPanel(kind);
+        }
+        if (!('noModule' in document.createElement('script')) || typeof Promise === 'undefined') {
+          document.addEventListener('DOMContentLoaded', function () {
+            fail('too-old');
+          });
+          return;
+        }
+        setTimeout(function () {
+          if (!booted()) {
+            fail(errors.length ? 'too-old' : 'slow');
+          }
+        }, 10000);
+      })();
+    </script>
     <style>
       html,
       body {
@@ -267,6 +391,8 @@
         loadingContainerStyle.innerHTML = `
           #loading-container {
             display: flex;
+            flex-direction: column;
+            gap: 24px;
             align-items: center;
             justify-content: center;
             height: 100vh;
@@ -437,6 +563,21 @@
           if (window.__lcStaleAssetRecoveryPending === true) {
             return true;
           }
+          /* Offline, a chunk that failed is the network, not an old build: a reload now lands on
+           * a dead page. The recovery runs once the connection is back. */
+          if (navigator.onLine === false) {
+            window.__lcStaleAssetRecoveryPending = true;
+            window.__lcRumPush('stale-asset-recovery-offline');
+            window.addEventListener(
+              'online',
+              function () {
+                window.__lcStaleAssetRecoveryPending = false;
+                window.__lcRecoverStaleAssets();
+              },
+              { once: true },
+            );
+            return true;
+          }
           if (!shouldRecover()) {
             window.__lcRumPush('stale-asset-recovery-declined');
             return false;
@@ -540,6 +681,21 @@
   <body>
     <div id="root">
       <div id="loading-container">
+        <!-- The mark paints at once, so the first frame is the app's own; the spinner waits. -->
+        <svg
+          class="boot-mark"
+          width="64"
+          height="64"
+          viewBox="0 0 64 64"
+          aria-hidden="true"
+          focusable="false"
+        >
+          <path
+            fill="#4f46e5"
+            d="M18 4h28a14 14 0 0 1 14 14v20a14 14 0 0 1-14 14H26l-12 9v-9.6A14 14 0 0 1 4 38V18A14 14 0 0 1 18 4z"
+          />
+          <path fill="#fff" d="M17 13h30v7H35.5v14H47v7H28.5V20H17z" />
+        </svg>
         <div class="boot-indicator" role="status">
           <svg
             class="spinner"

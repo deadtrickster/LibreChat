@@ -18,6 +18,9 @@ import { useAgentsMapContext, useLiveAnnouncer } from '~/Providers';
 import useSelectMention from '~/hooks/Input/useSelectMention';
 import { useCatalogReady } from '~/hooks/useCatalogWarmup';
 import useModelSpecs from '~/hooks/Agents/specs';
+import { conversationForSelector } from '~/hooks/Endpoint/useSelectorEffects';
+import useLetibotEndpoint from '~/hooks/Letibot/useLetibotEndpoint';
+import { useLetibotModelProjects } from '~/data-provider/Letibot/projects';
 
 type ModelSelectorContextType = {
   // State
@@ -32,6 +35,8 @@ type ModelSelectorContextType = {
   endpointsConfig: t.TEndpointsConfig;
   /** Read once here, for the rows whose descriptions say `{{user.name}}`. */
   viewerName?: string;
+  /** The letibot endpoint and each of its session models' project, for `project/title@box`. */
+  letibotProjects: { endpoint: string; byModel: Record<string, string> };
 
   // Functions
   endpointRequiresUserKey: (endpoint: string) => boolean;
@@ -64,6 +69,12 @@ export function ModelSelectorProvider({ children, startupConfig }: ModelSelector
   const agentsReady = useCatalogReady('agents');
   const agentsMap = useAgentsMapContext();
   const { data: endpointsConfig } = useGetEndpointsQuery();
+  const letibotEndpoint = useLetibotEndpoint();
+  const { data: letibotByModel } = useLetibotModelProjects(letibotEndpoint);
+  const letibotProjects = useMemo(
+    () => ({ endpoint: letibotEndpoint, byModel: letibotByModel ?? {} }),
+    [letibotEndpoint, letibotByModel],
+  );
   const { endpoint, model, spec, agent_id, getConversation, newConversation, only, onSelectModel } =
     useModelSelectorChatContext();
   const localize = useLocalize();
@@ -162,14 +173,7 @@ export function ModelSelectorProvider({ children, startupConfig }: ModelSelector
   });
   useSelectorEffects({
     agentsMap,
-    conversation: endpoint
-      ? ({
-          endpoint: endpoint ?? null,
-          model: model ?? null,
-          spec: spec ?? null,
-          agent_id: agent_id ?? null,
-        } as any)
-      : null,
+    conversation: conversationForSelector({ endpoint, model, spec, agent_id }),
     setSelectedValues,
   });
 
@@ -184,8 +188,8 @@ export function ModelSelectorProvider({ children, startupConfig }: ModelSelector
       return null;
     }
     const allItems = [...modelSpecs, ...mappedEndpoints];
-    return filterItems(allItems, searchValue, agentsMap, localize);
-  }, [searchValue, modelSpecs, mappedEndpoints, agentsMap, localize]);
+    return filterItems(allItems, searchValue, agentsMap, localize, letibotProjects);
+  }, [searchValue, modelSpecs, mappedEndpoints, agentsMap, localize, letibotProjects]);
 
   const setDebouncedSearchValue = useMemo(
     () =>
@@ -219,10 +223,33 @@ export function ModelSelectorProvider({ children, startupConfig }: ModelSelector
     [onSelectSpec],
   );
 
+  /**
+   * A provider the server has marked out takes no new chat: the row already states why, and a
+   * click says so out loud rather than selecting a model that would fail the same way.
+   */
+  const refuseUnavailable = useCallback(
+    (endpoint: Endpoint) => {
+      if (endpoint.availability?.unavailable !== true) {
+        return false;
+      }
+      announcePolite({
+        message: localize('com_endpoint_unavailable_pick_other', { 0: endpoint.label }),
+        isStatus: true,
+      });
+      return true;
+    },
+    [announcePolite, localize],
+  );
+
   const handleSelectEndpoint = useCallback(
     (endpoint: Endpoint) => {
+      if (refuseUnavailable(endpoint)) {
+        return;
+      }
       /** A host that needs a model cannot take an endpoint on its own. */
       if (onSelectModel) {
+        return;
+      }
         return;
       }
       if (!endpoint.hasModels) {
@@ -236,11 +263,14 @@ export function ModelSelectorProvider({ children, startupConfig }: ModelSelector
         });
       }
     },
-    [onSelectEndpoint, onSelectModel],
+    [onSelectEndpoint, onSelectModel, refuseUnavailable],
   );
 
   const handleSelectModel = useCallback(
     (endpoint: Endpoint, model: string) => {
+      if (refuseUnavailable(endpoint)) {
+        return;
+      }
       if (onSelectModel) {
         onSelectModel(endpoint.value, model);
       } else if (isAgentsEndpoint(endpoint.value)) {
@@ -261,7 +291,15 @@ export function ModelSelectorProvider({ children, startupConfig }: ModelSelector
       const announcement = localize('com_ui_model_selected', { 0: modelDisplayName });
       announcePolite({ message: announcement, isStatus: true });
     },
-    [agentsMap, announcePolite, getModelDisplayName, localize, onSelectEndpoint, onSelectModel],
+    [
+      agentsMap,
+      announcePolite,
+      getModelDisplayName,
+      localize,
+      onSelectEndpoint,
+      onSelectModel,
+      refuseUnavailable,
+    ],
   );
 
   const value = useMemo(
@@ -275,6 +313,7 @@ export function ModelSelectorProvider({ children, startupConfig }: ModelSelector
       mappedEndpoints,
       endpointsConfig,
       viewerName,
+      letibotProjects,
       handleSelectSpec,
       handleSelectModel,
       setSelectedValues,
@@ -294,6 +333,7 @@ export function ModelSelectorProvider({ children, startupConfig }: ModelSelector
       mappedEndpoints,
       endpointsConfig,
       viewerName,
+      letibotProjects,
       handleSelectSpec,
       handleSelectModel,
       setSelectedValues,

@@ -135,7 +135,11 @@ import type * as mod from './marketplaceModeration';
 import type * as inst from './marketplaceInstall';
 import type { TFileConfig } from './file-config';
 import type * as l from './marketplaceRead';
+import type * as so from './types/social';
 import type * as tl from './types/tools';
+import type * as push from './push';
+import type { SelectionEntry, TSelection } from './selection';
+import type { CadHistory, CadTopology } from './cad';
 import type * as t from './types';
 import {
   responseReviewDecisionReceiptSchema,
@@ -1711,6 +1715,28 @@ export function clearAllConversations(
   return request.deleteWithOptions(endpoints.deleteAllConversation(), { data: { arg: payload } });
 }
 
+export function getConversationTrash(): Promise<t.TConversationTrashResponse> {
+  return request.get(endpoints.conversationTrash());
+}
+
+export function restoreTrashedConversations(
+  conversationIds: string[],
+): Promise<t.TRestoreConversationsResponse> {
+  return request.post(endpoints.restoreConversationTrash(), { conversationIds });
+}
+
+export function deleteTrashedConversations(
+  conversationIds: string[],
+): Promise<t.TDeleteTrashedConversationsResponse> {
+  return request.deleteWithOptions(endpoints.conversationTrash(), {
+    data: { conversationIds },
+  });
+}
+
+export function emptyConversationTrash(): Promise<t.TDeleteTrashedConversationsResponse> {
+  return request.delete(endpoints.emptyConversationTrash());
+}
+
 export const listConversations = (
   params?: q.ConversationListParams,
 ): Promise<q.ConversationListResponse> => {
@@ -1744,6 +1770,21 @@ export function updateConversation(
   payload: t.TUpdateConversationRequest,
 ): Promise<t.TUpdateConversationResponse> {
   return request.post(endpoints.updateConversation(), { arg: payload });
+}
+
+/** Shared chat settings: the model selection and who the AI answers. */
+export function updateConversationSettings(
+  conversationId: string,
+  patch: so.TCollabSettingsPatch,
+): Promise<so.TCollabSettingsResponse> {
+  return request.post(endpoints.conversationSettings(conversationId), patch);
+}
+
+/** Moves a chat onto the deployment's fallback model after its own provider stopped answering. */
+export function switchConversationToFallback(
+  conversationId: string,
+): Promise<so.TFallbackSwitchResponse> {
+  return request.post(endpoints.conversationFallbackSwitch(conversationId), {});
 }
 
 export function archiveConversation(
@@ -1926,6 +1967,26 @@ export const editArtifact = async ({
   ...params
 }: m.TEditArtifactRequest): Promise<m.TEditArtifactResponse> => {
   return request.post(withToolCallPreviews(endpoints.messagesArtifacts(messageId)), params);
+};
+
+export const saveDrawioDiagram = async ({
+  conversationId,
+  messageId,
+  previous,
+  xml,
+}: m.TSaveDrawioRequest): Promise<m.TSaveDrawioResponse> => {
+  return request.post(withToolCallPreviews(endpoints.messageDrawio(conversationId, messageId)), {
+    xml,
+    previous,
+  });
+};
+
+export const saveProposal = async ({
+  conversationId,
+  messageId,
+  ...body
+}: m.TSaveProposalRequest): Promise<m.TSaveProposalResponse> => {
+  return request.post(endpoints.messageProposal(conversationId, messageId), body);
 };
 
 export const branchMessage = async (
@@ -3114,6 +3175,11 @@ export const getActiveJobs = (): Promise<ActiveJobsResponse> => {
   return request.get(endpoints.activeJobs());
 };
 
+/** Tells the other participants of a shared conversation that this user is typing. */
+export const sendConversationTyping = (conversationId: string): Promise<void> => {
+  return request.post(endpoints.conversationTyping(conversationId));
+};
+
 export function getScheduleMCPConsent(id: string): Promise<RunGrantView> {
   return request.get(endpoints.scheduleMCPConsent(id));
 }
@@ -3333,3 +3399,135 @@ export function previewListingVersion(
 ): Promise<TPublishPreview> {
   return request.post(endpoints.listingVersions(listingId), { ...payload, dryRun: true });
 }
+
+/* Social graph */
+export const getSocialEnabled = (): Promise<so.TSocialEnabled> =>
+  request.get(endpoints.socialEnabled());
+
+export const getContacts = (): Promise<so.TSocialContact[]> =>
+  request.get(endpoints.socialContacts());
+
+export const getContactRequests = (): Promise<so.TSocialContactRequests> =>
+  request.get(endpoints.socialContactRequests());
+
+export const requestContact = (
+  body: so.TSocialContactRequestBody,
+): Promise<so.TSocialContactRequestResponse> =>
+  request.post(endpoints.socialContactRequests(), body);
+
+export const respondContactRequest = (requestId: string, accept: boolean): Promise<so.TSocialOk> =>
+  request.post(endpoints.socialContactRequest(requestId), { accept });
+
+export const removeContact = (userId: string): Promise<so.TSocialOk> =>
+  request.delete(endpoints.socialContact(userId));
+
+export const getSocialGroups = (): Promise<so.TSocialGroup[]> =>
+  request.get(endpoints.socialGroups());
+
+export const createSocialGroup = (name: string): Promise<so.TSocialCreateGroupResponse> =>
+  request.post(endpoints.socialGroups(), { name });
+
+export const deleteSocialGroup = (groupId: string): Promise<so.TSocialOk> =>
+  request.delete(endpoints.socialGroup(groupId));
+
+export const addSocialGroupMember = (groupId: string, userId: string): Promise<so.TSocialOk> =>
+  request.post(endpoints.socialGroupMembers(groupId), { userId });
+
+export const removeSocialGroupMember = (groupId: string, userId: string): Promise<so.TSocialOk> =>
+  request.delete(endpoints.socialGroupMember(groupId, userId));
+
+export const getConversationMembers = (conversationId: string): Promise<so.TSocialMember[]> =>
+  request.get(endpoints.socialConversationMembers(conversationId));
+
+export const addConversationMember = (
+  conversationId: string,
+  body: so.TSocialAddMemberBody,
+): Promise<so.TSocialAddMemberResponse> =>
+  request.post(endpoints.socialConversationMembers(conversationId), body);
+
+export const removeConversationMember = (
+  conversationId: string,
+  userId: string,
+): Promise<so.TSocialOk> =>
+  request.delete(endpoints.socialConversationMember(conversationId, userId));
+
+export const leaveConversation = (conversationId: string): Promise<so.TSocialOk> =>
+  request.post(endpoints.socialConversationLeave(conversationId));
+
+export const getSharedConversations = (): Promise<so.TSocialSharedConversation[]> =>
+  request.get(endpoints.socialSharedConversations());
+
+/* Web push */
+export const subscribePush = (subscription: push.TPushSubscriptionBody): Promise<push.TPushOk> =>
+  request.post(endpoints.pushSubscribe(), subscription);
+
+export const unsubscribePush = (endpoint: string): Promise<push.TPushOk> =>
+  request.post(endpoints.pushUnsubscribe(), { endpoint });
+
+export const testPush = (): Promise<push.TPushResult> => request.post(endpoints.pushTest());
+
+export const getPushPrefs = (): Promise<push.TPushPrefs> => request.get(endpoints.pushPrefs());
+
+export const setPushPrefs = (prefs: Partial<push.TPushPrefs>): Promise<push.TPushPrefs> =>
+  request.post(endpoints.pushPrefs(), prefs);
+
+/** What this tab is looking at, so a notification for another chat is not silenced by it. */
+export const sendPushPresence = (presence: push.TPushPresence): Promise<push.TPushOk> =>
+  request.post(endpoints.pushPresence(), presence);
+
+/* Selection as context */
+export const getSelection = (conversationId: string): Promise<TSelection> =>
+  request.get(endpoints.selection(conversationId));
+
+export const putSelection = (
+  conversationId: string,
+  entries: SelectionEntry[],
+): Promise<TSelection> => request.put(endpoints.selection(conversationId), { entries });
+
+export const clearSelection = (conversationId: string): Promise<TSelection> =>
+  request.delete(endpoints.selection(conversationId));
+
+/** The versions a message keeps of its diagrams and proposals, after an edit landed. */
+/** The person's own edit of a fence as its next version: `{ target, base_version, text }`. */
+export const saveSelectionVersion = (
+  conversationId: string,
+  body: { target: string; base_version: number; text: string },
+): Promise<{ target: string; version: number }> =>
+  request.post(`${endpoints.selection(conversationId)}/save`, body);
+
+export const putSelectionSettings = (
+  conversationId: string,
+  settings: { askEdits: boolean },
+): Promise<TSelection> => request.put(`${endpoints.selection(conversationId)}/settings`, settings);
+
+export const getSelectionContent = (
+  conversationId: string,
+  messageId: string,
+): Promise<{ messageId: string; metadata: Record<string, unknown> }> =>
+  request.get(endpoints.selectionContent(conversationId, messageId));
+
+/** Restore (or Undo): an older version copied forward as the newest. */
+export const restoreSelectionVersion = (
+  conversationId: string,
+  body: { target: string; version: number },
+): Promise<{ target: string; version: number; restoredFrom: number }> =>
+  request.post(endpoints.selectionRestore(conversationId), body);
+
+/* CAD card: the version's topology and view bytes, through the fork's cad-mcp proxy */
+export const getCadTopology = (modelId: string, version: number): Promise<CadTopology> =>
+  request.get(endpoints.cadTopology(modelId, version));
+
+export const getCadView = async (
+  modelId: string,
+  version: number,
+): Promise<AxiosResponse<ArrayBuffer>> =>
+  request.getResponse(endpoints.cadView(modelId, version), {
+    responseType: 'arraybuffer',
+    headers: { Accept: 'application/octet-stream' },
+  });
+
+export const getCadHistory = (modelId: string): Promise<CadHistory> =>
+  request.get(endpoints.cadHistory(modelId));
+
+export const revertCadVersion = (modelId: string, version: number): Promise<CadHistory> =>
+  request.post(endpoints.cadRevert(modelId), { version });

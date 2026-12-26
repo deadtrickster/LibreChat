@@ -10,8 +10,12 @@ import MessageRow from '../MessageRow';
 
 jest.mock('../MessageTimestamp', () => ({
   __esModule: true,
-  default: ({ className }: { className?: string }) => (
-    <span data-testid="message-timestamp" className={className} />
+  default: ({ className, alwaysVisible }: { className?: string; alwaysVisible?: boolean }) => (
+    <span
+      data-testid="message-timestamp"
+      className={className}
+      data-always-visible={alwaysVisible || undefined}
+    />
   ),
 }));
 
@@ -36,6 +40,7 @@ const renderRow = ({
   fullWidth = false,
   isEditing = false,
   systemLabel,
+  systemTime,
   showAuthor,
   outlined,
 }: {
@@ -45,6 +50,7 @@ const renderRow = ({
   fullWidth?: boolean;
   isEditing?: boolean;
   systemLabel?: string;
+  systemTime?: boolean;
   showAuthor?: boolean;
   outlined?: boolean;
 }) =>
@@ -57,6 +63,7 @@ const renderRow = ({
         hoverLabel={isCreatedByUser ? undefined : 'gpt-5.6'}
         icon={<span data-testid="message-icon" />}
         footer={<div data-testid="message-actions" />}
+        timestamp="2026-12-22T10:41:00.000Z"
         ariaLabel={isCreatedByUser ? 'User message' : 'Assistant message'}
         headerPrefix="Message from "
         isCreatedByUser={isCreatedByUser}
@@ -64,6 +71,7 @@ const renderRow = ({
         fullWidth={fullWidth}
         isEditing={isEditing}
         systemLabel={systemLabel}
+        systemTime={systemTime}
         showAuthor={showAuthor}
         outlined={outlined}
       >
@@ -194,6 +202,26 @@ describe('MessageRow', () => {
   it('does not wrap System content in a user bubble', () => {
     renderRow({ isCreatedByUser: true, systemLabel: 'System' });
     expect(screen.getByTestId('message-body')).not.toHaveClass('border');
+  });
+
+  it('says when an event row happened in sight when it is asked to', () => {
+    renderRow({
+      isCreatedByUser: true,
+      systemLabel: 'Alex switched the model: A → B',
+      systemTime: true,
+    });
+
+    const heading = screen.getByRole('heading', { name: 'Alex switched the model: A → B' });
+    const when = screen.getByTestId('message-timestamp');
+    expect(heading).toContainElement(when);
+    expect(when.closest('.sr-only')).toBeNull();
+    expect(when).toHaveClass('ms-auto');
+    expect(when).toHaveAttribute('data-always-visible', 'true');
+  });
+
+  it('keeps the time of other system rows for assistive technology only', () => {
+    renderRow({ isCreatedByUser: true, systemLabel: 'System' });
+    expect(screen.getByTestId('message-timestamp').closest('.sr-only')).not.toBeNull();
   });
 
   it('names another author of a user-side turn with the agent header, mirrored', () => {

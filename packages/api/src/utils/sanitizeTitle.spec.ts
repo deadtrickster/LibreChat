@@ -259,4 +259,24 @@ describe('sanitizeTitle', () => {
       expect(sanitizeTitle('')).not.toBeUndefined();
     });
   });
+
+  describe('a "Title:" label the titler echoed', () => {
+    it.each([
+      ['Title: Mia AI and TensorFlow', 'Mia AI and TensorFlow'],
+      ['title:Casual Greeting Exchange', 'Casual Greeting Exchange'],
+      ['**Title:** Steam Train Design', 'Steam Train Design'],
+      ['<think>short</think>\n Title:  Cube ', 'Cube'],
+    ])('%j becomes %j', (input, want) => {
+      expect(sanitizeTitle(input)).toBe(want);
+    });
+
+    it('keeps a title that only starts with the word', () => {
+      expect(sanitizeTitle('Titles for Chats')).toBe('Titles for Chats');
+      expect(sanitizeTitle('Title IX Overview')).toBe('Title IX Overview');
+    });
+
+    it('falls back when the label was all there was', () => {
+      expect(sanitizeTitle('Title:')).toBe(DEFAULT_TITLE_FALLBACK);
+    });
+  });
 });

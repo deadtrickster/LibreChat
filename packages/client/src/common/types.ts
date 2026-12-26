@@ -9,6 +9,13 @@ export type TShowToast = {
   status?: 'error' | 'success' | 'warning' | 'info' | 'loading';
   /** Names the toast, so a later call with the same id updates it in place. */
   id?: string;
+  /** One button on the toast, such as Undo; pressing it runs `onClick` and closes the toast. */
+  action?: TToastAction;
+};
+
+export type TToastAction = {
+  label: string;
+  onClick: () => void;
 };
 
 export type Option = Record<string, unknown> & {

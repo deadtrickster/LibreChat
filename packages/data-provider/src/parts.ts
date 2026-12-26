@@ -188,7 +188,11 @@ type ContentDataPart =
   | { type: 'data-summary'; data: DataOf<ContentTypes.SUMMARY> }
   | { type: 'data-activity-label'; data: DataOf<ContentTypes.ACTIVITY_LABEL> }
   | { type: 'data-steer'; data: DataOf<ContentTypes.STEER> }
-  | { type: 'data-error'; data: DataOf<ContentTypes.ERROR> };
+  | { type: 'data-error'; data: DataOf<ContentTypes.ERROR> }
+  | { type: 'data-card'; data: DataOf<ContentTypes.CARD> }
+  | { type: 'data-notice'; data: DataOf<ContentTypes.NOTICE> }
+  | { type: 'data-changed-files'; data: DataOf<ContentTypes.CHANGED_FILES> }
+  | { type: 'data-tool-media'; data: DataOf<ContentTypes.MEDIA> };
 
 /** A pending `ask_user_question` pause, carried whole. */
 export type UIAskUserQuestionPart = {
@@ -260,6 +264,10 @@ const dataPartTypes = {
   [ContentTypes.ACTIVITY_LABEL]: 'data-activity-label',
   [ContentTypes.STEER]: 'data-steer',
   [ContentTypes.ERROR]: 'data-error',
+  [ContentTypes.CARD]: 'data-card',
+  [ContentTypes.NOTICE]: 'data-notice',
+  [ContentTypes.CHANGED_FILES]: 'data-changed-files',
+  [ContentTypes.MEDIA]: 'data-tool-media',
 } as const satisfies Partial<Record<ContentTypes, DataPartType>>;
 
 const contentTypesByDataPart: Record<DataPartType, keyof typeof dataPartTypes> = {
@@ -268,6 +276,10 @@ const contentTypesByDataPart: Record<DataPartType, keyof typeof dataPartTypes> =
   'data-activity-label': ContentTypes.ACTIVITY_LABEL,
   'data-steer': ContentTypes.STEER,
   'data-error': ContentTypes.ERROR,
+  'data-card': ContentTypes.CARD,
+  'data-notice': ContentTypes.NOTICE,
+  'data-changed-files': ContentTypes.CHANGED_FILES,
+  'data-tool-media': ContentTypes.MEDIA,
 };
 
 const stepStart: UIStepStartPart = { type: 'step-start' };
@@ -635,6 +647,10 @@ export function toUIPart(
     case ContentTypes.ACTIVITY_LABEL:
     case ContentTypes.STEER:
     case ContentTypes.ERROR:
+    case ContentTypes.CARD:
+    case ContentTypes.NOTICE:
+    case ContentTypes.CHANGED_FILES:
+    case ContentTypes.MEDIA:
       return toDataPart(part);
     case ASK_USER_QUESTION: {
       const { type: _type, ...data } = part;

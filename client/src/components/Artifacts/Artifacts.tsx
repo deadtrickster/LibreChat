@@ -4,8 +4,9 @@ import copy from 'copy-to-clipboard';
 import * as Tabs from '@radix-ui/react-tabs';
 import { Maximize2, Minimize2 } from 'lucide';
 import { CopyButton } from '@librechat/chat/components';
+import { apiBaseUrl, request } from 'librechat-data-provider';
 import { useSetRecoilState, useResetRecoilState } from 'recoil';
-import { Code, PanelRight, PictureInPicture2, Play, RefreshCw, X } from 'lucide-react';
+import { Code, PanelRight, PictureInPicture2, Play, RefreshCw, Share2, X } from 'lucide-react';
 import {
   DIALOG_FRAME_CLASSES,
   DIALOG_SCRIM_CLASS,
@@ -38,7 +39,10 @@ import { displayFilename } from '~/components/Chat/Messages/Content/Parts/attach
 import { useArtifactsContext, useShareContext, useMutationState } from '~/Providers';
 import { ARTIFACTS_SHEET_MAX_WIDTH } from '~/utils/breakpoints';
 import useArtifacts from '~/hooks/Artifacts/useArtifacts';
+import useArtifactsPaneRoom from '~/hooks/Artifacts/useArtifactsPaneRoom';
 import useScaledMaxWidth from '~/hooks/useScaledMaxWidth';
+import useBackCloses from '~/hooks/useBackCloses';
+import { useGetStartupConfig } from '~/data-provider';
 import { useFocusTrap, useLocalize } from '~/hooks';
 import DownloadArtifact from './DownloadArtifact';
 import ArtifactVersion from './ArtifactVersion';
@@ -54,7 +58,11 @@ export default function Artifacts() {
   const { isSharedConvo } = useShareContext();
   /* A deployment can keep the docked pane: the host resolves
    * `interface.artifactUndocking` and passes the answer in. */
-  const { canUndock } = useArtifactsContext();
+  const { canUndock, conversationId, latestMessageId } = useArtifactsContext();
+  /* Sharing to artifactd is a server capability: without ARTIFACTD_URL and its
+   * token on the server there is nothing to publish to, so no button. */
+  const { data: startupConfig } = useGetStartupConfig();
+  const canShare = !isSharedConvo && startupConfig?.artifactdShareEnabled === true;
   const [detached, setDetached] = useAtom(undockedArtifacts);
   const [paneFocusRequest, setPaneFocusRequest] = useAtom(artifactsPaneFocusRequest);
   const isUndocked = detached != null;
@@ -88,6 +96,7 @@ export default function Artifacts() {
   const [isMounted, setIsMounted] = useState(false);
   const [height, setHeight] = useState(DEFAULT_SHEET_HEIGHT);
   const [isCopied, setIsCopied] = useState(false);
+  const [isSharing, setIsSharing] = useState(false);
   const [mermaidExportState, setMermaidExportState] = useState<{
     artifactId: string;
     data: ProcessedMermaidSvg | null;
@@ -322,6 +331,9 @@ export default function Artifacts() {
     releaseInlineStyles,
   ]);
 
+  /* The docked pane only: the sheet has its own trap and a window has no sidebar to fold. */
+  useArtifactsPaneRoom(!isMobile && !isUndocked && !isSharedConvo, closeArtifacts);
+
   const toggleUndock = useCallback(() => {
     if (isUndocked) {
       /* This button goes away with its window; the docked pane picks focus up. */
@@ -361,6 +373,8 @@ export default function Artifacts() {
   }, [paneFocusRequest, isMounted, setPaneFocusRequest]);
 
   useFocusTrap(panelRef, isMobile && isVisible && !isClosing, closeArtifacts);
+  /* On a phone the sheet covers the chat, so Back closes it rather than leaving the chat. */
+  useBackCloses('artifacts', isMobile && isMounted && !isClosing ? 1 : 0, closeArtifacts);
 
   /* Office artifacts have no source view, and source-code artifacts have
    * no useful rendered preview. Filter each down to the only meaningful
@@ -456,6 +470,58 @@ export default function Artifacts() {
       setIsCopied(false);
     }, 3000);
   }, [currentArtifact?.content, isUndocked, localize, showToast]);
+
+  const handleShareArtifact = useCallback(async () => {
+    const content = currentArtifact?.content ?? '';
+    if (!content) {
+      return;
+    }
+    setIsSharing(true);
+    try {
+      const response = await request.authenticatedFetch(`${apiBaseUrl()}/api/artifacts/share`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          title: currentArtifact?.title,
+          type: currentArtifact?.type,
+          content,
+          identifier: currentArtifact?.identifier ?? currentArtifact?.id,
+          conversationId,
+          messageId: latestMessageId ?? currentArtifact?.messageId,
+        }),
+      });
+      const payload = await response.json().catch(() => null);
+      if (!response.ok || typeof payload?.url !== 'string') {
+        throw new Error(payload?.error ?? `share failed (${response.status})`);
+      }
+      const url: string = payload.url;
+      const paneDocument = isUndocked ? panelRef.current?.ownerDocument : undefined;
+      let copied = false;
+      const clipboard = isUndocked
+        ? paneDocument?.defaultView?.navigator.clipboard
+        : navigator.clipboard;
+      if (clipboard != null) {
+        try {
+          await clipboard.writeText(url);
+          copied = true;
+        } catch (error) {
+          logger.error('Failed to copy the shared artifact link:', error);
+        }
+      }
+      if (!copied) {
+        copy(url);
+      }
+      showToast({ status: 'success', message: `Shared: ${url}` });
+    } catch (error) {
+      logger.error('Failed to share the artifact:', error);
+      showToast({
+        status: 'error',
+        message: error instanceof Error ? error.message : 'Failed to share the artifact',
+      });
+    } finally {
+      setIsSharing(false);
+    }
+  }, [currentArtifact, conversationId, isUndocked, latestMessageId, showToast]);
 
   const handleDragKeyDown = (e: React.KeyboardEvent<HTMLDivElement>) => {
     if (isClosing) {
@@ -603,12 +669,22 @@ export default function Artifacts() {
           <div
             ref={headerRef}
             className={cn(
-              'border-border-light bg-surface-primary-alt flex h-[3.25rem] shrink-0 items-center justify-between gap-2 border-b p-2',
-              isMobile ? 'justify-center' : 'overflow-hidden',
+              'touch-floor border-border-light bg-surface-primary-alt flex h-[3.25rem] shrink-0 items-center justify-between gap-2 border-b p-2',
+              !isMobile && 'overflow-hidden',
               isMobile && !isFullscreen && 'touch-none',
             )}
             {...(isMobile && !isFullscreen ? headerHandlers : undefined)}
           >
+            {/* The sheet has no Code/Preview switch up here, so it says what is open. */}
+            {isMobile && (
+              <h2
+                className="text-text-primary min-w-0 truncate ps-2 text-sm font-semibold"
+                data-testid="artifact-sheet-title"
+                title={currentArtifact.title ?? undefined}
+              >
+                {displayFilename(currentArtifact.title) || localize('com_ui_artifacts')}
+              </h2>
+            )}
             {!isMobile && (
               <div className="flex items-center">
                 <Radio
@@ -621,7 +697,7 @@ export default function Artifacts() {
               </div>
             )}
 
-            <div className={cn('flex items-center gap-2', isMobile ? 'min-w-max' : '')}>
+            <div className={cn('flex items-center gap-2', isMobile ? 'shrink-0' : '')}>
               {/* Refresh drives the Sandpack preview client; the Mermaid
                   renderer has no such client and offers its own retry, so the
                   action would spin over an unchanged diagram. */}
@@ -679,6 +755,23 @@ export default function Artifacts() {
                 portalElement={overlayPortal}
                 onClick={handleCopyArtifact}
               />
+              {canShare && (
+                <Button
+                  size="icon"
+                  variant="ghost"
+                  className="h-9 w-9"
+                  onClick={handleShareArtifact}
+                  disabled={isSharing}
+                  aria-label="Share artifact"
+                  title="Share artifact"
+                >
+                  {isSharing ? (
+                    <Spinner className="m-auto size-4" />
+                  ) : (
+                    <Share2 className="size-4" aria-hidden="true" />
+                  )}
+                </Button>
+              )}
               {/* Mermaid diagrams route every download through the export
                   menu — SVG, PNG and the source — so the generic button does
                   not sit beside it offering a fourth, unlabelled option. */}
@@ -762,7 +855,7 @@ export default function Artifacts() {
             <div
               ref={footerRef}
               className={cn(
-                'border-border-light bg-surface-primary-alt shrink-0 border-t p-2',
+                'touch-floor border-border-light bg-surface-primary-alt shrink-0 border-t p-2',
                 isClosing && 'pointer-events-none',
               )}
             >

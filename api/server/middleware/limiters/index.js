@@ -1,5 +1,6 @@
 const createTTSLimiters = require('./ttsLimiters');
 const createSTTLimiters = require('./sttLimiters');
+const createAssistantTalkLimiter = require('./assistantTalkLimiter');
 
 const loginLimiter = require('./loginLimiter');
 const passkeyLimiter = require('./passkeyLimiter');
@@ -39,6 +40,7 @@ module.exports = {
   toolCallLimiter,
   createTTSLimiters,
   createSTTLimiters,
+  createAssistantTalkLimiter,
   verifyEmailLimiter,
   emailChangeLimiter,
   emailChangeSubmissionLimiter,

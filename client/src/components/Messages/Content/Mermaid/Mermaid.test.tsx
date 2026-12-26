@@ -1,11 +1,22 @@
 import React from 'react';
 import { MemoryRouter } from 'react-router-dom';
 import { RecoilRoot, useRecoilValue, useResetRecoilState } from 'recoil';
-import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render as rtlRender, screen, waitFor } from '@testing-library/react';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import type { Artifact } from '~/common';
 import Mermaid, { MermaidRenderer } from './Mermaid';
 import { MessageContext } from '~/Providers';
 import store from '~/store';
+
+/** The renderer reads the selection store, which lives in the query cache. */
+const render = (ui: React.ReactElement) => {
+  const client = new QueryClient();
+  return rtlRender(ui, {
+    wrapper: ({ children }: { children: React.ReactNode }) => (
+      <QueryClientProvider client={client}>{children}</QueryClientProvider>
+    ),
+  });
+};
 
 const mockOpenAsArtifactLabel = 'com_ui_open_as_artifact';
 const mockExpandLabel = 'com_ui_expand';
@@ -446,6 +457,28 @@ describe('Mermaid Artifact expansion', () => {
     expect(container.querySelector('pre')).toBeNull();
   });
 
+  /* An absolute toolbar sits on the drawing area, so on a diagram that fills
+   * the canvas its bottom-right corner is behind the buttons. */
+  it('lays the zoom toolbar out below the diagram instead of over it', () => {
+    render(
+      <RecoilRoot>
+        <MemoryRouter initialEntries={['/c/conversation-1']}>
+          <Mermaid id="mermaid-0">{'graph TD\nA-->B'}</Mermaid>
+        </MemoryRouter>
+      </RecoilRoot>,
+    );
+
+    const diagram = screen.getByRole('img', { name: 'com_ui_mermaid_diagram' });
+    const controls = screen.getByTestId('mermaid-zoom-controls');
+    const toolbarRow = controls.parentElement!;
+
+    expect(toolbarRow.contains(diagram)).toBe(false);
+    expect(
+      diagram.compareDocumentPosition(controls) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+    expect(toolbarRow.className).not.toMatch(/\babsolute\b/);
+  });
+
   it('switches exclusively to current source while a last-valid diagram is streaming', () => {
     mockSvgProcessingState = {
       ...mockSvgProcessingState,
@@ -488,9 +521,9 @@ describe('Mermaid Artifact expansion', () => {
     const canvas = screen.getByTestId('mermaid-artifact-canvas');
 
     expect(diagram).toBeInTheDocument();
-    expect(canvas).toHaveClass('h-full', 'rounded-lg');
+    expect(canvas).toHaveClass('min-h-0', 'flex-1', 'rounded-lg');
     expect(canvas).not.toHaveAttribute('style');
-    expect(canvas.parentElement).toHaveClass('h-full', 'rounded-xl');
+    expect(canvas.parentElement).toHaveClass('flex', 'h-full', 'flex-col', 'rounded-xl');
     expect(screen.getByTestId('mermaid-zoom-controls')).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'com_ui_show_code' })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: mockExpandLabel })).not.toBeInTheDocument();

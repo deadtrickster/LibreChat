@@ -31,6 +31,8 @@ import {
 import { ptcTraceByToolCallId, ptcTraceKey } from './stream/ptc';
 import { sandboxStartingByToolCallId } from './stream/sandbox';
 import { useMessageContext } from './message';
+import type { ToolLabelTitles } from '../core/parts/toolLabels';
+import type { ToolVerbosity } from '../core/parts/verbosity';
 
 /** The message a part renders in, as its host reports it. */
 export type MessagePartMessage = {
@@ -138,6 +140,8 @@ export type ToolCallChrome = {
   localize: ToolCallLocalize;
   /** Configured MCP server names in the normalized form tool keys use. */
   mcpServerNames: readonly string[];
+  /** Display titles for tool labels: per-tool from the MCP catalogs, per-server from config. */
+  labelTitles: ToolLabelTitles;
   /** Icon URL for an MCP server, when the catalog has one. */
   mcpIconUrl: (serverName: string) => string | undefined;
   /** Display name (title) for an MCP server, when the catalog has one. */
@@ -155,6 +159,7 @@ export type ToolCallChrome = {
 const emptyChrome: ToolCallChrome = {
   localize: (key) => key,
   mcpServerNames: [],
+  labelTitles: {},
   mcpIconUrl: () => undefined,
   bindMCPOAuth: () => Promise.resolve(undefined),
   bindActionOAuth: () => Promise.resolve(undefined),
@@ -215,6 +220,10 @@ export type MessagePartsImageProps = {
   className?: string;
   width?: number;
   height?: number;
+  /** The bytes could not be read: the caller says so in the item's place instead of a broken frame. */
+  onError?: () => void;
+  /** The stored file behind the picture, when it has one. */
+  fileId?: string;
 };
 
 /** A link to a file the run produced, which a markdown `/mnt/data/...` reference resolved to. */
@@ -226,6 +235,8 @@ export type MessagePartsFileLinkProps = {
   source?: string;
   children: ReactNode;
 };
+/** A source the browser can load: empty while the bytes are on their way, `failed` when refused. */
+export type MessagePartsMediaSrc = { src: string; failed: boolean };
 
 /** What a part asks the host's file preview dialog to show for an attached file. */
 export type MessagePartsFilePreviewProps = {
@@ -263,6 +274,8 @@ export type SetKeyDialogProps = {
   endpoint: string;
   endpointType?: EModelEndpoint;
   userProvideURL?: boolean | null;
+  /** A letibot endpoint pairs its key from a code instead of pasting one. */
+  letibotPairing?: boolean | null;
   userProvideAccessKeyId?: boolean;
   userProvideSecretAccessKey?: boolean;
   userProvideSessionToken?: boolean;
@@ -335,6 +348,14 @@ export interface MessagePartsHost {
   /** Renders an attached image, for a host with a viewer of its own. Without it a part draws the
    *  package's `Image`. */
   renderImage?: (props: MessagePartsImageProps) => ReactNode;
+  /**
+   * A URL the browser can load for an attachment's bytes. A path the app must read with its own
+   * credentials comes back as an object URL once those bytes arrive; anything the browser may load
+   * as it stands comes back unchanged. `enabled` is false until the row is on screen, so a row off
+   * screen asks for nothing; a read the app's own client refused comes back `failed`, so the row
+   * can say the item was not shown. Absent, every source is taken as it stands.
+   */
+  useMediaSrc?: (src: string, enabled: boolean) => MessagePartsMediaSrc;
   /** Renders the app's preview dialog for an attached file. */
   renderFilePreview: (props: MessagePartsFilePreviewProps) => ReactNode;
   /** Whether streamed text fades in word by word: the viewer's setting, unless motion is reduced. */
@@ -357,6 +378,8 @@ export interface MessagePartsHost {
   useShowThinking: () => boolean;
   /** Whether the viewer wants tool cards and tool groups expanded by default. */
   useAutoExpandTools: () => boolean;
+  /** How much tool work the chat of the current message shows; `native` when absent. */
+  useToolVerbosity?: () => ToolVerbosity;
   /** Whether the viewer wants LaTeX in markdown rendered as math. */
   useLaTeXParsing: () => boolean;
   /** The direction chat text is typed in; `auto` resolves it from the text itself. */
@@ -636,6 +659,11 @@ export function MessagePartsHostProvider({
   return (
     <MessagePartsHostContext.Provider value={host}>{children}</MessagePartsHostContext.Provider>
   );
+}
+
+/** The chat's tool verbosity, `native` for a host that does not offer one. */
+export function useHostToolVerbosity(host: MessagePartsHost): ToolVerbosity {
+  return host.useToolVerbosity?.() ?? 'native';
 }
 
 /** The host of the nearest provider, else the registered default, else the package's own. */

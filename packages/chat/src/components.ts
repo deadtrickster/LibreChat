@@ -12,7 +12,10 @@ export {
   ErrorActions,
   ErrorDetails,
   ErrorWithDetail,
+  useShowErrorDetails,
+  readableDetail,
 } from './components/errors/parts';
+export { upstreamReason } from './components/errors/ModelError';
 export { ContentParts } from './components/ContentParts';
 export { contentPartsRenderer } from './components/contentRenderer';
 export type {
@@ -262,7 +265,7 @@ export { default as ImageGen } from './components/parts/ImageGen';
 export type { ImageGenProps } from './components/parts/ImageGen';
 export type { CodeAnalyzeProps } from './components/parts/CodeAnalyze';
 export { default as CodeBlock } from './components/parts/CodeBlock';
-export { default as CodeBar } from './components/parts/CodeBar';
+export { default as CodeBar, CODE_BAR_TAP } from './components/parts/CodeBar';
 export { default as DownloadButton } from './components/parts/DownloadButton';
 export { default as useCopyCode } from './components/parts/useCopyCode';
 export { default as useDownloadCode } from './components/parts/useDownloadCode';
@@ -293,8 +296,53 @@ export {
   isContentFilteredMessage,
   isContentFilterFinishReason,
 } from './components/parts/ContentFilterNotice';
+export type { DialogImageEntry } from './components/parts/DialogImage';
+export { Notice, isTranscriptNote, noteIcon, shortHandle } from './components/parts/Notice';
+export type { NoticeAction, NoticePlacement, NoticeProps } from './components/parts/Notice';
+export {
+  noticeKey,
+  noticeLevel,
+  noticeTitle,
+  sinceLabel,
+  useNoticeClock,
+} from './components/parts/notice';
+export { default as LetibotNoReply, isSilentLetibotTurn } from './components/parts/LetibotNoReply';
+export {
+  default as FileDiff,
+  COLLAPSED_LINES,
+  editCounts,
+  fileDiffFromContract,
+  fileDiffHunkFrom,
+  fileEditFrom,
+  fileEditsFromParsed,
+  fileEditsFromPart,
+  FileDiffRevealProvider,
+  gitDiffText,
+  hunkHeader,
+  splitPath,
+  useFileDiffReveal,
+} from './components/parts/FileDiff';
+export type { FileDiffEdit, FileDiffHunk, FileDiffLine } from './components/parts/FileDiff';
+export {
+  displayPath,
+  highlightHunks,
+  pathPieces,
+  shortenPaths,
+  shortPath,
+  splitHastLines,
+  useDiffHighlight,
+} from './components/parts/diffHighlight';
+export type { HastNode } from './components/parts/diffHighlight';
+export { DiffWorkspaceContext, useDiffWorkspace } from './components/parts/DiffWorkspace';
 export { default as ToolCall } from './components/parts/ToolCall';
 export type { ToolCallProps } from './components/parts/ToolCall';
+export {
+  default as ToolPayload,
+  COLLAPSED_ARG_LINES,
+  argsText,
+  formatPayloadBytes,
+} from './components/parts/ToolPayload';
+export type { ToolPayloadProps } from './components/parts/ToolPayload';
 export { default as ProgressText } from './components/parts/ProgressText';
 export type { ProgressTextProps } from './components/parts/ProgressText';
 export { default as SubagentCall } from './components/parts/SubagentCall';
@@ -485,11 +533,15 @@ export {
   byEntrySalience,
   displayFilename,
   attachmentSalience,
+  formatAttachmentSize,
+  isAudioAttachment,
   isTextAttachment,
   isImageAttachment,
+  isVideoAttachment,
   renderAttachmentKey,
   isInternalSandboxArtifact,
 } from './components/parts/attachmentTypes';
+export { useInView } from './components/parts/useInView';
 
 /** Tool approval: the shared decision state and the composer's review panel. */
 export {
@@ -502,6 +554,7 @@ export {
 export type {
   ResumeSubmitTransport,
   ToolApprovalDecisionDraft,
+  ToolApprovalSubmitOptions,
 } from './components/approval/context';
 export { default as ToolApproval } from './components/approval/ToolApproval';
 export { default as ApprovalCard } from './components/approval/Card';

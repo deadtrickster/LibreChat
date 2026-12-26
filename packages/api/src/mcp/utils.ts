@@ -52,6 +52,15 @@ Please follow these instructions when using tools from the respective MCP server
 
 export const mcpToolPattern: RegExp = new RegExp(`^.+${Constants.mcp_delimiter}.+$`);
 
+/** The name a server gives its tool for the reader: `title`, else `annotations.title` (MCP 2025-06-18). */
+export function mcpToolDisplayTitle(tool: {
+  title?: string;
+  annotations?: { title?: string };
+}): string | undefined {
+  const title = tool.title?.trim() || tool.annotations?.title?.trim();
+  return title ? title : undefined;
+}
+
 function isMCPServerConfig(config: unknown): config is ParsedServerConfig {
   return MCPOptionsSchema.safeParse(config).success;
 }

@@ -559,7 +559,7 @@ describe('live fold parity with the cards it hides', () => {
 
     /** The span's verdict still counts the failure; the line does not count
      *  the tool, because "Failed lookup ×2" would blame both calls. */
-    expect(header).toHaveAccessibleName(/^Failed: lookup/);
+    expect(header).toHaveAccessibleName(/^Failed: Lookup/);
     expect(screen.queryByTestId('live-phase-combo')).toBeNull();
     expect(screen.getByTestId('live-phase-outcome')).toHaveTextContent('1/2 failed');
   });
@@ -891,9 +891,9 @@ describe('live fold parity with the cards it hides', () => {
     );
     const button = within(screen.getByTestId('activity-phase-card')).getAllByRole('button')[0];
 
-    expect(button).toHaveTextContent('Preparing lookup');
+    expect(button).toHaveTextContent('Preparing Lookup');
     expect(within(button).getByTestId('live-phase-outcome')).toHaveTextContent('1/2 failed');
-    expect(button).toHaveAccessibleName(/Preparing lookup.*1\/2 failed/);
+    expect(button).toHaveAccessibleName(/Preparing Lookup.*1\/2 failed/);
   });
 
   it('announces a failure on the SAME call at once, without waiting for another source', () => {
@@ -1626,7 +1626,6 @@ describe('tool pane identity at finalization', () => {
 
 describe('preparation labels across rendered tool cards', () => {
   it.each([
-    'lookup',
     Tools.bash_tool,
     Tools.execute_code,
     'create_file',
@@ -1634,7 +1633,6 @@ describe('preparation labels across rendered tool cards', () => {
     'read_file',
     'set_memory',
     'skill',
-    Tools.web_search,
     'file_search',
     'image_gen_oai',
     'ask_user_question',
@@ -1659,6 +1657,15 @@ describe('preparation labels across rendered tool cards', () => {
       screen.getByRole('button', { name: 'Checking a record, Writing the brief…' }),
     ).toBeInTheDocument();
     expect(container.textContent).not.toMatch(/Working|Running/);
+  });
+
+  it.each([
+    ['lookup', 'Checking a record…'],
+    [Tools.web_search, 'Searching the web…'],
+  ])('reads %s as its own running phrase while its args stream', (name, phrase) => {
+    const part = toPart({ name, args: '{"intent":"Checking a record","value":"unfinished' });
+    const { container } = mount([part], undefined, false);
+    expect(container.textContent).toContain(phrase);
   });
 
   it('keeps collapsed activity in preparation until dispatch, without a sandbox-startup override', () => {
@@ -1688,16 +1695,19 @@ it('keeps delimiter-bearing MCP server names out of preparation labels', () => {
       false,
     );
     const card = screen.getByTestId('tool-call');
-    expect(within(card).getByRole('button')).toHaveTextContent('Preparing search');
-    expect(within(card).getByRole('button')).not.toHaveTextContent('Preparing search_mcp_Google');
+    expect(within(card).getByRole('button')).toHaveTextContent('Searching the web…');
+    expect(within(card).getByRole('button')).not.toHaveTextContent('search_mcp_Google');
   } finally {
     names.mockRestore();
   }
 });
 
-it.each(['lookup', 'image_gen_oai'])(
-  'prepares legacy %s function cards while arguments stream',
-  (name) => {
+it.each([
+  ['lookup', 'Using Lookup…'],
+  ['image_gen_oai', 'Using Image Generation…'],
+])(
+  'reads legacy %s function cards as their running phrase while arguments stream',
+  (name, phrase) => {
     const part: TMessageContentParts = {
       type: ContentTypes.TOOL_CALL,
       tool_call: {
@@ -1708,9 +1718,9 @@ it.each(['lookup', 'image_gen_oai'])(
       },
     };
     const { container } = mount([part], undefined, false);
-    expect(container.querySelector('.shimmer')).toHaveTextContent(/^Preparing /);
+    expect(container.querySelector('.shimmer')).toHaveTextContent(phrase);
     for (const announcement of container.querySelectorAll('[aria-live]')) {
-      expect(announcement).toHaveTextContent(/^Preparing /);
+      expect(announcement).toHaveTextContent(phrase);
     }
   },
 );

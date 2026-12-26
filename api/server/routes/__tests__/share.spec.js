@@ -86,6 +86,8 @@ jest.mock('@librechat/api', () => ({
     .createFileResponder,
   createBaseConfigMiddleware: () => (_req, _res, next) => next(),
   createSlotLimiter: () => (_req, _res, next) => next(),
+  normaliseLetibotMessages: jest.requireActual('../../../../packages/api/src/letibot/read.ts')
+    .normaliseLetibotMessages,
   prepareResultToolCallPreviews: (...args) => mockPrepareResultToolCallPreviews(...args),
   assertModelBoundContent: (...args) => mockAssertModelBoundContent(...args),
   assertSharedFileMetadataAllowed: (...args) => mockAssertSharedFileMetadataAllowed(...args),
@@ -136,7 +138,13 @@ jest.mock('@librechat/data-schemas', () => ({
 
 jest.mock('librechat-data-provider', () => {
   const RetentionMode = { ALL: 'all', TEMPORARY: 'temporary', EPHEMERAL: 'ephemeral' };
+  /* The real letibot read path runs on the shared read, and it needs the real part vocabulary. */
+  const actual = jest.requireActual('librechat-data-provider');
   return {
+    ContentTypes: actual.ContentTypes,
+    ToolCallTypes: actual.ToolCallTypes,
+    Constants: actual.Constants,
+    normalizeServerName: actual.normalizeServerName,
     PermissionTypes: {
       SHARED_LINKS: 'SHARED_LINKS',
     },
@@ -404,6 +412,32 @@ describe('share routes', () => {
     expect(response.headers['cache-control']).toBe('private, no-store');
     expect(mockAssertConversationContentAllowed).not.toHaveBeenCalled();
     expect(mockAssertSharedFileMetadataAllowed).not.toHaveBeenCalled();
+  });
+
+  it('serves a stored letibot reply with its tool fence as a tool_call part', async () => {
+    const fence = {
+      version: 2,
+      id: 'call_old_1',
+      name: 'read',
+      target: 'notes.txt',
+      outcome: 'ok',
+      summary: 'read notes.txt',
+      output: 'hello from notes\n',
+      args: { path: 'notes.txt' },
+    };
+    const text = `Reading.\n\`\`\`letibot-tool\n${JSON.stringify(fence)}\n\`\`\`\nDone.`;
+    mockSharedMessagesResult({
+      shareId: 'share-123',
+      messages: [{ messageId: 'm1', isCreatedByUser: false, text, content: [] }],
+    });
+
+    const response = await request(buildApp()).get('/api/share/share-123');
+
+    expect(response.status).toBe(200);
+    const [message] = response.body.messages;
+    expect(message.text).not.toContain('letibot-tool');
+    expect(message.content.map((part) => part.type)).toEqual(['text', 'tool_call', 'text']);
+    expect(message.content[1].tool_call).toMatchObject({ name: 'read_file', args: fence.args });
   });
 
   it('includes the source conversation session for an admin in the share tenant', async () => {

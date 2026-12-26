@@ -19,4 +19,6 @@ export type IconProps = Pick<TMessage, 'isCreatedByUser' | 'model'> &
     endpointsConfig?: TEndpointsConfig | null;
     agentName?: string;
     error?: boolean;
+    /** Who wrote a prompt in a shared conversation, when it is not the signed-in user. */
+    author?: TMessage['author'];
   };

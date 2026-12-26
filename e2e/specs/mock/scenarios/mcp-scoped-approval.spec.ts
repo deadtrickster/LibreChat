@@ -1,7 +1,9 @@
 import { expect, test } from '@playwright/test';
 import {
   uniqueLabel,
+  cardChoice,
   startApproval,
+  expectNoOpenApproval,
   APPROVAL_TOOL_ID,
   submitAndCapture,
   createApprovalAgent,
@@ -45,14 +47,10 @@ test.describe('MCP-scoped tool approval rules', () => {
       await page.goto(`${NEW_CHAT_PATH}?agent_id=${encodeURIComponent(agentId)}`, {
         timeout: 10000,
       });
-      const card = await startApproval(page, label);
+      const panel = await startApproval(page, label);
       await expectApprovalInvocationCount(value, 0);
 
-      await card.getByRole('button', { name: 'Approve', exact: true }).click();
-      const { response } = await submitAndCapture(
-        page,
-        card.getByRole('button', { name: 'Submit', exact: true }),
-      );
+      const { response } = await submitAndCapture(page, cardChoice(panel, 'Approve'));
       expect((await response.json()).status).toBe('resuming');
       await expectCompletedApprovalToolOutput(
         page,
@@ -96,8 +94,8 @@ test.describe('MCP-scoped tool approval rules', () => {
       await expect(
         messagesView(page).getByText(`E2E activity reply done ${label}`, { exact: true }),
       ).toBeVisible({ timeout: 30000 });
-      await expect(page.locator('#pending-tool-approval-panel')).toHaveCount(0);
-      await expect(messagesView(page).getByTestId('tool-approval')).toHaveCount(0);
+      await expectNoOpenApproval(page);
+      await expect(messagesView(page).locator('[data-testid="card"]')).toHaveCount(0);
     } finally {
       await cleanupAgent(page, agentId);
     }

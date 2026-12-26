@@ -1,7 +1,9 @@
 import React from 'react';
+import { useAtomValue } from 'jotai';
 import { useRecoilValue } from 'recoil';
 import { act, render, screen, fireEvent } from '@testing-library/react';
 import { useMessagesInfiniteQuery } from '~/data-provider';
+import useDrawerViewport from '~/hooks/Nav/useDrawerViewport';
 import Search from '../Search';
 
 /* react-virtualized measures nothing in jsdom; render every row flatly so the
@@ -73,7 +75,15 @@ jest.mock('~/hooks', () => ({
   usePageTitle: jest.fn(),
   useElementSize: () => ({ ref: () => {}, width: 800, height: 600 }),
 }));
-jest.mock('~/store', () => ({ __esModule: true, default: { search: 'search-atom' } }));
+jest.mock('~/store', () => ({
+  __esModule: true,
+  default: { search: 'search-atom', sidebarExpanded: 'sidebar-atom' },
+}));
+jest.mock('~/hooks/Nav/useDrawerViewport', () => ({ __esModule: true, default: jest.fn() }));
+jest.mock('~/components/Nav/SearchBar', () => ({
+  __esModule: true,
+  default: () => <input data-testid="nav-search-input" />,
+}));
 /** The row hosts import the whole message renderer; `SearchMessage` is stubbed below. */
 jest.mock('~/components/Chat/Messages/hosts', () => ({}));
 jest.mock('~/components/Chat/Messages/SearchMessage', () => ({
@@ -85,12 +95,17 @@ jest.mock('~/components/Chat/Messages/SearchMessage', () => ({
 jest.mock('~/utils', () => ({ cn: (...a: unknown[]) => a.filter(Boolean).join(' ') }));
 jest.mock('jotai', () => ({
   ...jest.requireActual<typeof import('jotai')>('jotai'),
-  useAtomValue: () => 'text-base',
+  useAtomValue: jest.fn(),
 }));
 jest.mock('~/store/fontSize', () => ({ fontSizeAtom: {} }));
 
+import { DEFAULT_PANEL, activePanelAtom } from '~/Providers/ActivePanelContext';
+
 const mockUseRecoilValue = useRecoilValue as jest.Mock;
+const mockUseAtomValue = useAtomValue as jest.Mock;
+const mockDrawer = useDrawerViewport as jest.Mock;
 const mockUseQuery = useMessagesInfiniteQuery as jest.Mock;
+let activePanel = DEFAULT_PANEL;
 
 const searchState = (over: Record<string, unknown> = {}) => ({
   enabled: true,
@@ -113,7 +128,51 @@ const queryResult = (over: Record<string, unknown> = {}) => ({
 });
 
 describe('Search route', () => {
-  beforeEach(() => jest.clearAllMocks());
+  beforeEach(() => {
+    jest.clearAllMocks();
+    activePanel = DEFAULT_PANEL;
+    mockDrawer.mockReturnValue(false);
+    mockUseAtomValue.mockImplementation((atom: unknown) =>
+      atom === activePanelAtom ? activePanel : 'text-base',
+    );
+  });
+
+  /** The sidebar's field is the entry point; out of sight, the page carries one. */
+  it.each([
+    ['a phone drawer', true, true, true],
+    ['a closed desktop sidebar', false, false, true],
+    ['an open desktop sidebar', false, true, false],
+  ])('puts a search field on the page under %s', (_name, drawer, expanded, shown) => {
+    mockDrawer.mockReturnValue(drawer);
+    mockUseRecoilValue.mockImplementation((atom: string) =>
+      atom === 'sidebar-atom' ? expanded : searchState(),
+    );
+    mockUseQuery.mockReturnValue(queryResult());
+    render(<Search />);
+    expect(screen.queryByTestId('nav-search-input') !== null).toBe(shown);
+    expect(screen.getByText('row one')).toBeInTheDocument();
+  });
+
+  it('keeps a page field when the desktop sidebar is on another panel', () => {
+    mockDrawer.mockReturnValue(false);
+    mockUseRecoilValue.mockImplementation((atom: string) =>
+      atom === 'sidebar-atom' ? true : searchState(),
+    );
+    mockUseQuery.mockReturnValue(queryResult());
+    activePanel = 'prompts';
+    render(<Search />);
+    expect(screen.getByTestId('nav-search-input')).toBeInTheDocument();
+  });
+
+  it('shows no field when search is off', () => {
+    mockDrawer.mockReturnValue(true);
+    mockUseRecoilValue.mockImplementation((atom: string) =>
+      atom === 'sidebar-atom' ? false : searchState({ enabled: false }),
+    );
+    mockUseQuery.mockReturnValue(queryResult());
+    render(<Search />);
+    expect(screen.queryByTestId('nav-search-input')).toBeNull();
+  });
 
   it('says a failed search failed and holds Retry while it runs again', async () => {
     let settle = () => {};

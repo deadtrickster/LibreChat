@@ -17,6 +17,7 @@ export {
 export {
   useMessagePartsHost,
   createMessagePartsHost,
+  useHostToolVerbosity,
   MessagePartsHostProvider,
   setDefaultMessagePartsHost,
 } from './react/host';
@@ -40,6 +41,7 @@ export type {
   MessagePartsMarkdownProps,
   MessagePartsImageProps,
   MessagePartsFileLinkProps,
+  MessagePartsMediaSrc,
   MessagePartsFilePreviewProps,
   MarkdownCodeBlockProps,
   MarkdownMermaidProps,
@@ -99,13 +101,17 @@ export type { RestoreToComposer, RewakeDrain, ComposerRestoreHost } from './reac
 export {
   getReasoningStateKey,
   replyDraftsByConvoId,
+  pendingProposalEditsByConvoId,
   pendingQuotesByConvoId,
   pendingRepliesByConvoId,
   pendingManualSkillsByConvoId,
   clearPendingComposerContext,
   pendingReasoningOverrideFamily,
   clearPendingReasoningOverrides,
+  turnRefusalFamily,
 } from './react/composer';
+export type { PendingProposalEdit } from './react/composer';
+export type { TurnRefusal, TurnRefusalCode } from './core/turns/types';
 export {
   stagePassage,
   countPassages,
@@ -322,6 +328,10 @@ export type {
   ReasoningDisclosures,
 } from './react/parts/disclosure';
 export { boundIntentLabel, getToolCallIntent, useToolCallIntent } from './react/parts/intent';
+export { ToolPayloadLoaderContext, useToolPayloadLoader } from './react/parts/payload';
+export type { ToolPayloadFull, ToolPayloadLoader } from './react/parts/payload';
+export { ToolPhraseLoaderContext, phraseArgKeys, useToolModelPhrase } from './react/parts/phrase';
+export type { ToolModelPhrase, ToolPhraseAsk, ToolPhraseLoader } from './react/parts/phrase';
 export { default as useFollowScroll } from './react/parts/useFollowScroll';
 export {
   needsRehype,

@@ -3,6 +3,7 @@ import { useLocalize } from '@librechat/client';
 import { Constants, actionDelimiter } from 'librechat-data-provider';
 import type { ToolPreparationInput } from '../../core/parts/preparation';
 import { isToolCallPreparing } from '../../core/parts/preparation';
+import type { ToolLabelTitles } from '../../core/parts/toolLabels';
 import { getToolDisplayLabel } from '../../core/parts/toolLabels';
 import { isArtifactWriter } from '../../core/parts/exhibit';
 
@@ -16,10 +17,12 @@ export function useToolPreparation(): string | undefined {
 export function ToolPreparation({
   call,
   isSubmitting,
+  titles,
   children,
 }: {
   call: ToolPreparationInput & { name?: string };
   isSubmitting: boolean;
+  titles?: ToolLabelTitles;
   children: React.ReactNode;
 }): React.ReactElement | null {
   const localize = useLocalize();
@@ -31,7 +34,7 @@ export function ToolPreparation({
   /** An artifact is written in the arguments, so its card names it while they arrive. */
   const namesItself = usesIntegrationName || isArtifactWriter(name);
   if (isSubmitting && !namesItself && isToolCallPreparing(call)) {
-    const label = getToolDisplayLabel(name, localize);
+    const label = getToolDisplayLabel(name, localize, undefined, titles);
     text = label
       ? localize('com_ui_tool_preparing', { 0: label })
       : localize('com_ui_preparing_action');

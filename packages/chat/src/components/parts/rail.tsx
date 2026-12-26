@@ -6,7 +6,7 @@ import {
   useLayoutEffect,
   useSyncExternalStore,
 } from 'react';
-import { cn } from '@librechat/client';
+import { cn, useMediaQuery } from '@librechat/client';
 import { CircleMinus } from 'lucide-react';
 import type { ReactNode, RefObject } from 'react';
 import { ROW_GLYPH_SLOT, FOLD_GLYPH_SELECTOR } from './rows';
@@ -190,6 +190,9 @@ export function FoldRail({
 }): React.ReactElement | null {
   const railRef = useRef<HTMLButtonElement>(null);
   const centers = useBranchCenters(railRef);
+  /** A 24px strip is no tap target on a phone, and a stray tap there closed the run: the 40px
+   *  header is the control there, and the rail stays a drawing. */
+  const phone = useMediaQuery('(max-width: 767px)');
   /** Collapsed approval bodies stay mounted without a pointer leave. */
   useEffect(() => {
     if (!expanded) {
@@ -204,7 +207,7 @@ export function FoldRail({
       type="button"
       tabIndex={-1}
       aria-hidden="true"
-      disabled={!expanded}
+      disabled={!expanded || phone}
       className="group/rail absolute inset-y-0 inset-s-0 w-6 cursor-pointer disabled:pointer-events-none"
       onMouseDown={(event) => event.preventDefault()}
       onMouseEnter={() => expanded && hover.set(true)}

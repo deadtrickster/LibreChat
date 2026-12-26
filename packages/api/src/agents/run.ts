@@ -235,6 +235,7 @@ import { ARTIFACT_WRITE_TOOL_NAMES, INSPECT_ARTIFACT } from '~/exhibit/tools/nam
 import { formatRunDateContext, hasConversationDateContext } from './contextUpdates';
 import { getLLMConfig as getAnthropicLLMConfig } from '~/endpoints/anthropic/llm';
 import { assembleSystemPrompt, sdkCachesConversationBlock } from './systemParts';
+import { backgroundPriorityHeaders, backgroundPriorityConfiguration } from '~/endpoints/priority';
 import { hasModelBoundContentProtection } from '../middleware/modelBoundContent';
 import { reportSubagentResolutionFailure } from '~/agents/failures/subagent';
 import { CREATE_FILE_TOOL_NAME, EDIT_FILE_TOOL_NAME } from '~/agents/tools';
@@ -255,7 +256,9 @@ import { getReasoningReplayTarget } from './reasoningReplay';
 import { usesVertexAI } from '~/endpoints/anthropic/vertex';
 import { getPluginHookSource } from '~/agents/hooks/source';
 import { getOpenAIConfig } from '~/endpoints/openai/config';
+import { isLetibotFollowRequest, withLetibotFollowKwargs } from '~/letibot/follow';
 import { createMCPSignInToolTracker } from './hitl/signin';
+import { isGlmModel } from '~/endpoints/openai/glm';
 import { createStepBudgetHook } from '~/agents/stepBudget';
 import { buildHITLRunWiring } from '~/agents/hitl/runtime';
 import { isEnabled, isUserProvided } from '~/utils/common';
@@ -572,7 +575,8 @@ export function isDeepSeekReasoningProvider(
 /**
  * Whether prior assistant tool-call messages should have `reasoning_content`
  * reconstructed when reformatting persisted history (cross-turn replay): either
- * Google signed history, DeepSeek thinking-mode (#13366), or a custom
+ * Google signed history, DeepSeek thinking-mode (#13366), GLM thinking models (whose
+ * docs require `reasoning_content` replayed in multi-turn and tool loops), or a custom
  * OpenAI-compatible endpoint that opted in via `customParams.includeReasoningHistory` (e.g. Xiaomi MiMo, Kimi).
  */
 export function shouldReplayReasoningContent(
@@ -592,7 +596,8 @@ export function shouldReplayReasoningContent(
   if (agent.includeReasoningHistory === true) {
     return true;
   }
-  return isDeepSeekReasoningProvider(agent.provider, agent.model_parameters?.model ?? agent.model);
+  const model = agent.model_parameters?.model ?? agent.model;
+  return isDeepSeekReasoningProvider(agent.provider, model) || isGlmModel(model);
 }
 
 type RunAgent = Omit<Agent, 'tools'> & {
@@ -1319,6 +1324,7 @@ function resolveOpenAISummarization(
       }),
       transportTimeouts: resolveModelTransportTimeouts(appConfig?.endpoints?.agents),
       promptCacheRetention: getPromptCacheRetention(appConfig, EModelEndpoint.openAI),
+      background: true,
     },
     EModelEndpoint.openAI,
   );
@@ -1721,6 +1727,7 @@ function resolveAzureSummarization(
       promptCacheRetention: source
         ? undefined
         : getPromptCacheRetention(appConfig, EModelEndpoint.azureOpenAI),
+      background: true,
     },
     EModelEndpoint.azureOpenAI,
   );
@@ -2117,7 +2124,7 @@ function resolveSummarizationProvider(
         reverseProxyUrl: baseURL,
         storedEndpoint,
         allowedAddresses,
-        headers: resolvedHeaders,
+        headers: mergeHeaders(resolvedHeaders, backgroundPriorityHeaders(baseURL)),
         addParams: customEndpointConfig.addParams,
         dropParams: customEndpointConfig.dropParams,
         bearerAuth: customEndpointConfig.bearerAuth === true,
@@ -2168,6 +2175,7 @@ function resolveSummarizationProvider(
         customParams: customEndpointConfig.customParams,
         directEndpoint: customEndpointConfig.directEndpoint,
         transportTimeouts: resolveModelTransportTimeouts(appConfig?.endpoints?.agents),
+        background: true,
       },
       rawProvider,
     );
@@ -2811,6 +2819,52 @@ function shapeSummarizationConfig(
     }
   }
 
+  /**
+   * A summary is background work. When the summarizer runs on the agent's own provider and
+   * nothing resolved an endpoint for it (`clientOverrides` is absent) — the self-summarize
+   * default and `isSameEndpointAsAgent` — the SDK reuses `agentContext.clientOptions`, so the
+   * mark rides on a COPY of the agent's resolved configuration. The agent's object stays
+   * untouched: its requests are the person's turn, and they keep their interactive priority.
+   * A resolved target was marked by its own `getOpenAIConfig` from the URL it reaches.
+   */
+  if (provider === fallbackProvider && clientOverrides == null) {
+    const inherited = agent?.model_parameters as
+      | { configuration?: Record<string, unknown>; baseURL?: string }
+      | undefined;
+    const userConfiguration = isPlainObject(parameters?.configuration)
+      ? (parameters.configuration as Record<string, unknown>)
+      : undefined;
+    /** A user-supplied `configuration.baseURL` replaces the agent's: it is the URL reached. */
+    const userBaseURL =
+      typeof userConfiguration?.baseURL === 'string'
+        ? (userConfiguration.baseURL as string)
+        : undefined;
+    const agentBaseURL =
+      typeof inherited?.configuration?.baseURL === 'string'
+        ? (inherited.configuration.baseURL as string)
+        : inherited?.baseURL;
+    const marked = backgroundPriorityConfiguration(
+      inherited?.configuration,
+      userBaseURL ?? agentBaseURL,
+    );
+    if (marked != null) {
+      parameters = {
+        ...parameters,
+        configuration:
+          userConfiguration != null
+            ? {
+                ...marked,
+                ...userConfiguration,
+                defaultHeaders: mergeHeaders(
+                  marked.defaultHeaders as Record<string, string> | undefined,
+                  userConfiguration.defaultHeaders as Record<string, string> | undefined,
+                ),
+              }
+            : marked,
+      };
+    }
+  }
+
   const guardedParameters = storedTransport
     ? guardSummarizationOptions({
         provider,
@@ -2820,7 +2874,6 @@ function shapeSummarizationConfig(
         allowedAddresses: appConfig?.endpoints?.allowedAddresses,
       })
     : parameters;
-
   return {
     enabled:
       !targetUnavailable &&
@@ -3790,6 +3843,7 @@ export async function createRun({
   sessionSend,
   sessionStart,
   sessionSendApproval,
+  hostGraphTools,
   steering,
   activityLabel,
   activityPhase,
@@ -3797,6 +3851,7 @@ export async function createRun({
   hitlCapable = false,
   approvalCard = false,
   pauseGap,
+  askUserQuestionDefaultOn = true,
   resolvedToolApprovalHooks,
   skillLearning,
   toolApprovalStorage,
@@ -3932,6 +3987,8 @@ export async function createRun({
   sessionSend?: SessionSend;
   sessionStart?: SessionSend;
   sessionSendApproval?: Parameters<SessionSend['forRun']>[0];
+  /** Host tools bound to each top-level agent, executed in the graph (the selection tools). */
+  hostGraphTools?: GenericTool[];
   /**
    * The run-scoped steer-drain hook (a `PostToolBatch` callback built via
    * `createSteerDrainHook`). Registered on the run's hook registry independent
@@ -3978,6 +4035,8 @@ export async function createRun({
    * blocks `ask` decisions rather than pausing a run with no resume surface.
    */
   hitlCapable?: boolean;
+  /** Offer `ask_user_question` to every top-level agent; scheduled fires leave it off (no one to ask). */
+  askUserQuestionDefaultOn?: boolean;
   /**
    * Whether a person follows this run and sees its approval cards (`showsApprovalCard`).
    * Builder write tools that ask are offered only then, and only with `hitlCapable`.
@@ -4033,6 +4092,10 @@ export async function createRun({
   }));
   const stableContext = isStableContextEnabled(appConfig);
   let runDate: string | undefined;
+  /** A follow-on turn belongs to the session, not to a prompt: the marker goes on the model
+   *  kwargs so the endpoint streams the turn the answered card unblocked. Copied agents, so a
+   *  follow never marks the stored agent. */
+  agents = isLetibotFollowRequest(requestBody) ? withLetibotFollowKwargs(agents) : agents;
   const resolvedRunId = runId ?? randomUUID();
   const registration = resolveSdkAgentBinding(
     agents,
@@ -4672,7 +4735,13 @@ export async function createRun({
      */
     let tools = agent.tools;
     let graphTools: GenericTool[] | undefined;
-    if (agentRequestsAskUserQuestion(agent)) {
+    /** Every interactive top-level agent can ask the person by default; the admin kill switch
+     * (`filteredTools`/`includedTools`) still turns it off for the whole deployment. Scheduled
+     * fires pass `askUserQuestionDefaultOn: false`, so only a declared ask tool rides along. */
+    const asked = agentRequestsAskUserQuestion(agent);
+    const offersAsk =
+      hitlCapable && !isSubagent && !askToolAdminDisabled && (askUserQuestionDefaultOn || asked);
+    if (offersAsk || asked) {
       /** The turn context's plan: a tool it switched off stays bound and refuses calls. */
       const planned = (toolDefinitions as PlanToolDefinition[]).find(
         (def) => def.name === ASK_USER_QUESTION_TOOL_NAME,
@@ -4685,7 +4754,7 @@ export async function createRun({
         toolRegistry = new Map(toolRegistry);
         toolRegistry.delete(ASK_USER_QUESTION_TOOL_NAME);
       }
-      if (hitlCapable && !isSubagent && !askToolAdminDisabled && planned?.defer_loading !== true) {
+      if (offersAsk && planned?.defer_loading !== true) {
         graphTools = [
           createAskUserQuestionTool(toolInputValidationErrors) as unknown as GenericTool,
         ];
@@ -4812,6 +4881,9 @@ export async function createRun({
     }
     if (!isSubagent && agent === root && sessionTools.length > 0) {
       graphTools = [...(graphTools ?? []), ...sessionTools.map(({ tool }) => tool)];
+    }
+    if (!isSubagent && hostGraphTools != null && hostGraphTools.length > 0) {
+      graphTools = [...(graphTools ?? []), ...hostGraphTools];
     }
     if (graphTools) {
       /**
@@ -5157,7 +5229,12 @@ export async function createRun({
    * persists when a run actually pauses, so attaching it is near-zero overhead.
    */
   const asksUserQuestions =
-    hitlCapable && !askToolAdminDisabled && agents.some(agentRequestsAskUserQuestion);
+    hitlCapable &&
+    !askToolAdminDisabled &&
+    agents.some(
+      (agent) =>
+        agent != null && (askUserQuestionDefaultOn ? true : agentRequestsAskUserQuestion(agent)),
+    );
 
   /**
    * The run's hook registry: tool policy hooks (when approval is enabled)

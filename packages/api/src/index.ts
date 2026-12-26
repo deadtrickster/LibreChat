@@ -11,6 +11,8 @@ export * from './acl/sync';
 export * from './credentials';
 /* Artifacts */
 export * from './artifacts';
+/* Web push */
+export * from './push';
 /* Admin */
 export * from './admin';
 export * from './cdn';
@@ -61,6 +63,7 @@ export * from './mcp/session';
 export * from './mcp/optional';
 export * from './mcp/request';
 export * from './mcp/admission';
+export * from './mcp/resourceFiles';
 export * from './mcp/agent';
 export * from './mcp/arguments';
 export * from './mcp/contact';
@@ -142,8 +145,11 @@ export * from './user';
 export * from './plugins';
 /* Endpoints */
 export * from './endpoints';
+/* letibot cards */
+export * from './letibot';
 /* Files */
 export * from './files';
+export * from './files/mcpResources';
 /* Images */
 export * from './images';
 /* Storage */

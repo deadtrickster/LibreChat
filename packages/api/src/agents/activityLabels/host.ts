@@ -408,6 +408,8 @@ export async function resolveActivityLabelModel({
     endpoint,
     model_parameters: { model, ...getAgentRegion(agent, endpoint) },
     db,
+    /** A label is decoration on a turn in flight, never something a person waits on. */
+    background: true,
   });
   const llmConfig = options.llmConfig as MaybeAzureConfig | undefined;
   let provider = (options.provider ??

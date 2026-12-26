@@ -28,6 +28,7 @@ const mockState = {
   projectsError: false,
   hasNextPage: false,
   exportShow: true,
+  socialEnabled: true,
   fetching: false,
   fetchingNext: false,
   assigning: undefined as { projectId: string | null } | undefined,
@@ -85,6 +86,9 @@ jest.mock('~/hooks', () => ({
 jest.mock('~/Providers', () => ({
   useChatContext: () => ({ setConversation: mockSetConversation }),
   useLiveAnnouncer: () => ({ announcePolite: mockAnnounce }),
+}));
+jest.mock('~/data-provider/Social', () => ({
+  useSocialEnabled: () => mockState.socialEnabled,
 }));
 jest.mock('~/data-provider', () => ({
   useCachedMessages: jest.requireActual('~/data-provider/Messages/queries').useCachedMessages,
@@ -203,6 +207,7 @@ describe('useChatOptions', () => {
     mockState.projectsError = false;
     mockState.hasNextPage = false;
     mockState.exportShow = true;
+    mockState.socialEnabled = true;
     mockState.fetching = false;
     mockState.fetchingNext = false;
     mockState.assigning = undefined;
@@ -224,6 +229,7 @@ describe('useChatOptions', () => {
       'Pin',
       'Change project',
       'Duplicate',
+      'Invite people',
       'Archive',
       'Delete',
     ]);
@@ -257,6 +263,7 @@ describe('useChatOptions', () => {
       'Pin',
       'Change project',
       'Duplicate',
+      'Invite people',
       '---',
       'Archive',
       'Delete',
@@ -269,6 +276,19 @@ describe('useChatOptions', () => {
     ]);
   });
 
+  it('offers Invite people only while social is enabled', () => {
+    mockState.socialEnabled = false;
+    const { result } = setup();
+
+    expect(labels(result.current.items)).not.toContain('com_social_invite_people');
+  });
+
+  it('keeps Invite people out of a read-only subagent thread menu', () => {
+    const { result } = setup(true);
+
+    expect(labels(result.current.items)).not.toContain('com_social_invite_people');
+  });
+
   it('leaves out mark unread, which the open chat can never need', () => {
     const { result } = setup();
 
@@ -278,7 +298,7 @@ describe('useChatOptions', () => {
   it('keeps the dialog-opening items open and anchored so their dialogs can restore focus', () => {
     const { result } = setup();
 
-    for (const label of ['Conversation info', 'Rename', 'Delete']) {
+    for (const label of ['Conversation info', 'Rename', 'Delete', 'Invite people']) {
       const item = find(result.current.items, label);
       expect(item.hideOnClick).toBe(false);
       expect(item.ref).toBeDefined();
@@ -804,6 +824,7 @@ describe('useChatOptions', () => {
       'Conversation info',
       'Rename',
       'Duplicate',
+      'Invite people',
       'Delete',
     ]);
   });

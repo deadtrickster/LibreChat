@@ -224,6 +224,7 @@ export function loadCustomEndpointsConfig(
         provider,
         addParams,
         dropParams,
+        letibotPairing,
       } = endpoint;
 
       const resolvedApiKey = extractEnvVariable(apiKey);
@@ -263,6 +264,7 @@ export function loadCustomEndpointsConfig(
         modelLabels,
         iconURL,
         ...(nativeWebSearch !== undefined && { nativeWebSearch }),
+        ...(letibotPairing === true && { letibotPairing: true }),
         providerId: resolveEndpointProviderId({
           name,
           baseURL: resolvedBaseURL,

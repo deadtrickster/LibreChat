@@ -10,6 +10,9 @@ const ABSOLUTE_SOURCE_PATTERN = /^(?:[a-z][a-z\d+\-.]*:|\/\/)/i;
 const FILE_PATH_PATTERN = /^\/(?:images|api\/(?:files|share|skills|projects|artifacts))\//i;
 const ADDRESSED_PATH_PATTERN = /^\/(?:images|api)\//i;
 
+/** Root-relative paths this app serves itself, read by hosts that resolve a source the same way. */
+export const SERVED_PATH_PATTERN: RegExp = ADDRESSED_PATH_PATTERN;
+
 /** Only owner-scoped local image paths may carry host authentication headers. */
 export function isLocalImagePath(path: string): boolean {
   const filename = /^\/images\/[a-f0-9]{24}\/([^/?#\\]+)(?:\?[^#]*)?$/i.exec(path)?.[1];

@@ -146,6 +146,21 @@ function isAgentOwned(write: TurnConversationFields): boolean {
   );
 }
 
+/** Fields the server keeps on the stored row. A turn's options never carry them, and a save
+ *  that unsets one conflicts with the counters it `$inc`s or wipes what sharing wrote. */
+const serverMaintainedKeys = new Set([
+  'collabOwner',
+  'collabAuthors',
+  'collabReplies',
+  'letibotSessionId',
+  'userTurnCount',
+  'totalCharCount',
+  'attachmentCount',
+  'importanceScore',
+  'importanceRank',
+  'importanceScoredAt',
+]);
+
 /** Keys the stored row carries that this turn's options no longer set. */
 function getUnsetFields(
   existing: Partial<IConversation>,
@@ -160,7 +175,11 @@ function getUnsetFields(
   const preserved = new Set<string>(preservedFields);
   const unsetFields: Record<string, number> = {};
   for (const key of Object.keys(existing)) {
-    if ((excludedKeys.has(key) && !kept.has(key)) || preserved.has(key)) {
+    if (
+      serverMaintainedKeys.has(key) ||
+      (excludedKeys.has(key) && !kept.has(key)) ||
+      preserved.has(key)
+    ) {
       continue;
     }
     if (endpointOptions[key as keyof TConversation] === undefined) {

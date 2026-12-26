@@ -8,11 +8,12 @@ type PinVariables = { conversationId: string; pinned: boolean };
 type PinOptions = { onSuccess?: () => void; onError?: () => void };
 
 const pinCalls: Array<{ variables: PinVariables; options?: PinOptions }> = [];
+const mockShowToast = jest.fn();
 
 jest.mock('@librechat/client', () => ({
   useMediaQuery: () => false,
   useRemScale: () => 1,
-  useToastContext: () => ({ showToast: jest.fn() }),
+  useToastContext: () => ({ showToast: mockShowToast }),
   Spinner: () => <div data-testid="spinner" />,
   TooltipAnchor: ({ render: trigger }: { render: React.ReactNode }) => trigger,
   /* Stands in for the shared primitive: the row's actions compose through it,
@@ -126,6 +127,22 @@ const renderPinnedSection = (conversations: TConversation[]) =>
 describe('pinned conversation row unpin', () => {
   beforeEach(() => {
     pinCalls.length = 0;
+    mockShowToast.mockClear();
+  });
+
+  it('offers an undo that pins the chat again', () => {
+    renderPinnedSection([pinned('c1', 'First')]);
+
+    fireEvent.click(screen.getAllByTestId('convo-unpin-button')[0]);
+    act(() => {
+      pinCalls[0].options?.onSuccess?.();
+    });
+
+    const toast = mockShowToast.mock.calls[0][0];
+    expect(toast.message).toBe('com_ui_unpinned_chat');
+    expect(toast.action.label).toBe('com_ui_undo');
+    toast.action.onClick();
+    expect(pinCalls[1].variables).toEqual({ conversationId: 'c1', pinned: true });
   });
 
   it('unpins from the row badge without opening the options menu', () => {
@@ -216,6 +233,39 @@ describe('pinned conversation row unpin', () => {
     newChat.setAttribute('data-testid', 'new-chat-button');
     document.body.appendChild(newChat);
 
+    jest.useFakeTimers();
+    try {
+      renderPinnedSection([pinned('c1', 'Only')]);
+
+      activateUnpin(0);
+      act(() => {
+        pinCalls[0].options?.onSuccess?.();
+      });
+      /* It waits a moment for the chat to show up under Chats first. */
+      act(() => {
+        jest.advanceTimersByTime(2000);
+      });
+
+      expect(document.activeElement).toBe(newChat);
+    } finally {
+      jest.useRealTimers();
+      newChat.remove();
+    }
+  });
+
+  it('follows the chat into the Chats list when the Pinned section empties', () => {
+    const newChat = document.createElement('button');
+    newChat.setAttribute('data-testid', 'new-chat-button');
+    document.body.appendChild(newChat);
+    /* The refetched list row for the same chat, outside the Pinned section. */
+    const listRow = document.createElement('div');
+    listRow.setAttribute('data-testid', 'convo-item');
+    listRow.setAttribute('data-conversation-id', 'c1');
+    const listLink = document.createElement('button');
+    listLink.setAttribute('data-conversation-link', '');
+    listRow.appendChild(listLink);
+    document.body.appendChild(listRow);
+
     renderPinnedSection([pinned('c1', 'Only')]);
 
     activateUnpin(0);
@@ -223,7 +273,8 @@ describe('pinned conversation row unpin', () => {
       pinCalls[0].options?.onSuccess?.();
     });
 
-    expect(document.activeElement).toBe(newChat);
+    expect(document.activeElement).toBe(listLink);
+    listRow.remove();
     newChat.remove();
   });
 

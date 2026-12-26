@@ -171,6 +171,11 @@ import { resolveAttachedWorkspaceReadFileLines } from '~/code/workspace';
 import { workspaceLifecycleDefinitions } from '~/code/worktree-tools';
 import { isValidInstructionsPromptLink } from './instructions/linked';
 import { PARTIAL_RESOLVED_CONVERSATION } from './conversationSymbols';
+import {
+  resolvePromptTime,
+  isStableHistoryEnabled,
+  resolveIncludeReasoningHistory,
+} from './stableHistory';
 import { isImplicitStatefulCodeRouteAvailable } from '~/code/config';
 import { isEditableImageFile } from '~/tools/toolkits/imageContext';
 import { hasImageEditResourceTool } from '~/tools/toolkits/mapping';
@@ -202,6 +207,7 @@ import { applyTurnDelivery } from './files/delivery';
 import { markProjectFile } from '~/files/rag/owner';
 import { generateArtifactsPrompt } from '~/prompts';
 import { resolveVision } from '~/endpoints/vision';
+import { proposalGuidance } from './proposals';
 import { getAgentInferencePolicy } from './input';
 import { resolveA2ATools } from './a2a/context';
 import { getProviderConfig } from '~/endpoints';
@@ -1168,6 +1174,11 @@ export interface InitializeAgentParams {
    * meta user messages before the LLM call.
    */
   manualSkills?: string[];
+  /**
+   * The agent runs a call no person is waiting on (the memory agent's extraction),
+   * so a self-hosted endpoint is asked to schedule it behind interactive turns.
+   */
+  background?: boolean;
 }
 
 /**
@@ -1755,6 +1766,7 @@ export async function initializeAgent(
           inferenceParameters: inference.customParameters,
           db,
           signal: params.signal,
+          background: params.background,
         });
 
   const llmConfig = options.llmConfig as Record<string, unknown>;
@@ -2983,7 +2995,13 @@ export async function initializeAgent(
     const resolvedInstructions = replaceSpecialVars({
       text: agent.instructions,
       user: user ? (user as unknown as TUser) : null,
-      now: getPromptTime(runtime.appConfig, runtime),
+      now: isStableHistoryEnabled(customEndpointConfig?.customParams)
+        ? resolvePromptTime({
+            stableHistory: true,
+            turnStartedAt: runtime.turnStartedAt,
+            conversationCreatedAt: runtime.conversationCreatedAt,
+          })
+        : getPromptTime(runtime.appConfig, runtime),
       timezone: runtime.requestBody.timezone,
     });
     if (hasTemporalSpecialVars(agent.instructions)) {
@@ -3047,6 +3065,7 @@ export async function initializeAgent(
       contributeContext(agent, ContextPartKeys.artifacts, artifactsPromptResult);
     }
   }
+  appendAdditionalInstructions(agent, proposalGuidance(isInitialAgent));
 
   let skillCount = 0;
   /**
@@ -3432,7 +3451,7 @@ export async function initializeAgent(
     codeSessionKey: trustedCodeExecutionContext.codeSessionKey,
     codeExecutionContext: trustedCodeExecutionContext,
     reasoningKey: customEndpointConfig?.customParams?.reasoningKey,
-    includeReasoningHistory: customEndpointConfig?.customParams?.includeReasoningHistory,
+    includeReasoningHistory: resolveIncludeReasoningHistory(customEndpointConfig?.customParams),
     skillAuthoringAvailable,
     fileAuthoringToolNames: fileAuthoringToolNames.size > 0 ? fileAuthoringToolNames : undefined,
     ...(providerWebSearch && { providerWebSearch }),

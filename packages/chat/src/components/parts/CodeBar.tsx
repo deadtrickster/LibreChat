@@ -11,6 +11,10 @@ import WrapButton from './WrapButton';
 import { classes } from './classes';
 import LangIcon from './LangIcon';
 
+/** A code bar's buttons on a phone: a 40px tap box around the same 18px icon, pulled back into
+ *  the bar's height so the bar does not grow. The bar drops its gap there to keep the spacing. */
+export const CODE_BAR_TAP = 'max-md:-my-[5px] max-md:size-10';
+
 /** What a host's run button is told about the block it runs. */
 export interface RunCodeProps {
   lang: string;
@@ -19,6 +23,8 @@ export interface RunCodeProps {
   blockIndex?: number;
   /** The floating bar's button: the glyph without its label. */
   iconOnly?: boolean;
+  /** Extra classes for the button, the phone tap box among them. */
+  className?: string;
 }
 
 export interface CodeBarProps {
@@ -65,8 +71,8 @@ const CodeBar: React.NamedExoticComponent<CodeBarProps> = React.memo(
         {plugin === true ? (
           <InfoIcon className="text-text-secondary ms-auto flex h-4 w-4 gap-2" />
         ) : (
-          <div className="flex items-center justify-center gap-2 print:hidden">
-            {allowExecution === true && renderRun?.({ lang, codeRef, blockIndex })}
+          <div className="flex items-center justify-center gap-2 max-md:gap-0 print:hidden">
+            {allowExecution === true && renderRun?.({ lang, codeRef, blockIndex, className: CODE_BAR_TAP })}
             {error !== true && (
               <>
                 {onWrap && <WrapButton isWrapped={isWrapped} onClick={onWrap} />}
@@ -74,12 +80,14 @@ const CodeBar: React.NamedExoticComponent<CodeBarProps> = React.memo(
                   isDownloaded={isDownloaded}
                   iconOnly
                   onClick={handleDownload}
+                  className={CODE_BAR_TAP}
                   label={localize('com_ui_download_code')}
                 />
                 <CopyButton
                   isCopied={isCopied}
                   iconOnly
                   onClick={handleCopy}
+                  className={CODE_BAR_TAP}
                   label={localize('com_ui_copy_code')}
                 />
               </>

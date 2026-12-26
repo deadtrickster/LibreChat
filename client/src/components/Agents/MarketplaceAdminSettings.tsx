@@ -30,7 +30,7 @@ const MarketplaceAdminSettings = () => {
     <Button
       size="icon-sm"
       variant="outline"
-      className="size-9 shrink-0 transition-none"
+      className="touch:size-10 size-9 shrink-0 transition-none"
       aria-label={localize('com_ui_admin_settings')}
     >
       <ShieldEllipsis className="size-4" aria-hidden="true" />

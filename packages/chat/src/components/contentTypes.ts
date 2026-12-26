@@ -27,6 +27,34 @@ export type ContentEditProps = {
   renderReadOnlyPart: (part: StoredContentPart, index: number, isLastPart: boolean) => ReactNode;
 };
 
+/** What a host is told about the message its `renderAround` draws around. */
+export type ContentPartsAroundProps = {
+  content: Array<StoredContentPart | undefined> | undefined;
+  conversationId?: string | null;
+  edit?: boolean;
+  isCreatedByUser: boolean;
+  isSubmitting: boolean;
+  isLatestMessage?: boolean;
+};
+
+/** How a host folds a message's plain rows. Every member is optional. */
+export type ContentFolding = {
+  /** A part the host shows somewhere else, left out of the message. */
+  hides?: (part: StoredContentPart) => boolean;
+  /** Runs of rows that fold into one, first index to last, over the message's rows: a part,
+   *  or `null` where a group of tool calls stands. */
+  runs?: (parts: ReadonlyArray<StoredContentPart | null>) => Map<number, number>;
+  /** Draws one folded run. `previous` is the row before it, `afterNote` whether that row was a
+   *  note line or a folded run. */
+  renderRun?: (props: {
+    parts: ReadonlyArray<StoredContentPart | null>;
+    previous: StoredContentPart | null | undefined;
+    afterNote: boolean;
+  }) => ReactNode;
+  /** A one-line note: two in a row sit closer, as a terminal's lines do. */
+  isNoteLine?: (part: StoredContentPart) => boolean;
+};
+
 /** One batch of answers to which subagent transcripts hold the files asked about. */
 export type SubagentAttachmentCallsResult = { data?: SubagentAttachmentCallsResponse };
 
@@ -84,6 +112,10 @@ export type ContentPartsSlots = {
     params: SubagentAttachmentCallsParams,
     enabled: boolean,
   ) => ReadonlyArray<SubagentAttachmentCallsResult>;
+  /** Draws what the host puts around one message's parts; `body` is the parts. */
+  renderAround?: (props: ContentPartsAroundProps, body: ReactNode) => ReactNode;
+  /** A hook: how the message's plain rows fold. Without it none fold and none are hidden. */
+  useFolding?: () => ContentFolding | null;
 };
 
 export type ContentPartsProps = {

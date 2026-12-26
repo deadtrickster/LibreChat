@@ -29,17 +29,42 @@ const SearchBar = forwardRef((props: SearchBarProps, ref: React.Ref<HTMLDivEleme
   const getConversation = useGetConversation(0);
   const { newConversation: newConvo } = useNewConvo();
   const [search, setSearchState] = useRecoilState(store.search);
+  const urlQuery = useMemo(() => {
+    if (location.pathname !== '/search') {
+      return null;
+    }
+    const params = new URLSearchParams(location.search ?? '');
+    return params.has('q') ? (params.get('q') ?? '') : null;
+  }, [location.pathname, location.search]);
 
   /**
-   * Seeded from the stored query rather than blank. The field is mounted in
-   * two places — the list on a pointer device, the drawer's bottom bar on
-   * touch — so crossing the breakpoint mid-search destroys one instance and
-   * builds another. Starting empty would leave the results still filtered by a
-   * query the box no longer shows, with no clear affordance to undo it.
+   * Seeded from the URL's `?q=` and then the stored query rather than blank. The field is
+   * mounted in two places — the list on a pointer device, the drawer's bottom bar on
+   * touch — so crossing the breakpoint mid-search destroys one instance and builds
+   * another. Starting empty would leave the results still filtered by a query the box no
+   * longer shows, with no clear affordance to undo it.
    */
-  const [text, setText] = useState(() => search.query ?? '');
+  const [text, setText] = useState(() => urlQuery ?? search.query ?? '');
   const inputRef = useRef<HTMLInputElement>(null);
-  const [showClearIcon, setShowClearIcon] = useState(() => (search.query ?? '').length > 0);
+  const [showClearIcon, setShowClearIcon] = useState(
+    () => (urlQuery ?? search.query ?? '').length > 0,
+  );
+
+  useEffect(() => {
+    /** Typing publishes the query to the URL before the debounce commits; let that
+     *  pending keystroke win so the effect does not replace the debounce with a request per key. */
+    if (urlQuery == null || search.isTyping) {
+      return;
+    }
+    setText(urlQuery);
+    setShowClearIcon(urlQuery.length > 0);
+    setSearchState((prev) => {
+      if (prev.query === urlQuery && prev.debouncedQuery === urlQuery && !prev.isTyping) {
+        return prev;
+      }
+      return { ...prev, query: urlQuery, debouncedQuery: urlQuery, isTyping: false };
+    });
+  }, [urlQuery, search.isTyping, setSearchState]);
   const focusSearchAriaKey = useShortcutAriaKey('focusSearch');
   const shortcutDisplay = useShortcutDisplay('focusSearch');
 
@@ -167,8 +192,18 @@ const SearchBar = forwardRef((props: SearchBarProps, ref: React.Ref<HTMLDivEleme
       isTyping: true,
     }));
     debouncedSetDebouncedQuery(value);
-    if (value.length > 0 && location.pathname !== '/search') {
-      navigate('/search', { replace: true });
+    if (value.length > 0 || location.pathname === '/search') {
+      const params = new URLSearchParams(location.search ?? '');
+      if (value.length > 0) {
+        params.set('q', value);
+      } else {
+        params.delete('q');
+      }
+      const searchString = params.toString();
+      navigate(
+        { pathname: '/search', search: searchString ? `?${searchString}` : '' },
+        { replace: true },
+      );
     }
   };
 
@@ -191,7 +226,7 @@ const SearchBar = forwardRef((props: SearchBarProps, ref: React.Ref<HTMLDivEleme
        *
        *  No edge on focus, by request. What marks the focused field is its caret and
        *  the chord appearing in the trailing slot. */
-      className="group bg-surface-search text-text-primary theme-field-fill:border theme-field-fill:border-border-control flex h-9 min-w-0 flex-1 cursor-text items-center gap-2 rounded-lg ps-2.5 pe-1"
+      className="group bg-surface-search text-text-primary theme-field-fill:border theme-field-fill:border-border-control touch:h-10 flex h-9 min-w-0 flex-1 cursor-text items-center gap-2 rounded-lg ps-2.5 pe-1"
     >
       <span className="text-text-secondary flex shrink-0" aria-hidden="true">
         <SidebarIcon icon={SectionIcons.search} className="size-4" />
@@ -200,7 +235,7 @@ const SearchBar = forwardRef((props: SearchBarProps, ref: React.Ref<HTMLDivEleme
         type="text"
         data-testid="nav-search-input"
         ref={inputRef}
-        className="placeholder-text-secondary m-0 min-w-0 flex-1 border-none bg-transparent p-0 text-sm leading-tight focus-visible:outline-hidden"
+        className="placeholder-text-secondary m-0 min-w-0 flex-1 self-stretch border-none bg-transparent p-0 text-sm leading-tight focus-visible:outline-hidden"
         value={text}
         onChange={onChange}
         onKeyDown={handleKeyDown}
@@ -226,7 +261,7 @@ const SearchBar = forwardRef((props: SearchBarProps, ref: React.Ref<HTMLDivEleme
             /** One radius step inside the field it sits in, and the same 4px from
              *  the top, the bottom and the trailing edge, so the field's corner and
              *  the button's corner are concentric. */
-            'text-text-secondary hover:text-text-primary shrink-0 rounded-md',
+            'text-text-secondary hover:text-text-primary touch:-me-1 touch:size-10 shrink-0 rounded-md',
           )}
           onClick={() => clearText(location.pathname)}
         >

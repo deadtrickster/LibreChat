@@ -13,9 +13,12 @@ import { Citation, CompositeCitation, HighlightedText } from '~/components/Web/C
 import { Artifact, artifactPlugin } from '~/components/Artifacts/Artifact';
 import { setAppMarkdownExtensions } from './Parts/slots';
 import { unicodeCitation } from '~/components/Web';
+import { remarkLibrary } from '~/components/Library/remarkLibrary';
+import VerdictBadge from '~/components/Library/VerdictBadge';
+import CiteChip from '~/components/Library/CiteChip';
 /* The reply's elements come from the chat package; this registers the code block and the diagram
  * this app draws them with. */
-import './MarkdownComponents';
+import { code } from './MarkdownComponents';
 
 type Plugins = MarkdownBlocksProps['remarkPlugins'];
 
@@ -35,6 +38,7 @@ export function getMarkdownExtensions(): MarkdownExtensions {
          than the one `react-markdown` runs it on, so the cast is on its type alone. */
       artifactPlugin as unknown as Plugins[number],
       unicodeCitation,
+      remarkLibrary as unknown as Plugins[number],
       mcpUIResourcePlugin,
     ],
     elements: {
@@ -44,6 +48,10 @@ export function getMarkdownExtensions(): MarkdownExtensions {
       'composite-citation': CompositeCitation,
       'mcp-ui-resource': MCPUIResource,
       'mcp-ui-carousel': MCPUIResourceCarousel,
+      'library-cite': CiteChip,
+      'library-verdict': VerdictBadge,
+      /* draw.io, proposal and svg fences draw as this app's cards (see `./MarkdownComponents`). */
+      code,
     },
   };
   return extensions;

@@ -29,7 +29,7 @@ export const SelectionCheckbox: React.MemoExoticComponent<
     ariaLabel: string;
   }): JSX.Element => (
     <div
-      className="flex h-full w-8 items-center justify-center"
+      className="touch:w-10 flex h-full w-8 items-center justify-center"
       onClick={(e) => e.stopPropagation()}
       onKeyDown={(e) => e.stopPropagation()}
     >

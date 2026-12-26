@@ -749,3 +749,18 @@ it.each([
     'http.status_code': 200,
   });
 });
+
+it('keeps a web push subscription out of telemetry: its endpoint is the device credential', () => {
+  for (const path of [
+    '/api/push/subscribe',
+    '/app/api/push/subscribe',
+    '/api/push/unsubscribe',
+    '/api/push/test',
+    '/api/push/prefs',
+    '/api/push/presence',
+  ]) {
+    expect(isCredentialRequest({ 'http.url': path })).toBe(true);
+  }
+  expect(isCredentialRequest({ 'http.url': '/api/push' })).toBe(true);
+  expect(isCredentialRequest({ 'http.url': '/api/pushy' })).toBe(false);
+});

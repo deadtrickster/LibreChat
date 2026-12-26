@@ -15,12 +15,19 @@ export type ChatSort = {
   direction: ChatSortDirection;
 };
 
+/** Most recent activity first: the chat in use stays on top. Importance stays one choice away. */
 export const DEFAULT_CHAT_SORT: ChatSort = { field: 'updatedAt', direction: 'desc' };
 
 /** Sort fields the list offers, per view. `archivedAt` only means something once the
  *  archive is what is on screen, and the server rejects any field outside this set. */
-export const ACTIVE_SORT_FIELDS: readonly ChatSortField[] = ['updatedAt', 'createdAt', 'title'];
+export const ACTIVE_SORT_FIELDS: readonly ChatSortField[] = [
+  'importance',
+  'updatedAt',
+  'createdAt',
+  'title',
+];
 export const ARCHIVED_SORT_FIELDS: readonly ChatSortField[] = [
+  'importance',
   'archivedAt',
   'updatedAt',
   'createdAt',
@@ -61,8 +68,25 @@ export const chatTabAtom = atom<Exclude<ChatTab, 'archived'>>('all');
 /** Bookmark (tag) filter, OR-matched by the server. Session-scoped, like the status. */
 export const chatFilterTagsAtom = atom<string[]>([]);
 
+export const CHAT_SORT_STORAGE_KEY = 'chatListSortV2';
+const LEGACY_CHAT_SORT_STORAGE_KEY = 'chatListSort';
+
+/** The old key also held importance when it was only the default, written back by a view
+ *  switch, so only a field other than importance is read as the user's own choice. */
+export const readLegacyChatSort = (): ChatSort => {
+  try {
+    const legacy = JSON.parse(localStorage.getItem(LEGACY_CHAT_SORT_STORAGE_KEY) ?? 'null');
+    if (legacy?.field && legacy.field !== 'importance') {
+      return sanitizeSort(legacy, 'active');
+    }
+  } catch {
+    /* unreadable: the default */
+  }
+  return DEFAULT_CHAT_SORT;
+};
+
 /** Ordering is a preference rather than a filter, so it is the one part that is kept. */
-const storedChatSortAtom = createStorageAtom<ChatSort>('chatListSort', DEFAULT_CHAT_SORT);
+const storedChatSortAtom = createStorageAtom<ChatSort>(CHAT_SORT_STORAGE_KEY, readLegacyChatSort());
 
 export const chatSortAtom = atom(
   (get) => sanitizeSort(get(storedChatSortAtom), get(chatFilterStatusAtom)),
@@ -72,6 +96,30 @@ export const chatSortAtom = atom(
 );
 
 const storedShowProjectChatsAtom = createStorageAtom<boolean>('chatListShowProjectChats', false);
+
+/** Page size of the sidebar list: the list stays short and a More button asks for the next page. */
+export const CHATS_PAGE_SIZES = [20, 30, 50, 100] as const;
+export const DEFAULT_CHATS_PAGE_SIZE = 30;
+
+const storedChatsPageSizeAtom = createStorageAtom<number>(
+  'chatListPageSize',
+  DEFAULT_CHATS_PAGE_SIZE,
+);
+
+export const chatsPageSizeAtom = atom(
+  (get) => {
+    const stored = get(storedChatsPageSizeAtom);
+    return (CHATS_PAGE_SIZES as readonly number[]).includes(stored)
+      ? stored
+      : DEFAULT_CHATS_PAGE_SIZE;
+  },
+  (_get, set, next: number) => {
+    set(
+      storedChatsPageSizeAtom,
+      (CHATS_PAGE_SIZES as readonly number[]).includes(next) ? next : DEFAULT_CHATS_PAGE_SIZE,
+    );
+  },
+);
 
 /** Whether chats filed in a project also list under Chats. Off by default, so a chat is
  *  shown once, under its project. A display preference, so it is kept like the sort;

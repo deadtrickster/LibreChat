@@ -90,6 +90,8 @@ type ButtonVariantOptions =
         | 'nav-row'
         | 'tile'
         | 'stack'
+        | 'rail'
+        | 'rail-labelled'
         | null
         | undefined;
       shape?: 'default' | 'soft' | 'auth-action' | 'theme' | 'round' | 'nested' | null | undefined;
@@ -242,10 +244,11 @@ const buttonVariantRecipe = cva(
          * no hover fill, because a heading that lights up competes with the
          * rows it heads. Its ring is inset because these sit flush against the
          * section body, and it carries its own metrics through the compound
-         * below, since a section heading is sized by its text.
+         * below, since a section heading is sized by its text. Unhinted, because Chromium on
+         * Linux hints Inter SemiBold's `t` at this size to a wide advance ("Project s").
          */
         'section-header':
-          'justify-start gap-1 rounded-lg px-1 py-2 text-sm font-medium text-text-secondary focus-visible:ring-inset focus-visible:ring-offset-0',
+          'justify-start gap-1 rounded-lg px-1 py-2 text-sm font-medium text-text-secondary [text-rendering:geometricPrecision] focus-visible:ring-inset focus-visible:ring-offset-0',
         /**
          * A quiet icon action sitting beside a section heading in the sidebar.
          * Unlike `row-action`, it recedes until hovered so the heading stays
@@ -431,6 +434,10 @@ const buttonVariantRecipe = cva(
         /** A compact labeled navigation row, with room for translated names to wrap. */
         'nav-row':
           'h-auto min-h-theme-button justify-start gap-3 whitespace-normal px-2 py-2 text-start font-normal',
+        /** The sidebar rail's icon square; 40px where the pointer is a finger. */
+        rail: 'size-9 rounded-lg pointer-coarse:size-10',
+        /** The sidebar rail's entry with its word under the icon. */
+        'rail-labelled': 'h-auto min-h-12 w-16 flex-col gap-0.5 rounded-lg px-1 py-1.5',
         /** The padding of a tile that reserves a corner for an overflow menu. */
         tile: 'h-auto gap-0 p-4 pe-12',
         /** Content stacked in rows inside the button, as a card's figure, bar and caption. */
@@ -476,7 +483,8 @@ const buttonVariantRecipe = cva(
       {
         variant: ['message-hover', 'message-hover-reveal'],
         size: 'default',
-        class: 'size-auto p-1.5',
+        /* A finger needs 40px on any touch screen; a mouse keeps the compact toolbar. */
+        class: 'size-auto p-1.5 touch:min-h-theme-control-touch touch:min-w-theme-control-touch',
       },
       { variant: 'section-add', size: 'default', class: 'h-theme-button-xs px-2' },
       { variant: 'popover-option', size: 'default', class: 'h-auto p-2' },

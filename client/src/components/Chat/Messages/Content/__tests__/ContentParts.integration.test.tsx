@@ -11,6 +11,7 @@ import useAttachmentHandler from '~/hooks/SSE/useAttachmentHandler';
 import { ParallelColumns } from '../ParallelContent';
 import ContentParts from '../ContentParts';
 import { Text } from '../Parts';
+import { getAppPartRenderers, setAppPartRenderers } from '../Parts/slots';
 
 /** No previewed subagent run here leaves a file in doubt, so no owner is ever asked for. */
 /** The one host member `useAttachments` reads: the SSE atom this spec drives. */
@@ -437,6 +438,21 @@ const renderContentParts = (props: React.ComponentProps<typeof ContentParts>) =>
       <ContentParts {...props} />
     </RecoilRoot>,
   );
+
+/* A thought renders through the app's markdown slot; this suite registers a plain one unless the
+   real renderers are already in. */
+beforeAll(() => {
+  try {
+    getAppPartRenderers();
+  } catch {
+    setAppPartRenderers({
+      renderMarkdown: ({ content }) => <div data-testid="markdown">{content}</div>,
+      renderAgentIcon: () => null,
+      renderImage: () => null,
+      renderFilePreview: () => null,
+    });
+  }
+});
 
 describe('ContentParts integration: adjacent prose identity', () => {
   afterEach(() => {
@@ -1327,7 +1343,7 @@ describe('ContentParts integration: MCP image hoist and grouping', () => {
       </RecoilRoot>,
     );
 
-    const toggles = screen.getAllByRole('button', { name: /Everything/ });
+    const toggles = screen.getAllByRole('button', { name: /Get Tiny Image/ });
     fireEvent.click(toggles[1]);
     expect(toggles[0]).toHaveAttribute('aria-expanded', 'false');
     expect(toggles[1]).toHaveAttribute('aria-expanded', 'true');
@@ -1337,7 +1353,7 @@ describe('ContentParts integration: MCP image hoist and grouping', () => {
         <ContentParts {...baseProps} content={nextContent} />
       </RecoilRoot>,
     );
-    const shiftedToggles = screen.getAllByRole('button', { name: /Everything/ });
+    const shiftedToggles = screen.getAllByRole('button', { name: /Get Tiny Image/ });
     expect(shiftedToggles[0]).toHaveAttribute('aria-expanded', 'false');
     expect(shiftedToggles[1]).toHaveAttribute('aria-expanded', 'true');
   });
@@ -1368,7 +1384,7 @@ describe('ContentParts integration: MCP image hoist and grouping', () => {
 
     fireEvent.click(screen.getByRole('button', { name: 'First phase' }));
     fireEvent.click(screen.getByRole('button', { name: 'Second phase' }));
-    const toggles = screen.getAllByRole('button', { name: /Everything/ });
+    const toggles = screen.getAllByRole('button', { name: /Get Tiny Image/ });
     fireEvent.click(toggles[1]);
 
     rerender(
@@ -1382,7 +1398,7 @@ describe('ContentParts integration: MCP image hoist and grouping', () => {
         fireEvent.click(phaseToggle);
       }
     }
-    const shiftedToggles = screen.getAllByRole('button', { name: /Everything/ });
+    const shiftedToggles = screen.getAllByRole('button', { name: /Get Tiny Image/ });
     expect(shiftedToggles[0]).toHaveAttribute('aria-expanded', 'false');
     expect(shiftedToggles[1]).toHaveAttribute('aria-expanded', 'true');
   });

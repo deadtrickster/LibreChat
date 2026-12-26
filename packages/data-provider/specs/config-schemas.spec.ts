@@ -15,6 +15,8 @@ import {
   interfaceSchema,
   fileStorageSchema,
   fileStrategiesSchema,
+  userKeyExpiryValues,
+  DEFAULT_USER_KEY_EXPIRY,
   normalizeAgentSelectorLimit,
   getConfigDefaults,
   MAX_CODE_HIGHLIGHT_THROTTLE_MS,
@@ -1986,6 +1988,27 @@ describe('interfaceSchema', () => {
     );
     expect(interfaceSchema.parse({})).not.toHaveProperty('messageAuthor');
     expect(interfaceSchema.safeParse({ messageAuthor: 'never' }).success).toBe(false);
+  });
+
+  it('offers no key expiry by default', () => {
+    expect(DEFAULT_USER_KEY_EXPIRY).toBe('never');
+    expect(interfaceSchema.parse({}).userKeyExpiry).toBe('never');
+    expect(getConfigDefaults().interface?.userKeyExpiry).toBe('never');
+    expect(configSchema.parse({ version: '1.3.18' }).interface?.userKeyExpiry).toBe('never');
+  });
+
+  it('accepts every documented key expiry and rejects anything else', () => {
+    for (const value of userKeyExpiryValues) {
+      expect(interfaceSchema.parse({ userKeyExpiry: value }).userKeyExpiry).toBe(value);
+    }
+    for (const value of ['1h', '12 hours', 12, null, '']) {
+      expect(interfaceSchema.safeParse({ userKeyExpiry: value }).success).toBe(false);
+    }
+  });
+
+  it('documents the same key expiry default in librechat.example.yaml', () => {
+    const example = readFileSync(join(__dirname, '../../../librechat.example.yaml'), 'utf8');
+    expect(example).toContain(`# userKeyExpiry: ${DEFAULT_USER_KEY_EXPIRY}\n`);
   });
 
   it('silently strips removed legacy fields', () => {

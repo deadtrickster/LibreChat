@@ -893,4 +893,39 @@ describe('createImageAuthorizationMiddleware', () => {
       });
     });
   });
+
+  describe('shared conversation images', () => {
+    it('allows a non-owner viewer when a shared chat carries the image', async () => {
+      deps.canReadSharedFile = jest.fn().mockResolvedValue(true);
+      const middleware = createImageAuthorizationMiddleware({}, deps);
+
+      await middleware(
+        createRequest(`/images/${OWNER_ID}/gen.png`, `refreshToken=${signUser(VIEWER_ID)}`),
+        response,
+        next,
+      );
+
+      expect(deps.canReadSharedFile).toHaveBeenCalledWith({
+        viewerId: VIEWER_ID,
+        ownerId: OWNER_ID,
+        filename: 'gen.png',
+        canonicalPath: `/images/${OWNER_ID}/gen.png`,
+      });
+      expect(next).toHaveBeenCalledTimes(1);
+    });
+
+    it('denies a non-owner viewer when no shared chat carries the image', async () => {
+      deps.canReadSharedFile = jest.fn().mockResolvedValue(false);
+      const middleware = createImageAuthorizationMiddleware({}, deps);
+
+      await middleware(
+        createRequest(`/images/${OWNER_ID}/private.png`, `refreshToken=${signUser(VIEWER_ID)}`),
+        response,
+        next,
+      );
+
+      expect(next).not.toHaveBeenCalled();
+      expect(response.status).toHaveBeenCalledWith(403);
+    });
+  });
 });

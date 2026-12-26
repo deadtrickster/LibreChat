@@ -1,5 +1,8 @@
 const mockCreateRun = jest.fn();
-const mockCaptureAgentCheckpointGeneration = jest.fn();
+const mockCaptureAgentCheckpointGeneration = jest.fn(async () => ({
+  threadId: 'test-thread',
+  checkpointIds: [],
+}));
 const mockDeleteAgentCheckpoint = jest.fn();
 const mockIsHITLEnabled = jest.fn().mockReturnValue(false);
 const mockRecordCollectedUsage = jest.fn();
@@ -2094,6 +2097,7 @@ describe('AgentClient - interrupt discovery persistence', () => {
       };
     });
     client.conversationId = streamId;
+    client.checkpointNamespace = 'context-meta-stream-seed';
     client.responseMessageId = 'response-context-meta-stream-seed';
     client.parentMessageId = 'parent-context-meta-stream-seed';
     client.recordCollectedUsage = jest.fn().mockResolvedValue();
@@ -2175,6 +2179,7 @@ describe('AgentClient - interrupt discovery persistence', () => {
     client.seedContextMeta(seed);
     mockCreateRun.mockRejectedValueOnce(new Error('rebuild failed'));
     client.conversationId = streamId;
+    client.checkpointNamespace = 'context-meta-resume-failure';
     client.responseMessageId = 'response-context-meta-resume-failure';
     client.recordCollectedUsage = jest.fn().mockResolvedValue();
 
@@ -3530,6 +3535,7 @@ describe('AgentClient - startup telemetry', () => {
       artifactPromises: [],
     });
     client.conversationId = 'semantic-index-conversation';
+    client.checkpointNamespace = 'semantic-index-conversation';
     client.responseMessageId = 'semantic-index-response';
     client.parentMessageId = 'semantic-index-parent';
     client.recordCollectedUsage = jest.fn().mockResolvedValue();
@@ -3808,6 +3814,7 @@ describe('AgentClient - startup telemetry', () => {
       artifactPromises: [],
     });
     client.conversationId = 'conversation-policy';
+    client.checkpointNamespace = 'conversation-policy';
     client.responseMessageId = 'response-policy';
     client.parentMessageId = 'parent-policy';
     client.recordCollectedUsage = jest.fn().mockResolvedValue();
@@ -3856,6 +3863,7 @@ describe('AgentClient - startup telemetry', () => {
       artifactPromises: [],
     });
     client.conversationId = 'conversation-step-limit';
+    client.checkpointNamespace = 'conversation-step-limit';
     client.responseMessageId = 'response-step-limit';
     client.parentMessageId = 'parent-step-limit';
     client.recordCollectedUsage = jest.fn().mockResolvedValue();
@@ -3903,6 +3911,7 @@ describe('AgentClient - startup telemetry', () => {
       artifactPromises: [],
     });
     client.conversationId = 'conversation-plain-error';
+    client.checkpointNamespace = 'conversation-plain-error';
     client.responseMessageId = 'response-plain-error';
     client.parentMessageId = 'parent-plain-error';
     client.recordCollectedUsage = jest.fn().mockResolvedValue();
@@ -4095,6 +4104,7 @@ describe('AgentClient - startup telemetry', () => {
       artifactPromises: [],
     });
     client.conversationId = 'conversation-stopped';
+    client.checkpointNamespace = 'conversation-stopped';
     client.responseMessageId = 'response-conversation-stopped';
     client.parentMessageId = 'parent-conversation-stopped';
     client.recordCollectedUsage = jest.fn().mockResolvedValue();
@@ -4137,6 +4147,7 @@ describe('AgentClient - startup telemetry', () => {
       artifactPromises: [],
     });
     client.conversationId = 'conversation-completed';
+    client.checkpointNamespace = 'conversation-completed';
     client.responseMessageId = 'response-conversation-completed';
     client.parentMessageId = 'parent-conversation-completed';
     client.recordCollectedUsage = jest.fn().mockResolvedValue();
@@ -4216,6 +4227,7 @@ describe('AgentClient - startup telemetry', () => {
       artifactPromises: [],
     });
     client.conversationId = 'conversation-upstream-error';
+    client.checkpointNamespace = 'conversation-upstream-error';
     client.responseMessageId = 'response-upstream-error';
     client.parentMessageId = 'parent-upstream-error';
     client.recordCollectedUsage = jest.fn().mockResolvedValue();
@@ -4243,7 +4255,7 @@ describe('AgentClient - startup telemetry', () => {
       type: ContentTypes.ERROR,
       [ContentTypes.ERROR]:
         'The model provider could not complete this request.\n' +
-        JSON.stringify({ type: 'upstream_model_error', status: 500 }),
+        JSON.stringify({ type: 'upstream_model_error', status: 500, reason: 'provider_down' }),
     });
     errorSpy.mockRestore();
   });
@@ -4313,6 +4325,7 @@ describe('AgentClient - startup telemetry', () => {
         artifactPromises: [],
       });
       client.conversationId = `conversation-stream-${kind}`;
+      client.checkpointNamespace = `conversation-stream-${kind}`;
       client.responseMessageId = `response-stream-${kind}`;
       client.parentMessageId = `parent-stream-${kind}`;
       client.recordCollectedUsage = jest.fn().mockResolvedValue();
@@ -4380,6 +4393,7 @@ describe('AgentClient - startup telemetry', () => {
       artifactPromises: [],
     });
     client.conversationId = 'conversation-compaction-failure';
+    client.checkpointNamespace = 'conversation-compaction-failure';
     client.responseMessageId = 'response-compaction-failure';
     client.parentMessageId = 'parent-compaction-failure';
     client.recordCollectedUsage = jest.fn().mockResolvedValue();
@@ -4425,6 +4439,7 @@ describe('AgentClient - startup telemetry', () => {
       artifactPromises: [],
     });
     client.conversationId = 'conversation-compaction-empty';
+    client.checkpointNamespace = 'conversation-compaction-empty';
     client.responseMessageId = 'response-compaction-empty';
     client.parentMessageId = 'parent-compaction-empty';
     client.recordCollectedUsage = jest.fn().mockResolvedValue();
@@ -4482,6 +4497,7 @@ describe('AgentClient - startup telemetry', () => {
       artifactPromises: [],
     });
     client.conversationId = 'conversation-non-provider-error';
+    client.checkpointNamespace = 'conversation-non-provider-error';
     client.responseMessageId = 'response-non-provider-error';
     client.parentMessageId = 'parent-non-provider-error';
     client.recordCollectedUsage = jest.fn().mockResolvedValue();
@@ -4545,6 +4561,7 @@ describe('AgentClient - startup telemetry', () => {
       artifactPromises: [],
     });
     client.conversationId = 'conversation-attachment-limit';
+    client.checkpointNamespace = 'conversation-attachment-limit';
     client.responseMessageId = 'response-attachment-limit';
     client.parentMessageId = 'parent-attachment-limit';
     client.modelBoundCurrentFiles = [currentFile];
@@ -4606,6 +4623,7 @@ describe('AgentClient - startup telemetry', () => {
       artifactPromises: [],
     });
     client.conversationId = 'conversation-missing-attachment';
+    client.checkpointNamespace = 'conversation-missing-attachment';
     client.responseMessageId = 'response-missing-attachment';
     client.parentMessageId = 'parent-missing-attachment';
     client.modelBoundCurrentFiles = [currentFile];
@@ -6920,6 +6938,52 @@ describe('AgentClient - titleConvo', () => {
         });
         expect(agent.instructions).toContain('Test MCP instructions here');
       }
+    });
+
+    /** A shared chat's model-switch row is for the people in the chat, never for the model. */
+    it('leaves a shared chat’s event row out of the model’s context', async () => {
+      const line = 'Alex switched the model: Model A → Model B';
+      const messages = [
+        {
+          messageId: 'u1',
+          parentMessageId: Constants.NO_PARENT,
+          text: 'Hello',
+          isCreatedByUser: true,
+          tokenCount: 5,
+        },
+        {
+          messageId: 'switch',
+          parentMessageId: 'u1',
+          text: line,
+          isCreatedByUser: true,
+          isUserSubmitted: false,
+          sender: 'System',
+          tokenCount: 10,
+          metadata: {
+            collabSystem: {
+              kind: 'model',
+              text: line,
+              by: { id: 'alex', name: 'Alex' },
+              at: 1,
+              switch: { reason: 'operator', from: 'Model A', to: 'Model B' },
+            },
+            humanOnly: true,
+          },
+        },
+        {
+          messageId: 'a1',
+          parentMessageId: 'switch',
+          text: 'Hi there',
+          isCreatedByUser: false,
+          tokenCount: 5,
+        },
+      ];
+
+      const built = await client.buildMessages(messages, 'a1', {}, { getReqData: jest.fn() });
+
+      expect(built.messages.map((m) => m.messageId)).toEqual(['u1', 'a1']);
+      expect(built.prompt.map((m) => m.messageId)).toEqual(['u1', 'a1']);
+      expect(JSON.stringify(built.prompt)).not.toContain('switched the model');
     });
 
     it('should await MCP instructions and not include [object Promise] in agent instructions', async () => {
@@ -11658,6 +11722,26 @@ describe('AgentClient - titleConvo', () => {
       await expect(client.useMemory()).rejects.toThrow('other');
     });
 
+    it('initializes the memory agent as background work', async () => {
+      mockCheckAccess.mockResolvedValue(true);
+      mockInitializeAgent.mockResolvedValue({
+        ...mockAgent,
+        provider: EModelEndpoint.openAI,
+      });
+      mockCreateMemoryProcessor.mockResolvedValue([undefined, jest.fn()]);
+
+      client = new AgentClient(mockOptions);
+      client.conversationId = 'convo-123';
+      client.responseMessageId = 'response-123';
+
+      await client.useMemory();
+
+      expect(mockInitializeAgent).toHaveBeenCalledWith(
+        expect.objectContaining({ background: true }),
+        expect.any(Object),
+      );
+    });
+
     it('passes the shared linked-instructions resolver, without recording usage, so a linked memory agent still resolves its instructions', async () => {
       mockCheckAccess.mockResolvedValue(true);
       mockInitializeAgent.mockResolvedValue({
@@ -14093,7 +14177,7 @@ describe('AgentClient - resumeCompletion content protection', () => {
       type: ContentTypes.ERROR,
       [ContentTypes.ERROR]:
         'The model provider could not complete this request.\n' +
-        JSON.stringify({ type: 'upstream_model_error', status: 503 }),
+        JSON.stringify({ type: 'upstream_model_error', status: 503, reason: 'provider_down' }),
     });
     errorSpy.mockRestore();
   });
@@ -14291,5 +14375,68 @@ describe('seedContextMeta', () => {
 
     client.seedContextMeta(undefined);
     expect(client.contextMeta).toBeUndefined();
+  });
+});
+
+describe('background priority marking', () => {
+  function makeTitleClient(config) {
+    const client = new AgentClient({
+      req: { user: { id: 'user-123' }, body: { model: 'gpt-4' }, config },
+      res: {},
+      agent: {
+        id: 'agent-123',
+        endpoint: EModelEndpoint.openAI,
+        provider: EModelEndpoint.openAI,
+        model_parameters: { model: 'gpt-4' },
+      },
+      endpointTokenConfig: {},
+    });
+    client.run = { generateTitle: jest.fn().mockResolvedValue({ title: 'A title' }) };
+    client.responseMessageId = 'response-123';
+    client.conversationId = 'convo-123';
+    client.contentParts = [{ type: 'text', text: 'hello' }];
+    client.recordCollectedUsage = jest.fn().mockResolvedValue();
+    return client;
+  }
+
+  function titleConfig(customEndpoint) {
+    return {
+      endpoints: {
+        all: { titleConvo: true, titleEndpoint: customEndpoint.name, titleModel: 'qwen-title' },
+        custom: [customEndpoint],
+      },
+    };
+  }
+
+  it('marks a title model call to a self-hosted endpoint as background', async () => {
+    const client = makeTitleClient(
+      titleConfig({
+        name: 'Titles',
+        apiKey: 'local-key',
+        baseURL: 'http://10.0.0.7:8080/v1',
+        models: { fetch: false, default: ['qwen-title'] },
+      }),
+    );
+
+    await client.titleConvo({ text: 'hello', abortController: new AbortController() });
+
+    const { clientOptions } = client.run.generateTitle.mock.calls[0][0];
+    expect(clientOptions.configuration.defaultHeaders['X-Llama-Priority']).toBe('batch');
+  });
+
+  it('never marks a title model call to a cloud endpoint', async () => {
+    const client = makeTitleClient(
+      titleConfig({
+        name: 'Titles',
+        apiKey: 'cloud-key',
+        baseURL: 'https://api.deepseek.com/v1',
+        models: { fetch: false, default: ['qwen-title'] },
+      }),
+    );
+
+    await client.titleConvo({ text: 'hello', abortController: new AbortController() });
+
+    const { clientOptions } = client.run.generateTitle.mock.calls[0][0];
+    expect(clientOptions.configuration?.defaultHeaders?.['X-Llama-Priority']).toBeUndefined();
   });
 });

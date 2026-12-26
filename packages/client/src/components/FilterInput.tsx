@@ -122,7 +122,7 @@ const FilterInput: React.ForwardRefExoticComponent<
           spellCheck={false}
           className={cn(
             'border-border-control text-text-primary ring-offset-surface-primary placeholder:text-text-secondary flex w-full rounded-lg border bg-transparent py-2 ps-9 pe-9 text-sm transition-[border-color,box-shadow,background-color] duration-150 ease-(--resize-ease) focus-visible:outline-hidden disabled:cursor-not-allowed disabled:opacity-50 motion-reduce:transition-none',
-            size === 'default' ? 'h-theme-button' : 'h-theme-button-sm',
+            size === 'default' ? 'h-theme-button touch:h-10' : 'h-theme-button-sm touch:h-10',
             disabledFillClasses,
             surface === 'filled' && 'border-transparent',
             className,

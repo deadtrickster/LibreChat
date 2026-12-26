@@ -68,14 +68,39 @@ export const ThinkingContent: FC<{
 }> = memo(({ children, animate = false }) => {
   const { useFontSize, renderStreamingText } = useMessagePartsHost();
   const fontSize = useFontSize();
-  const content =
-    animate && typeof children === 'string'
-      ? (renderStreamingText?.(children) ?? children)
-      : children;
-
+  /* A thought still streaming with the host's fade keeps the fade; settled, it is markdown. */
+  const streamed =
+    animate && typeof children === 'string' ? renderStreamingText?.(children) : undefined;
+  if (typeof children === 'string' && streamed == null) {
+    return (
+      <div className="border-border-light bg-surface-secondary text-text-secondary relative rounded-lg border p-3">
+        <ThoughtMarkdown text={children} />
+      </div>
+    );
+  }
   return (
     <div className="border-border-light bg-surface-secondary text-text-secondary relative rounded-lg border p-3">
-      <p className={classes('leading-6.5 whitespace-pre-wrap', fontSize)}>{content}</p>
+      <p className={classes('leading-6.5 whitespace-pre-wrap', fontSize)}>{streamed ?? children}</p>
+    </div>
+  );
+});
+
+/**
+ * A thought drawn by the answer's own markdown renderer, muted: headings, lists, code and links
+ * read as they will in the reply, as the TUI draws them, not as raw marks.
+ */
+export const ThoughtMarkdown: FC<{ text: string }> = memo(({ text }) => {
+  const { useFontSize, renderMarkdown } = useMessagePartsHost();
+  const fontSize = useFontSize();
+  return (
+    <div
+      data-testid="thought-markdown"
+      className={classes(
+        'markdown prose message-content thought-markdown text-text-secondary w-full break-words',
+        fontSize,
+      )}
+    >
+      {renderMarkdown({ content: text, variant: 'full', isLatestMessage: false })}
     </div>
   );
 });
@@ -135,7 +160,7 @@ export const ThinkingButton: NamedExoticComponent<ThinkingButtonProps> = memo(
            *  row in the same list as tool calls, grouped thoughts and phase
            *  summaries, all set at that scale. Sized to the body it read as a
            *  second, larger kind of row beside them. */
-          className="group/button tool-status-text flex flex-1 items-center justify-start rounded-lg pe-10"
+          className="group/button tool-status-text touch:min-h-10 flex flex-1 items-center justify-start rounded-lg pe-10"
         >
           <span className={classes(ROW_GLYPH_SLOT, 'relative me-2')}>
             <Lightbulb
@@ -380,7 +405,7 @@ const Thinking: React.ElementType = memo(({ children }: { children: React.ReactN
       onFocus={handleFocus}
       onBlur={handleBlur}
     >
-      <div className="mb-4 pt-2 pb-2" ref={headerRef}>
+      <div className="my-1.5" ref={headerRef}>
         <ThinkingButton
           isExpanded={isExpanded}
           onClick={handleClick}
@@ -397,10 +422,11 @@ const Thinking: React.ElementType = memo(({ children }: { children: React.ReactN
         className="part-expand"
         data-expanded={isExpanded ? 'true' : 'false'}
       >
-        {/** Trailing gap lives inside the animated grid track (padding), not as
-         *   an expand-only margin on the grid container, so it grows with the
-         *   height instead of snapping in and jumping the content below. */}
-        <div className="overflow-hidden pb-8" ref={expandRef}>
+        {/** Trailing gap lives inside the animated grid track, not as an
+         *   expand-only margin on the grid container, so it grows with the
+         *   height instead of snapping in. A box, not padding: padding kept its
+         *   height in the collapsed `0fr` row. */}
+        <div className="overflow-hidden" ref={expandRef}>
           <div className="relative">
             <ThinkingContent>{children}</ThinkingContent>
             <FloatingThinkingBar
@@ -411,6 +437,7 @@ const Thinking: React.ElementType = memo(({ children }: { children: React.ReactN
               contentId={contentId}
             />
           </div>
+          <div aria-hidden="true" className="h-8" />
         </div>
       </div>
     </div>

@@ -39,6 +39,12 @@ jest.mock('~/hooks/Chat/target', () => ({
 jest.mock('~/data-provider', () => ({
   useCachedMessages: () => ({ data: null }),
   useProjectQuery: () => ({ data: undefined }),
+  useUpdateConversationSettingsMutation: () => ({ mutate: jest.fn() }),
+}));
+
+jest.mock('~/hooks/Collab/useSharedSettings', () => ({
+  __esModule: true,
+  default: jest.fn(),
 }));
 
 /**
@@ -108,6 +114,7 @@ jest.mock('../Input/ChatForm', () => ({
   },
 }));
 jest.mock('../Input/ConversationStarters', () => ({ __esModule: true, default: () => <div /> }));
+jest.mock('../Collab/CollabLive', () => ({ __esModule: true, default: () => null }));
 jest.mock('~/components/Projects/ProjectBadge', () => ({
   __esModule: true,
   default: ({ projectId }: { projectId: string }) => <div data-testid={`project-${projectId}`} />,

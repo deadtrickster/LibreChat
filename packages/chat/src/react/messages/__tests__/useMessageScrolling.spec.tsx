@@ -1003,6 +1003,40 @@ describe('useMessageScrolling resize reconciliation', () => {
     expect(scrollable.scrollTop).toBe(700);
     expect(mockScrollToBottom).not.toHaveBeenCalled();
   });
+
+  it('keeps the end in view when the stack below grows and the reader was at the end', () => {
+    renderScrolling({ contextOverrides: { isSubmitting: false } });
+    const scrollable = screen.getByTestId('scrollable');
+    const shrink = MockResizeObserver.instances.find((o) =>
+      o.observe.mock.calls.some(([el]) => el === scrollable),
+    );
+    expect(shrink).toBeDefined();
+    Object.defineProperty(scrollable, 'scrollHeight', { value: 1000, configurable: true });
+    Object.defineProperty(scrollable, 'clientHeight', { value: 600, configurable: true });
+    act(() => shrink?.trigger());
+    scrollable.scrollTop = 400;
+
+    /* An opened card takes 150 px from the bottom of the list. */
+    Object.defineProperty(scrollable, 'clientHeight', { value: 450, configurable: true });
+    act(() => shrink?.trigger());
+    expect(scrollable.scrollTop).toBe(550);
+  });
+
+  it('leaves a reader who scrolled up where they are when the stack below grows', () => {
+    renderScrolling({ contextOverrides: { isSubmitting: false } });
+    const scrollable = screen.getByTestId('scrollable');
+    const shrink = MockResizeObserver.instances.find((o) =>
+      o.observe.mock.calls.some(([el]) => el === scrollable),
+    );
+    Object.defineProperty(scrollable, 'scrollHeight', { value: 1000, configurable: true });
+    Object.defineProperty(scrollable, 'clientHeight', { value: 600, configurable: true });
+    act(() => shrink?.trigger());
+    scrollable.scrollTop = 100;
+
+    Object.defineProperty(scrollable, 'clientHeight', { value: 450, configurable: true });
+    act(() => shrink?.trigger());
+    expect(scrollable.scrollTop).toBe(100);
+  });
 });
 
 describe('useMessageScrolling navigation landing', () => {

@@ -23,3 +23,4 @@ export {
   useCopyMessageToClipboard,
 } from './useCopyToClipboard';
 export { default as useSmoothStreaming } from './useSmoothStreaming';
+export { default as useStreamPacer, useSteadyStreaming } from './useStreamPacer';

@@ -1,12 +1,17 @@
 import { PermissionTypes, Permissions } from 'librechat-data-provider';
 import { markdownElements, markdownPreviewElements } from '@librechat/chat/components';
 import type { MarkdownCodeBlockProps } from '@librechat/chat/react';
-import type { ElementType } from 'react';
+import { memo } from 'react';
+import type { ElementType, ReactNode } from 'react';
 import Mermaid, { MermaidErrorBoundary } from '~/components/Messages/Content/Mermaid';
+import ProposalCard from '~/components/Messages/Content/Proposal/ProposalCard';
+import SvgCard from '~/components/Messages/Content/Svg/SvgCard';
+import DrawioCard from '~/components/Messages/Content/Drawio';
 import CodeBlock from '~/components/Messages/Content/CodeBlock';
 import useHasAccess from '~/hooks/Roles/useHasAccess';
 import { setAppMarkdownSlots } from './Parts/slots';
 import LogLink from './Parts/LogLink';
+import { isDrawioLang } from '~/utils/drawio';
 
 type BlockProps = Omit<MarkdownCodeBlockProps, 'executable'>;
 
@@ -37,10 +42,59 @@ setAppMarkdownSlots({
     ),
 });
 
+type FenceProps = {
+  className?: string;
+  children: ReactNode;
+  /** The hast element; a fence's info string after the language is `node.data.meta`. */
+  node?: { data?: { meta?: string | null } };
+};
+
+const fenceText = (children: ReactNode): string =>
+  Array.isArray(children)
+    ? children.map((child) => String(child ?? '')).join('')
+    : String(children ?? '');
+
+/** The words of a fence whose children the highlighter may have split into spans. */
+const nodeText = (node: ReactNode): string => {
+  if (node == null || typeof node === 'boolean') {
+    return '';
+  }
+  if (typeof node === 'string' || typeof node === 'number') {
+    return String(node);
+  }
+  if (Array.isArray(node)) {
+    return node.map(nodeText).join('');
+  }
+  const props = (node as { props?: { children?: ReactNode } }).props;
+  return props ? nodeText(props.children) : '';
+};
+
+/** draw.io, proposal and svg fences are cards of this app; every other fence is the package's. */
+function withFenceCards(Base: ElementType, name: string): ElementType {
+  const Fence = memo(function Fence(props: FenceProps) {
+    const lang = /language-(\w+)/.exec(props.className ?? '')?.[1];
+    if (isDrawioLang(lang)) {
+      return <DrawioCard xml={fenceText(props.children)} />;
+    }
+    if (lang === 'proposal') {
+      return <ProposalCard text={fenceText(props.children)} meta={props.node?.data?.meta ?? null} />;
+    }
+    if (lang === 'svg') {
+      return <SvgCard source={nodeText(props.children).replace(/\n$/, '')} />;
+    }
+    return <Base {...props} />;
+  });
+  Fence.displayName = name;
+  return Fence;
+}
+
 /** The chat package's markdown elements, named as this app's renderers import them. Importing
  *  them from here is what registers the slots above. */
-export const code: ElementType = markdownElements.code;
-export const codeNoExecution: ElementType = markdownPreviewElements.code;
+export const code: ElementType = withFenceCards(markdownElements.code, 'MarkdownCode');
+export const codeNoExecution: ElementType = withFenceCards(
+  markdownPreviewElements.code,
+  'MarkdownCodeNoExecution',
+);
 export const a: ElementType = markdownElements.a;
 export const p: ElementType = markdownElements.p;
 export const img: ElementType = markdownElements.img;

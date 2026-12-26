@@ -620,6 +620,8 @@ async function persistStoppedTurn(
       ...partialAssistantFields(jobData),
       error: false,
       isCreatedByUser: false,
+      /* A stopped answer keeps the mark that says so after a reload. */
+      ...(jobData.compact !== true && { finish_reason: 'incomplete' }),
       ...(Array.isArray(jobData.userSubmittedPaths) &&
         jobData.userSubmittedPaths.length > 0 && {
           userSubmittedPaths: jobData.userSubmittedPaths,

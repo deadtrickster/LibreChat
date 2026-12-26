@@ -78,10 +78,9 @@ function seedArgs(args: string | Record<string, unknown> | undefined): string {
  * Renders approve / reject / edit / respond controls for a paused tool call,
  * scoped to the decisions the server allows. Records its decision in the
  * batch {@link useApprovalContext}; the lead card additionally renders the
- * single submit button covering every paused call in the action. While the
- * composer's review panel is open on the same action, a thread card renders
- * only the record of the request: the panel owns the decisions and the submit,
- * and it overlays the tail of the thread where this card sits.
+ * single submit button covering every paused call in the action. A chat draws
+ * its paused calls with the shared approval card instead; this panel is the
+ * response review page's.
  */
 export default function ToolApproval({
   approval,
@@ -118,9 +117,6 @@ export default function ToolApproval({
     storage: 'com_ui_tool_approval_storage_unavailable',
     background: 'com_ui_tool_approval_background_unavailable',
   };
-  const conversationId = useContext(ChatContext)?.conversation?.conversationId;
-  const composerPresents = useComposerPresentsApproval(conversationId, actionId);
-  const deferToComposer = surface === 'thread' && composerPresents;
   const canAllowAlways = approval.allow_always === true && allowedDecisions.includes('approve');
   const {
     registerToolCall,
@@ -409,6 +405,7 @@ export default function ToolApproval({
                 key={decision}
                 size="compact"
                 variant={toggle}
+                className="max-md:min-h-10"
                 disabled={locked}
                 aria-pressed={pressed}
                 aria-describedby={available ? undefined : unavailableId}
@@ -425,6 +422,7 @@ export default function ToolApproval({
             <Button
               size="compact"
               variant={toggle}
+              className="max-md:min-h-10"
               disabled={locked}
               aria-pressed={allowAlways}
               aria-describedby={allowAlwaysHintId}
@@ -520,6 +518,7 @@ export default function ToolApproval({
           <Button
             size="compact"
             variant="submit"
+            className="max-md:min-h-10"
             disabled={!ready || locked}
             onClick={() => submitToolApproval(actionId)}
           >

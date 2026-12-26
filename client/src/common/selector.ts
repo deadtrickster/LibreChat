@@ -1,5 +1,6 @@
 import React from 'react';
 import { TStartupConfig } from 'librechat-data-provider';
+import type { TEndpointAvailability } from 'librechat-data-provider';
 
 export interface Endpoint {
   value: string;
@@ -9,6 +10,8 @@ export interface Endpoint {
   isUnavailable?: boolean;
   /** The server refuses the endpoint's address: it is listed with that explanation, not its models. */
   isBlocked?: boolean;
+  /** The provider itself refused its API: the row is greyed, shows why, and takes no new chat. */
+  availability?: TEndpointAvailability;
   onRetry?: () => void;
   models?: Array<{ name: string; isGlobal?: boolean }>;
   icon: React.ReactNode;

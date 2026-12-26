@@ -5,6 +5,7 @@ import React from 'react';
 import { render, screen } from '@testing-library/react';
 import { initEnglish } from '../../../__fixtures__/i18n';
 import FileAuthoringCall from '../FileAuthoringCall';
+import { DiffWorkspaceContext } from '../DiffWorkspace';
 
 beforeAll(initEnglish);
 
@@ -56,17 +57,23 @@ jest.mock('../useLazyHighlight', () => {
   return { __esModule: true, default: useMockLazyHighlight };
 });
 
+const mockStateInputs: Array<{ openByDefault?: boolean }> = [];
+
 jest.mock('../useToolCallState', () => ({
   __esModule: true,
   /** Mirrors the real hook: options object in, a single `phase` out. */
-  default: ({ initialProgress }: { initialProgress: number }) => ({
-    showCode: true,
-    toggleCode: jest.fn(),
-    expandStyle: {},
-    expandRef: { current: null },
-    progress: initialProgress,
-    phase: initialProgress < 1 ? 'running' : 'completed',
-  }),
+  default: (input: { initialProgress: number; openByDefault?: boolean }) => {
+    mockStateInputs.push(input);
+    const { initialProgress } = input;
+    return {
+      showCode: true,
+      toggleCode: jest.fn(),
+      expandStyle: {},
+      expandRef: { current: null },
+      progress: initialProgress,
+      phase: initialProgress < 1 ? 'running' : 'completed',
+    };
+  },
 }));
 
 describe('FileAuthoringCall', () => {
@@ -84,7 +91,7 @@ describe('FileAuthoringCall', () => {
       />,
     );
 
-    expect(screen.getByTestId('progress-text')).toHaveTextContent('Creating SKILL.md');
+    expect(screen.getByTestId('progress-text')).toHaveTextContent('Writing skills/demo/SKILL.md…');
     expect(screen.getByTestId('code-window-header')).toHaveAttribute('data-language', 'SKILL.md');
     expect(screen.getByText(/Use this skill for testing/)).toBeInTheDocument();
   });
@@ -103,7 +110,7 @@ describe('FileAuthoringCall', () => {
       />,
     );
 
-    expect(screen.getByTestId('progress-text')).toHaveTextContent('Created SKILL.md');
+    expect(screen.getByTestId('progress-text')).toHaveTextContent('Wrote skills/demo/SKILL.md');
     expect(screen.getByTestId('code-window-header')).toHaveAttribute('data-language', 'SKILL.md');
     expect(screen.getByTestId('code-window-header')).toHaveAttribute(
       'data-label',
@@ -130,7 +137,7 @@ describe('FileAuthoringCall', () => {
       />,
     );
 
-    expect(screen.getByTestId('progress-text')).toHaveTextContent('Updated SKILL.md');
+    expect(screen.getByTestId('progress-text')).toHaveTextContent('Edited skills/demo/SKILL.md');
     expect(document.querySelector('.lucide-file-pen-line')).not.toBeNull();
   });
 
@@ -168,6 +175,117 @@ describe('FileAuthoringCall', () => {
       );
     },
   );
+
+  it('names the file relative to the session worktree, the full path in the row title', () => {
+    const { rerender } = render(
+      <DiffWorkspaceContext.Provider value="/home/alex/projects/app">
+        <FileAuthoringCall
+          toolName="create_file"
+          initialProgress={1}
+          isSubmitting={false}
+          args={{
+            file_path: '/home/alex/projects/app/internal/web/static/style.css',
+            content: 'a',
+          }}
+          output="Updated /home/alex/projects/app/internal/web/static/style.css (1 chars)."
+        />
+      </DiffWorkspaceContext.Provider>,
+    );
+    expect(screen.getByTestId('progress-text')).toHaveTextContent(
+      'Edited internal/web/static/style.css',
+    );
+    expect(screen.getByTestId('tool-call')).toHaveAttribute(
+      'title',
+      '/home/alex/projects/app/internal/web/static/style.css',
+    );
+    rerender(
+      <DiffWorkspaceContext.Provider value="/home/alex/projects/app">
+        <FileAuthoringCall
+          toolName="create_file"
+          initialProgress={1}
+          isSubmitting={false}
+          args={{ file_path: '/home/alex/.cache/s-1/tmp/spill/touch-debug.js', content: 'a' }}
+          output="Wrote 1 chars."
+        />
+      </DiffWorkspaceContext.Provider>,
+    );
+    expect(screen.getByTestId('progress-text')).toHaveTextContent('spill/touch-debug.js');
+    expect(screen.getByTestId('progress-text')).not.toHaveTextContent('/home/alex');
+  });
+
+  it('heads a remote edit’s diff cards with the caller’s own panel', () => {
+    render(
+      <FileAuthoringCall
+        toolName="edit_file"
+        initialProgress={1}
+        isSubmitting={false}
+        args={{}}
+        output="Edited src/app.ts"
+        edits={[
+          {
+            path: 'src/app.ts',
+            hunks: [
+              {
+                oldStart: 1,
+                oldLines: 1,
+                newStart: 1,
+                newLines: 1,
+                lines: [
+                  { op: 'del', old: 1, new: null, text: 'old line' },
+                  { op: 'add', old: null, new: 1, text: 'new line' },
+                ],
+              },
+            ],
+          },
+        ]}
+        infoBody={<div data-testid="caller-panel" />}
+      />,
+    );
+
+    const panel = screen.getByTestId('caller-panel');
+    const card = screen.getByTestId('file-diff');
+    expect(card).toHaveAttribute('data-file-path', 'src/app.ts');
+    expect(panel.compareDocumentPosition(card) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+
+  it('opens an edit that carries its own diff, and leaves any other row shut', () => {
+    const edits = [
+      {
+        path: 'src/app.ts',
+        hunks: [
+          {
+            oldStart: 1,
+            oldLines: 1,
+            newStart: 1,
+            newLines: 1,
+            lines: [{ op: 'add' as const, old: null, new: 1, text: 'new line' }],
+          },
+        ],
+      },
+    ];
+    mockStateInputs.length = 0;
+    render(
+      <FileAuthoringCall
+        toolName="edit_file"
+        initialProgress={1}
+        isSubmitting={false}
+        args={{}}
+        output="Edited src/app.ts"
+        edits={edits}
+      />,
+    );
+    expect(mockStateInputs.at(-1)?.openByDefault).toBe(true);
+    render(
+      <FileAuthoringCall
+        toolName="edit_file"
+        initialProgress={1}
+        isSubmitting={false}
+        args={{ file_path: 'src/app.ts', old_text: 'a', new_text: 'b' }}
+        output="Edited src/app.ts"
+      />,
+    );
+    expect(mockStateInputs.at(-1)?.openByDefault).toBe(false);
+  });
 
   it('prefers the output diff over the args preview after edit_file completes', () => {
     const output = [
@@ -233,8 +351,13 @@ describe('FileAuthoringCall', () => {
       />,
     );
 
-    expect(screen.getByTestId('progress-text')).toHaveTextContent('Editing SKILL.md');
-    expect(screen.getByTestId('code-window-header')).toHaveAttribute('data-language', 'SKILL.md');
+    expect(screen.getByTestId('progress-text')).toHaveTextContent('Editing skills/demo/SKILL.md…');
+    // An edit's preview is the shared card, not a code window of its own.
+    expect(screen.getByTestId('file-diff')).toHaveAttribute(
+      'data-file-path',
+      'skills/demo/SKILL.md',
+    );
+    expect(screen.queryByTestId('code-window-header')).toBeNull();
     expect(screen.queryByText(/--- old_text/)).not.toBeInTheDocument();
     expect(screen.getByText('description: Old behavior')).toBeInTheDocument();
     expect(screen.getByText('description: New behavior')).toBeInTheDocument();
@@ -251,7 +374,7 @@ describe('FileAuthoringCall', () => {
       />,
     );
 
-    expect(screen.getByTestId('progress-text')).toHaveTextContent('Creating SKILL.md');
+    expect(screen.getByTestId('progress-text')).toHaveTextContent('Writing skills/demo/SKILL.md…');
     expect(screen.getByTestId('code-window-header')).toHaveAttribute('data-language', 'SKILL.md');
     expect(screen.getByText(/Streaming body so far/)).toBeInTheDocument();
   });
@@ -288,7 +411,8 @@ describe('FileAuthoringCall', () => {
       />,
     );
 
-    const diff = screen.getByTestId('diff-view');
+    // The same card the remote fence draws, not a preview of its own.
+    const diff = screen.getByTestId('file-diff');
     expect(screen.getByText('first old')).toBeInTheDocument();
     expect(screen.getByText('first new')).toBeInTheDocument();
     expect(screen.getByText('second old')).toBeInTheDocument();

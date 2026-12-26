@@ -1,4 +1,5 @@
 import { atom, getDefaultStore } from 'jotai';
+import { RecoilRoot } from 'recoil';
 import { MemoryRouter } from 'react-router-dom';
 import { render, fireEvent, act } from '@testing-library/react';
 import type { PointerEvent as ReactPointerEvent, ReactNode, RefObject } from 'react';
@@ -61,6 +62,7 @@ jest.mock('@librechat/chat/react', () => ({
 jest.mock('~/Providers', () => ({
   ChatFormProvider: ({ children }: { children: ReactNode }) => <>{children}</>,
   ActivePanelProvider: ({ children }: { children: ReactNode }) => <>{children}</>,
+  useActivePanel: () => ({ active: 'conversations', setActive: jest.fn() }),
 }));
 
 jest.mock('~/components/SidePanel/Nav', () => ({
@@ -110,9 +112,11 @@ jest.mock('../Sidebar', () => ({
 const drawerVisibility = (expanded: boolean, isSliding: boolean): string => {
   mockSidebarState.expanded = expanded;
   const { unmount } = render(
-    <MemoryRouter>
-      <UnifiedSidebar isSliding={isSliding} switchToHistory={true} />
-    </MemoryRouter>,
+    <RecoilRoot>
+      <MemoryRouter>
+        <UnifiedSidebar isSliding={isSliding} switchToHistory={true} />
+      </MemoryRouter>
+    </RecoilRoot>,
   );
   const drawer = document.getElementById(MOBILE_DRAWER_ID);
   if (drawer == null) {

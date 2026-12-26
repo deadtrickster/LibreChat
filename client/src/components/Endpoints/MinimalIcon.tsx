@@ -1,10 +1,10 @@
 import { useMemo } from 'react';
-import { Feather } from 'lucide-react';
 import { getProviderName } from '@librechat/chat';
 import { EModelEndpoint } from 'librechat-data-provider';
 import { pxToRem, ProviderIcon, useImageLoad, getProviderIconDef } from '@librechat/client';
 import type { IconProps } from '~/common';
 import { useProviderIcon, resolveFallbackProvider } from '~/hooks/Endpoint';
+import LetichatMark from '~/components/Brand/LetichatMark';
 import useLocalize from '~/hooks/useLocalize';
 import { cn } from '~/utils';
 
@@ -58,7 +58,7 @@ const MinimalIcon: React.FC<IconProps> = (props) => {
 
   if (endpoint === EModelEndpoint.agents) {
     return renderWrapper(
-      <Feather className="icon-sm" aria-hidden="true" />,
+      <LetichatMark className="icon-sm" aria-hidden="true" />,
       modelLabel ?? getProviderName(EModelEndpoint.agents, localize),
     );
   }

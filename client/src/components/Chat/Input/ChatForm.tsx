@@ -1,12 +1,14 @@
 import { memo, Fragment, useRef, useMemo, useEffect, useState, Suspense, useCallback } from 'react';
 import { createPortal } from 'react-dom';
-import { useAtom, useStore, useAtomValue } from 'jotai';
+import { useAtom, useStore, useAtomValue, useSetAtom } from 'jotai';
 import { Button, DialogLayer } from '@librechat/client';
 import { isInlineablePastedText } from '@librechat/chat';
 import { useNavigate, useParams } from 'react-router-dom';
+import { useConversationPersonasQuery } from 'librechat-data-provider/react-query';
 import { PastedTextDialog, composerHintId } from '@librechat/chat/components';
 import {
   Constants,
+  foldOperatorEdits,
   Permissions,
   PermissionTypes,
   isAgentsEndpoint,
@@ -24,13 +26,16 @@ import {
   useComposerItems,
   replyTargetByConvoId,
   showStopButtonByIndex,
+  turnRefusalFamily,
   useComposerRestoreHost,
   pendingRepliesByConvoId,
+  pendingProposalEditsByConvoId,
 } from '@librechat/chat/react';
 import type { TChatProject, TMessage, TConversation } from 'librechat-data-provider';
 import type { QueuedMessageContext } from '@librechat/chat';
 import type { SetterOrUpdater } from 'recoil';
 import type { ExtendedFile, FileSetter, ConvoGenerator, TAskFunction } from '~/common';
+import { turnRefusalSentence } from '~/hooks/Messages/turnRefusal';
 import {
   useTextarea,
   useAutoSave,
@@ -41,6 +46,7 @@ import {
   useSubmitMessage,
   useFocusChatEffect,
   useCodeWorkspace,
+  useOnline,
 } from '~/hooks';
 import {
   cn,
@@ -58,24 +64,28 @@ import {
   useAddedChatContext,
   BadgeRowProvider,
 } from '~/Providers';
-import {
-  PendingToolApprovalButton,
-  PendingToolApprovalPanel,
-} from '~/components/Chat/approval/Review';
 import { onGreetingSettled, canClaimWelcomeFocus, isTouchFirst } from '../welcome';
 import { useComposerPreferences } from '~/Providers/ComposerPreferencesContext';
 import { useFileExclusionPending, useGetStartupConfig } from '~/data-provider';
 import useDiscardPastedFiles from '~/hooks/Files/useDiscardPastedFiles';
 import { registerQueuedPrompt } from '~/hooks/Input/queuedPrompt';
+import LetibotNoticeBanner from '~/components/Letibot/NoticeBanner';
+import { LetibotAnnouncePill } from '~/components/Letibot/Banners';
+import { letibotPromptSentAtom } from '~/components/Letibot/state';
 import useComposerRestore from '~/hooks/Input/useComposerRestore';
 import { useChatSettings } from '~/Providers/ChatSettingsContext';
 import usePastedTextEdit from '~/hooks/Files/usePastedTextEdit';
-import useAskAnswerMode from '~/hooks/Input/useAskAnswerMode';
+import { useLetibotStop } from '~/hooks/Letibot/useLetibotStop';
+import PersonaVoice from '~/components/Personas/PersonaVoice';
 import useProjectNotice from '~/hooks/Input/useProjectNotice';
 import { useTargetContext } from '~/Providers/TargetContext';
 import useAttachTarget from '~/hooks/Input/useAttachTarget';
+import { useSendOnRelease } from '~/hooks/Input/pushToTalk';
+import CardDockHost from '~/components/Chat/Input/CardDockHost';
+import AssistantDock from '~/components/Assistant/AssistantDock';
 import { handedComposerFilesFamily } from '~/store/handoff';
 import { chatDirectionAtom } from '~/store/chatDirection';
+import { useSocialEnabled } from '~/data-provider/Social';
 import { DraftField, DraftHints } from './Composer/Draft';
 import { sessionWorkspaceSlot } from '../Session/state';
 import { activePlayground } from '../Playground/state';
@@ -85,6 +95,10 @@ import useDictation from '~/hooks/Input/useDictation';
 import useHandsFree from '~/hooks/Input/useHandsFree';
 import { lazyWithRecovery } from '~/lib/assets/lazy';
 import PlaygroundChip from '../Playground/Bar';
+import LetibotStatusBar from '~/components/Letibot/StatusBar';
+import MessageColumn from '~/components/Letibot/MessageColumn';
+import OfflineNotice from './OfflineNotice';
+import { useLetibotFollow } from '~/hooks/Letibot/useLetibotFollow';
 import TextareaHeader from './TextareaHeader';
 import { composerTextareaId } from '~/common';
 import Selection from './Composer/Selection';
@@ -93,20 +107,28 @@ import Actions from './Composer/Actions';
 import Queue from './Composer/Queue';
 import Tray from './Composer/Tray';
 import Bar from './Composer/Bar';
+import { useQueryClient } from '@tanstack/react-query';
+import { QueryKeys, appendSelectionBlock } from 'librechat-data-provider';
+import type { TMessage as TSelectionMessage } from 'librechat-data-provider';
+import { SelectionAttached, SelectionBar, selectionBlock, useSelection } from '~/selection';
+import useRegionCrops from '~/selection/image/useRegionCrops';
 import store from '~/store';
 
 /**
  * The composer's popovers, dialogs and code-workspace controls render nothing until a trigger
- * (`/`, `@`, `+`, an ask, an approval, a workspace), so they load after the chat has painted
+ * (`/`, `@`, `+`, an approval, a workspace), so they load after the chat has painted
  * instead of with it. Each sits under a null Suspense fallback: it shows nothing either way.
  */
-const AskUserQuestionPopover = lazyWithRecovery(() => import('./AskUserQuestionPopover'));
 const CodeWorkspaceMenu = lazyWithRecovery(() => import('./CodeWorkspaceMenu'));
 const CodeApprovalMenu = lazyWithRecovery(() => import('./CodeApprovalMenu'));
 const PromptsCommand = lazyWithRecovery(() => import('./PromptsCommand'));
 const SkillsCommand = lazyWithRecovery(() => import('./SkillsCommand'));
 const ToolDialogs = lazyWithRecovery(() => import('./ToolDialogs'));
 const Mention = lazyWithRecovery(() => import('./Mention'));
+const MentionInChat = lazyWithRecovery(() => import('~/components/Social/MentionInChat'));
+const PersonaMention = lazyWithRecovery(
+  () => import('~/components/Personas/PersonaMentionPopover'),
+);
 
 /** Why the composer cannot send to the chat's model or agent, as the sentence it shows. */
 function targetFailureKey({ denied, missing }: { denied: boolean; missing: boolean }) {
@@ -210,7 +232,6 @@ const ChatForm = memo(function ChatForm({
 }: ChatFormProps) {
   const submitButtonRef = useRef<HTMLButtonElement>(null);
   const textAreaRef = useRef<HTMLTextAreaElement>(null);
-  const approvalTriggerRef = useRef<HTMLButtonElement>(null);
   /** The palette anchors to the whole composer, not to its own button, so it
    *  spans the composer width and sits flush above it. */
   const composerBoxRef = useRef<HTMLDivElement>(null);
@@ -235,6 +256,8 @@ const ChatForm = memo(function ChatForm({
 
   const { requiresKey } = useRequiresKey();
   const target = useTargetContext();
+  /** An answered card whose turn still runs streams the rest of it into this chat. */
+  const startLetibotFollow = useLetibotFollow();
   const methods = useChatFormContext();
   const {
     generateConversation,
@@ -242,6 +265,7 @@ const ChatForm = memo(function ChatForm({
     setConversation: setAddedConvo,
   } = useAddedChatContext();
   const { data: startupConfig } = useGetStartupConfig();
+  const socialEnabled = useSocialEnabled();
 
   const endpoint = useMemo(
     () => conversation?.endpointType ?? conversation?.endpoint,
@@ -273,6 +297,38 @@ const ChatForm = memo(function ChatForm({
   const playgroundId = useAtomValue(activePlayground);
   const playground = !!conversationId && conversationId === playgroundId;
   const disableInputs = !!requiresKey || playground;
+  /** A letibot session is asked to stop before its stream is aborted; elsewhere this is the abort. */
+  const stop = useLetibotStop({
+    endpoint: conversation?.endpoint,
+    model: conversation?.model,
+    conversationId,
+    isSubmitting,
+    stop: handleStopGenerating,
+  });
+  /** Whisper spells the names it is handed: every persona alias here, and the chat's bot. */
+  const { data: chatPersonas } = useConversationPersonasQuery(conversationId, {
+    enabled: socialEnabled && !isNewConversation,
+  });
+  const sttPrompt = useCallback(() => {
+    const names: string[] = [];
+    const add = (label: unknown) => {
+      const name = typeof label === 'string' ? label.trim() : '';
+      if (name && !names.includes(name)) {
+        names.push(name);
+      }
+    };
+    for (const persona of chatPersonas ?? []) {
+      add(persona.handle);
+      for (const alias of persona.aliases ?? []) {
+        add(alias);
+      }
+      add(persona.name);
+    }
+    add('Bot');
+    add('Бот');
+    add(conversation?.modelLabel);
+    return names.join(', ');
+  }, [chatPersonas, conversation?.modelLabel]);
 
   /** Skipped on touchscreens so a tap does not raise the keyboard. */
   const focusTextArea = useCallback(() => {
@@ -325,15 +381,6 @@ const ChatForm = memo(function ChatForm({
     setIsTextAreaFocused(false);
   }, []);
 
-  const answerMode = useAskAnswerMode(conversationId);
-  const answerPlaceholder = answerMode.batchMode
-    ? localize('com_ui_answer_questions_above')
-    : (answerMode.otherLabel ?? localize('com_ui_something_else'));
-  /** The composer is not a plain chat composer: it either IS this pause's
-   *  answer box, or is locked behind the batch card that owns the answer. A
-   *  collapsed batch is neither, it hands the composer back to the thread. */
-  const composerReserved = answerMode.composerAnswers || answerMode.composerLocked;
-
   const { consumeDraft, preserveText, settleText } = useAutoSave({
     index,
     files,
@@ -341,10 +388,6 @@ const ChatForm = memo(function ChatForm({
     textAreaRef,
     conversationId,
     isSubmitting,
-    // While a question pause is live the composer is the answer box: drafts
-    // swap to the answer's own key, and the conversation draft is restored
-    // when the question resolves.
-    draftId: answerMode.draftId,
     hasField: !!endpoint,
   });
 
@@ -397,7 +440,10 @@ const ChatForm = memo(function ChatForm({
    * same original cannot be acted on twice. */
   const isPasteActionPending = pastedTextEdit.isActionPending;
 
-  const { submitMessage, submitPrompt } = useSubmitMessage();
+  const { submitMessage, submitPrompt, inviteNotice } = useSubmitMessage();
+  /** Why the last send did not leave: one line under the composer, gone on the next edit. */
+  const turnRefusal = useAtomValue(turnRefusalFamily(index));
+  const setTurnRefusal = useSetAtom(turnRefusalFamily(index));
   const codeWorkspace = useCodeWorkspace(conversation, addedConvo);
   const projectNotice = useProjectNotice(conversation, addedConvo);
   const workspaceInSession =
@@ -408,6 +454,17 @@ const ChatForm = memo(function ChatForm({
     startupConfig?.interface?.sessionRail !== false;
   const composerWorkspace = !workspaceInSession && codeWorkspace.visible;
   const WorkspaceLayer = slot?.sheet ? DialogLayer : Fragment;
+
+  /** A turn whose start failed was never sent: its words go back into the box they came from. */
+  useEffect(() => {
+    if (turnRefusal?.text == null || turnRefusal.text.length === 0) {
+      return;
+    }
+    if ((methods.getValues('text') ?? '').length > 0) {
+      return;
+    }
+    methods.setValue('text', turnRefusal.text, { shouldDirty: true });
+  }, [turnRefusal, methods]);
 
   /** Queued/steered sends carry their FULL submission context: explicit
    *  (possibly empty) overrides stop `ask` from vacuuming quotes or skill
@@ -445,7 +502,8 @@ const ChatForm = memo(function ChatForm({
     files,
     setFiles,
     textAreaRef,
-    answerModeActive: composerReserved,
+    /* Composer text is always a prompt: a waiting card is answered only on the card. */
+    answerModeActive: false,
   });
   /* Surfaces outside the composer (a steer cancelled from the thread) re-home
      their words through the same guarded restore the queue rail gets as a
@@ -466,7 +524,7 @@ const ChatForm = memo(function ChatForm({
     conversation,
     codeEnvironmentMode: codeWorkspace.mode,
     isSubmitting,
-    answerModeActive: composerReserved,
+    answerModeActive: false,
     composerDisabled: isPreparingFromUrl,
     files,
     setFiles,
@@ -519,37 +577,36 @@ const ChatForm = memo(function ChatForm({
     /* Only picks the missing-key placeholder; preparation and answer holds live on the textarea. */
     disabled: !!requiresKey,
     playground,
-    // The composer IS the free-form answer box while a question pause is live.
-    placeholder: composerReserved ? answerPlaceholder : placeholder,
+    placeholder,
     // Enter stays live during a run when it can steer/queue instead of send.
-    allowSubmitWhileGenerating: steering.duringRunActive || answerMode.composerAnswers,
+    allowSubmitWhileGenerating: steering.duringRunActive,
     onDuringRunModifier: steering.duringRunActive ? handleDuringRunModifier : undefined,
-    answerModeActive: answerMode.composerAnswers,
     enterToSend,
   });
 
-  /** Attachments stand in for text only on the normal send path. Answer mode
-   *  hands the composer text straight to the paused run, which answers with
-   *  values and cannot consume files, so an empty draft must stay unsubmittable
-   *  there rather than enabling a button whose submit is silently dropped. */
-  const submittableFileCount = composerReserved ? 0 : files.size;
+  const submittableFileCount = files.size;
   /** Replies to quoted passages are text of the message, so they can go out with nothing else. */
   const replies = useAtomValue(pendingRepliesByConvoId(conversationId));
-  const hasReplies = !composerReserved && replies.length > 0;
+  const hasReplies = replies.length > 0;
   /** One menu for the main chat, so split-view doesn't double it, and one for the side chat. */
   const servesSelection = routed || index === SIDE_CHAT_PANE;
   const hasInlinePaste = useMemo(() => {
-    if (composerReserved || filesLoading) return false;
+    if (filesLoading) return false;
     for (const file of files.values()) if (isInlineablePastedText(file)) return true;
     return false;
-  }, [composerReserved, filesLoading, files]);
+  }, [filesLoading, files]);
+
+  /** Proposal edits finished with Done: they ride with the next send, or send alone. */
+  const [proposalEdits, setProposalEdits] = useAtom(pendingProposalEditsByConvoId(conversationId));
 
   const { ref, ...registerProps } = methods.register('text', {
-    required: submittableFileCount === 0 && !hasReplies,
+    required: submittableFileCount === 0 && !hasReplies && proposalEdits.length === 0,
     onChange: useCallback(
-      (e: React.ChangeEvent<HTMLTextAreaElement>) =>
-        methods.setValue('text', e.target.value, { shouldValidate: true }),
-      [methods],
+      (e: React.ChangeEvent<HTMLTextAreaElement>) => {
+        setTurnRefusal(null);
+        methods.setValue('text', e.target.value, { shouldValidate: true });
+      },
+      [methods, setTurnRefusal],
     ),
   });
 
@@ -568,53 +625,42 @@ const ChatForm = memo(function ChatForm({
     }),
     [routed, retargets, hasPromptsAccess, atCommand, slashCommand, attachTarget.canAttach],
   );
-  const { submitText: submitAnswerText } = answerMode;
-  const dictationAnswerModeActive = answerMode.composerAnswers;
-  /** The draft cannot be edited: no key, a non-appendable conversation, a question card holding
-   *  the answer, or a URL prompt still being prepared. Typing, dictation and sending all stop here;
-   *  sending has further gates of its own. */
-  const draftBlocked =
-    disableInputs || isNotAppendable || answerMode.composerLocked || isPreparingFromUrl;
+  /** The draft cannot be edited: no key, a non-appendable conversation, or a URL prompt still
+   *  being prepared. Typing, dictation and sending all stop here; sending has further gates of
+   *  its own. */
+  const draftBlocked = disableInputs || isNotAppendable || isPreparingFromUrl;
   const speechDisabled = !speechSettingsInitialized || draftBlocked;
-  /** The same gate `onSubmit` applies: while a question pause is live the
-   * composer IS the answer box, so a dictated turn has to answer it rather
-   * than start a turn the paused run would drop. */
+  /** Dictated text is a prompt like typed text: a waiting card is answered only on the card. */
   const dictationAsk = useCallback<TAskFunction>(
     (props) => {
       if (playground) return;
-      if (dictationAnswerModeActive && submitAnswerText(props.text)) {
-        return;
-      }
       return submitMessage({ text: props.text });
     },
-    [dictationAnswerModeActive, submitAnswerText, submitMessage, playground],
+    [submitMessage, playground],
   );
+  const sendOnRelease = useSendOnRelease();
   /** Main chat's replies are the only ones read aloud, so only its composer has one to wait for. */
   const converses = handsFree && routed;
   const dictation = useDictation({
     ask: dictationAsk,
     duringRunSubmit: steering.duringRunActive ? steering.submitDuringRun : undefined,
     methods,
-    /* Answer mode leaves the run submitting while handing the composer over,
-       which is exactly when speech must still reach it: the send button is
-       enabled on the same terms. */
-    isSubmitting: (isSubmitting && !dictationAnswerModeActive) || answerMode.composerLocked,
+    isSubmitting,
     filesLoading: filesBusy,
-    /* A dictated question answer is cleared by answer mode only after the
-       resume succeeds. A transient failure must leave the transcript intact. */
-    deferComposerReset: dictationAnswerModeActive,
     disabled: speechDisabled,
     autoSendText,
     handsFree: converses,
     speechToText,
     index,
+    sendOnRelease,
+    sttPrompt,
   });
   const conversing = useHandsFree({
     index,
     enabled: converses,
     dictation,
     conversationId,
-    answering: dictationAnswerModeActive,
+    answering: false,
     /** A reply being written, or waiting to be sent, is a draft too. */
     getDraft: () =>
       atoms.get(replyTargetByConvoId(conversationId))?.quote ??
@@ -644,7 +690,7 @@ const ChatForm = memo(function ChatForm({
       <Actions
         submitButtonRef={submitButtonRef}
         isSubmitting={isSubmitting}
-        answersAsk={answerMode.composerAnswers}
+        answersAsk={false}
         hasEndpoint={!!endpoint}
         steering={steering}
         isNewConversation={isNewConversation}
@@ -660,14 +706,13 @@ const ChatForm = memo(function ChatForm({
         duringRunDisabled={filesBusy || isPreparingFromUrl}
         showStopButton={showStopButton}
         setShowStopButton={setShowStopButton}
-        stop={handleStopGenerating}
+        stop={stop}
         canStop={canStop}
         isPreparingFromUrl={isPreparingFromUrl}
       />
     ),
     [
       isSubmitting,
-      answerMode.composerAnswers,
       endpoint,
       steering,
       isNewConversation,
@@ -685,7 +730,7 @@ const ChatForm = memo(function ChatForm({
       codeWorkspace.canSubmit,
       showStopButton,
       setShowStopButton,
-      handleStopGenerating,
+      stop,
       canStop,
     ],
   );
@@ -703,23 +748,9 @@ const ChatForm = memo(function ChatForm({
             disabled={disableInputs}
           />
         </Suspense>
-        {index === 0 && conversationId != null && (
-          <PendingToolApprovalButton
-            conversationId={conversationId}
-            triggerRef={approvalTriggerRef}
-          />
-        )}
       </div>
     ),
-    [
-      conversation,
-      addedConvo,
-      codeWorkspace.mode,
-      setConversation,
-      disableInputs,
-      index,
-      conversationId,
-    ],
+    [conversation, addedConvo, codeWorkspace.mode, setConversation, disableInputs],
   );
 
   const bottomClearance = composerClearance({
@@ -728,30 +759,116 @@ const ChatForm = memo(function ChatForm({
     floating: centerFormOnLanding && !isSubmitting,
   });
 
-  /** Answer mode, then during-run steering or queueing (a run in flight, or a
+  /** During-run steering or queueing (a run in flight or paused on a card, or a
    *  queued follow-up about to start), then an ordinary send: the same route
    *  for typed, dictated, and shortcut-bound submissions. */
-  const submitComposerText = useCallback(
-    (data: { text: string }): false | void =>
-      playground || !target.ready || routePending
-        ? false
-        : submitFromComposer(
-            {
-              answerMode,
-              steering,
-              submitMessage: (message) => {
-                const result = submitMessage(message);
-                if (result !== false) {
-                  clearAllDrafts(getPendingDraftId(index));
-                }
-                return result;
-              },
-              reset: () => methods.reset(),
-            },
-            data,
-          ),
-    [answerMode, steering, submitMessage, methods, index, target.ready, routePending, playground],
+  const selection = useSelection(index === 0 ? conversationId : null);
+  /* A selected picture region goes with the prompt as a small picture too. */
+  useRegionCrops(index === 0 ? conversationId : null, selection.attached, selection.live);
+  const selectionQueryClient = useQueryClient();
+  const setSelectionAttached = selection.setAttached;
+  /** "Add selection to prompt": the block rides after the words, in the message itself. */
+  const withSelection = useCallback(
+    (text: string): string => {
+      if (!selection.attached) {
+        return text;
+      }
+      const messages = selectionQueryClient.getQueryData<TSelectionMessage[]>([
+        QueryKeys.messages,
+        conversationId,
+      ]);
+      return appendSelectionBlock(text, selectionBlock(selection.live, messages));
+    },
+    [selection.attached, selection.live, selectionQueryClient, conversationId],
   );
+
+  const setPromptSent = useSetAtom(letibotPromptSentAtom);
+  const [offlineHeld, setOfflineHeld] = useState(false);
+  const online = useOnline();
+  useEffect(() => {
+    if (online) {
+      setOfflineHeld(false);
+    }
+  }, [online]);
+  const submitComposerText = useCallback(
+    (data: { text: string }): false | void => {
+      if (playground || !target.ready || routePending) {
+        return false;
+      }
+      /* Offline is certain when the browser says so: the message stays in the composer rather
+         than leaving it for an error bubble. */
+      if (!navigator.onLine) {
+        setOfflineHeld(true);
+        return false;
+      }
+      const edits = proposalEdits;
+      const text = foldOperatorEdits(
+        data.text ?? '',
+        edits.map((edit) => edit.text),
+      );
+      const result = submitFromComposer(
+        {
+          steering,
+          submitMessage: (message) => {
+            const sent = submitMessage({ ...message, text: withSelection(message.text) });
+            if (sent !== false) {
+              clearAllDrafts(getPendingDraftId(index));
+              setSelectionAttached(false);
+              if (index === 0) {
+                setPromptSent({ conversationId: conversationId ?? null, at: Date.now() });
+              }
+            }
+            return sent;
+          },
+          reset: () => methods.reset(),
+        },
+        { ...data, text },
+      );
+      if (result !== false && edits.length > 0) {
+        const sent = new Set(edits.map((edit) => edit.key));
+        setProposalEdits((prev) => prev.filter((edit) => !sent.has(edit.key)));
+      }
+      return result;
+    },
+    [
+      steering,
+      submitMessage,
+      methods,
+      index,
+      target.ready,
+      routePending,
+      proposalEdits,
+      setProposalEdits,
+      withSelection,
+      setSelectionAttached,
+      setPromptSent,
+      conversationId,
+      playground,
+    ],
+  );
+
+  /** Done on a proposal sends it at once when nothing is typed or staged; otherwise the edit stays
+   *  a chip and goes with the person's next send, as one message. */
+  useEffect(() => {
+    if (!proposalEdits.some((edit) => edit.send)) {
+      return;
+    }
+    const typed = (methods.getValues('text') ?? '').trim() !== '';
+    const staged = files.size > 0 || composerItems.some((item) => item.kind !== 'proposal');
+    const sent =
+      !typed && !staged && !isPreparingFromUrl ? submitComposerText({ text: '' }) : false;
+    if (sent === false) {
+      setProposalEdits((prev) => prev.map((edit) => (edit.send ? { ...edit, send: false } : edit)));
+    }
+  }, [
+    proposalEdits,
+    methods,
+    files,
+    composerItems,
+    isPreparingFromUrl,
+    submitComposerText,
+    setProposalEdits,
+  ]);
 
   return (
     <ComposerFrame
@@ -784,6 +901,43 @@ const ChatForm = memo(function ChatForm({
             onFocusComposer={focusTextArea}
           />
         )
+      }
+      /* A letibot session's latest notice and its waiting cards sit pinned above the prompt, stacked,
+         with the session's own state and context directly above the composer. All of them keep the
+         message column's edges, so the stack reads as one column rather than bars of three widths. */
+      dock={
+        index === 0 ? (
+          <>
+            <AssistantDock conversationId={conversationId} />
+            <MessageColumn>
+              <OfflineNotice held={offlineHeld} />
+            </MessageColumn>
+            <MessageColumn>
+              {/* One column; on a short screen one row, the pinned announcement and the notice
+                  folded beside the card's line, and an opened card a sheet rising from it. */}
+              <div data-testid="letibot-dock-row" className="relative flex min-w-0 flex-col">
+                <LetibotAnnouncePill />
+                <LetibotNoticeBanner
+                  conversationId={conversationId}
+                  endpoint={conversation?.endpoint}
+                  model={conversation?.model}
+                />
+                <CardDockHost
+                  conversationId={conversationId}
+                  endpoint={conversation?.endpoint}
+                  model={conversation?.model}
+                  agentId={conversation?.agent_id}
+                  generationActive={isSubmitting}
+                  onFollow={startLetibotFollow}
+                />
+              </div>
+            </MessageColumn>
+            <MessageColumn>
+              <LetibotStatusBar endpoint={conversation?.endpoint} model={conversation?.model} />
+            </MessageColumn>
+            <SelectionBar conversationId={conversationId} />
+          </>
+        ) : null
       }
       queue={
         <Queue
@@ -848,7 +1002,7 @@ const ChatForm = memo(function ChatForm({
               />
             </Suspense>
           )}
-          {(routed || retargets) && (
+          {(routed || retargets) && !socialEnabled && (
             <Suspense fallback={null}>
               <Mention
                 index={index}
@@ -859,19 +1013,18 @@ const ChatForm = memo(function ChatForm({
               />
             </Suspense>
           )}
+          {socialEnabled && (
+            <Suspense fallback={null}>
+              <MentionInChat conversationId={conversationId} textAreaRef={textAreaRef} />
+            </Suspense>
+          )}
           <Suspense fallback={null}>
             <PromptsCommand index={index} textAreaRef={textAreaRef} submitPrompt={submitPrompt} />
           </Suspense>
-          {index === 0 && (
+          {!socialEnabled && (
             <Suspense fallback={null}>
-              <AskUserQuestionPopover conversationId={conversationId} textAreaRef={textAreaRef} />
+              <PersonaMention conversationId={conversationId} textAreaRef={textAreaRef} />
             </Suspense>
-          )}
-          {index === 0 && conversationId != null && (
-            <PendingToolApprovalPanel
-              conversationId={conversationId}
-              triggerRef={approvalTriggerRef}
-            />
           )}
           <Suspense fallback={null}>
             <SkillsCommand
@@ -896,7 +1049,7 @@ const ChatForm = memo(function ChatForm({
           /* A staged reasoning choice forces the message to queue, and the
            send-now chord then queues too; do not advertise it. */
           canSteer={steering.canSteer && steering.pendingReasoningOverride == null}
-          answerModeActive={answerMode.active}
+          answerModeActive={false}
           uploadingCount={uploadingCount}
           idleActions={idleActions}
         />
@@ -918,6 +1071,7 @@ const ChatForm = memo(function ChatForm({
         onEditPastedText={pastedTextEdit.openEditor}
         onMovePastedTextInline={pastedTextEdit.moveInline}
       />
+      {index === 0 && <SelectionAttached conversationId={conversationId} />}
       <PastedTextDialog
         edit={pastedTextEdit.editing}
         onClose={pastedTextEdit.closeEditor}
@@ -930,20 +1084,13 @@ const ChatForm = memo(function ChatForm({
           textAreaRef={textAreaRef as React.MutableRefObject<HTMLTextAreaElement | null>}
           inputRef={ref}
           dictationActive={dictation.active}
-          locked={answerMode.composerLocked}
+          locked={false}
           ariaLabel={localize('com_ui_message_input')}
           textareaProps={{
             ...registerProps,
             disabled: draftBlocked,
             onPaste: handlePaste,
-            onKeyDown: (e) => {
-              // Answer mode consumes option-navigation keys from the
-              // empty composer; everything else follows the normal path.
-              if (answerMode.handleComposerKeyDown(e)) {
-                return;
-              }
-              handleKeyDown(e);
-            },
+            onKeyDown: handleKeyDown,
             onInput: conversing.end,
             onKeyUp: handleKeyUp,
             onCompositionStart: handleCompositionStart,
@@ -975,6 +1122,20 @@ const ChatForm = memo(function ChatForm({
           >
             {localize('com_ui_retry')}
           </Button>
+        </p>
+      )}
+      {inviteNotice.length > 0 && (
+        <p role="status" className="text-text-secondary px-5 pb-2 text-sm">
+          {localize('com_social_only_owner_can_invite', { 0: inviteNotice.join(', ') })}
+        </p>
+      )}
+      {turnRefusal != null && (
+        <p
+          role="status"
+          data-testid="turn-refusal"
+          className="text-text-secondary px-5 pb-2 text-sm"
+        >
+          {turnRefusalSentence(turnRefusal, localize)}
         </p>
       )}
       {/* Mounted for the composer's lifetime: a live region that appears with its text already
@@ -1038,9 +1199,17 @@ const ChatForm = memo(function ChatForm({
           <ToolDialogs />
         </Suspense>
       </BadgeRowProvider>
-      {/* Reads main chat's run and owns the page's one audio element. */}
-      {routed && textToSpeech && automaticPlayback && (
-        <AutoPlayAudio index={index} onFinished={conversing.resume} />
+      {textToSpeech && (
+        <PersonaVoice
+          index={index}
+          conversationId={isNewConversation ? null : conversationId}
+          /* Reads main chat's run and owns the page's one audio element. */
+          automaticPlayback={
+            routed && automaticPlayback ? (
+              <AutoPlayAudio index={index} onFinished={conversing.resume} />
+            ) : null
+          }
+        />
       )}
     </ComposerFrame>
   );

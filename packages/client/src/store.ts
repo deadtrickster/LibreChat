@@ -26,6 +26,7 @@ export type ToastState = {
   shown: number;
   /** Calls that still want it on screen. A dismissal from one leaves it up for the others. */
   owners: readonly ToastOwner[];
+  action?: { label: string; onClick: () => void };
 };
 
 /** Every mounted toast in the order it appeared. One list feeds each window's `Toaster`. */

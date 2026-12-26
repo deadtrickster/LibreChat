@@ -8,9 +8,17 @@ import {
   useRef,
   useState,
 } from 'react';
-import { Tools } from 'librechat-data-provider';
+import { Tools, apiBaseUrl } from 'librechat-data-provider';
 import { Button, useLocalize, useMediaQuery, useRemScale } from '@librechat/client';
-import { Loader2, AlertCircle, Download, ChevronDown, Files as FilesIcon } from 'lucide-react';
+import {
+  Loader2,
+  AlertCircle,
+  Download,
+  ChevronDown,
+  Files as FilesIcon,
+  Film,
+  Music,
+} from 'lucide-react';
 import type { TAttachment, TFile, TAttachmentMetadata } from 'librechat-data-provider';
 import type { ReactNode, MemoExoticComponent, TransitionEvent } from 'react';
 import type { AttachmentArtifact } from '../../react/files';
@@ -18,22 +26,32 @@ import {
   bySalience,
   byEntrySalience,
   displayFilename,
+  formatAttachmentSize,
+  isAudioAttachment,
   isImageAttachment,
   isInternalSandboxArtifact,
   isTextAttachment,
+  isVideoAttachment,
   renderAttachmentKey,
 } from './attachmentTypes';
 import { ARTIFACT_ROW_NAV_SPACING, NAV_CLEARANCE, ROW_GLYPH_SLOT, TOOL_ROW_CLASSES } from './rows';
 import { renderImage as defaultRenderImage } from '../renderers';
 import FileContainer from '../composer/files/FileContainer';
 import { attachmentFileKey } from '../../core/attachments';
+import type { MessagePartsMediaSrc } from '../../react/host';
 import { useMessagePartsHost } from '../../react/host';
+import { toAbsoluteFilePath } from '../../core/media';
 import useExpandCollapse from './useExpandCollapse';
+import { getFileType } from '../composer/files/kinds';
 import { useFilesHost } from '../../react/files';
 import { useVisibleAttachments } from './media';
 import { classes } from './classes';
+import { useInView } from './useInView';
 
 const PLACEHOLDER_ROW_CLASS = `${TOOL_ROW_CLASSES} ${ARTIFACT_ROW_NAV_SPACING} text-text-secondary text-sm`;
+
+/** A host that resolves no media source: the browser loads the path as it stands. */
+const identitySrc = (src: string): MessagePartsMediaSrc => ({ src, failed: false });
 
 const COLLAPSED_MAX_HEIGHT = 320;
 const OVERFLOW_TOLERANCE = 1;
@@ -192,6 +210,8 @@ const FileAttachment = memo(({ attachment }: { attachment: Partial<TAttachment> 
     source: file.source,
   });
   const extension = attachment.filename?.split('.').pop();
+  const size = formatAttachmentSize(file.bytes);
+  const title = getFileType(extension ?? file.type ?? '').title;
   /* Bridge the deferred-preview lifecycle: poll the backend for the
    * resolved record while the file is still pending. The hook is a
    * no-op for terminal states (legacy records, ready, failed
@@ -229,6 +249,7 @@ const FileAttachment = memo(({ attachment }: { attachment: Partial<TAttachment> 
         onClick={handleDownload}
         overrideType={extension}
         displayName={displayFilename(attachment.filename)}
+        subtitle={size ? `${title} · ${size}` : undefined}
         containerClassName="max-w-fit"
         buttonClassName="bg-surface-secondary hover:cursor-pointer hover:bg-surface-hover active:bg-surface-secondary focus:bg-surface-hover hover:border-border-heavy active:border-border-heavy"
       />
@@ -468,18 +489,221 @@ const TextAttachment = memo(
   },
 );
 
+/** One quiet line where a media item's bytes could not be read: never a broken picture or an empty
+ *  player. The reason is the host's to know; the row says what was not shown. */
+const MediaFailed = memo(({ attachment }: { attachment: TAttachment }) => {
+  const localize = useLocalize();
+  const name = displayFilename(attachment.filename) || localize('com_ui_file');
+  return (
+    <div
+      role="status"
+      data-testid="attachment-failed"
+      className="text-text-secondary flex w-full min-w-0 items-center gap-1.5 text-xs"
+    >
+      <AlertCircle className="size-3.5 shrink-0" aria-hidden="true" />
+      <span className="min-w-0 truncate" title={name}>
+        {name} · {localize('com_ui_media_not_shown')}
+      </span>
+    </div>
+  );
+});
+
+/** The clip's name, size and a download, under the player. */
+const VideoCaption = memo(({ attachment }: { attachment: TAttachment }) => {
+  const localize = useLocalize();
+  const file = attachment as TFile & TAttachmentMetadata;
+  const handleDownload = useFilesHost().useAttachmentDownload({
+    href: file.filepath ?? '',
+    filename: file.filename ?? '',
+    fileId: file.file_id,
+    user: file.user,
+    source: file.source,
+  });
+  const name = displayFilename(file.filename) || localize('com_ui_file');
+  const size = formatAttachmentSize(file.bytes);
+  return (
+    <div className="text-text-secondary flex w-full min-w-0 items-center gap-1.5 text-xs">
+      <Film className="size-3.5 shrink-0" aria-hidden="true" />
+      <span className="min-w-0 truncate" title={name}>
+        {name}
+      </span>
+      {size && <span className="shrink-0">· {size}</span>}
+      <Button
+        type="button"
+        variant="quiet"
+        size="icon"
+        onClick={handleDownload}
+        aria-label={`${localize('com_ui_download')} ${name}`}
+        className="-my-2 ml-auto size-10 shrink-0"
+      >
+        <Download className="size-4" aria-hidden="true" />
+      </Button>
+    </div>
+  );
+});
+
+/** A clip as the browser's own player, muted and looping like a rendered animation, with the
+ *  tool's still as its poster. The bytes are asked for once the row is on screen, and the 16:9 box
+ *  waits for them so the row never moves when they land. A clip the browser cannot play keeps its
+ *  still and its download. */
+const VideoAttachment = memo(
+  ({ attachment, poster }: { attachment: TAttachment; poster?: TAttachment }) => {
+    const host = useMessagePartsHost();
+    const [ref, inView] = useInView<HTMLDivElement>('300px');
+    const [failed, setFailed] = useState(false);
+    const useSrc = host.useMediaSrc ?? identitySrc;
+    const posterPath = poster?.filepath ? toAbsoluteFilePath(poster.filepath, apiBaseUrl()) : '';
+    const { src: posterSrc } = useSrc(posterPath, inView && posterPath !== '');
+    const file = attachment as TFile & TAttachmentMetadata;
+    const path = file.filepath ? toAbsoluteFilePath(file.filepath, apiBaseUrl()) : '';
+    const { src, failed: refused } = useSrc(path, inView);
+    if (!path || refused) {
+      return <MediaFailed attachment={attachment} />;
+    }
+    if (failed) {
+      return (
+        <div className="flex w-full max-w-lg min-w-0 flex-col gap-1.5">
+          {posterSrc && (
+            <img
+              src={posterSrc}
+              alt={file.filename ?? ''}
+              data-testid="attachment-video-still"
+              className="border-border-light block w-full rounded-lg border object-contain"
+            />
+          )}
+          <MediaFailed attachment={attachment} />
+          <VideoCaption attachment={attachment} />
+        </div>
+      );
+    }
+    return (
+      <div className="flex w-full max-w-lg min-w-0 flex-col gap-1.5">
+        <div
+          ref={ref}
+          data-testid="attachment-video"
+          className="border-border-light bg-surface-secondary relative aspect-video w-full min-w-0 overflow-hidden rounded-lg border"
+        >
+          {inView && src ? (
+            <video
+              controls
+              preload="metadata"
+              playsInline
+              muted
+              loop
+              src={src}
+              poster={posterSrc || undefined}
+              aria-label={file.filename ?? ''}
+              onError={() => setFailed(true)}
+              className="focus-visible:ring-text-primary focus-visible:ring-offset-surface-primary block h-full w-full object-contain focus-visible:ring-2 focus-visible:ring-offset-2 focus-visible:outline-hidden"
+            >
+              <track kind="captions" srcLang="en" label={file.filename ?? ''} />
+            </video>
+          ) : (
+            <span
+              className="text-text-secondary pointer-events-none absolute inset-0 flex items-center justify-center"
+              aria-hidden="true"
+            >
+              <Film className="size-8" />
+            </span>
+          )}
+        </div>
+        <VideoCaption attachment={attachment} />
+      </div>
+    );
+  },
+);
+
+/**
+ * The still a tool returned beside its clip, used as the clip's poster: the one picture of a tool
+ * call that made exactly one clip. That picture is then drawn as the poster, not a second time.
+ */
+function posterFor(videos: TAttachment[], images: TAttachment[]): Map<TAttachment, TAttachment> {
+  const byCall = (list: TAttachment[]) => {
+    const map = new Map<string, TAttachment[]>();
+    for (const item of list) {
+      const id = (item as Partial<TAttachmentMetadata>).toolCallId;
+      if (id) {
+        map.set(id, [...(map.get(id) ?? []), item]);
+      }
+    }
+    return map;
+  };
+  const imagesByCall = byCall(images);
+  const posters = new Map<TAttachment, TAttachment>();
+  for (const [id, clips] of byCall(videos)) {
+    const stills = imagesByCall.get(id);
+    if (clips.length === 1 && stills?.length === 1) {
+      posters.set(clips[0], stills[0]);
+    }
+  }
+  return posters;
+}
+
+/** A sound as the browser's own player, with the name on its bar until the bytes are asked for. */
+const AudioAttachment = memo(({ attachment }: { attachment: TAttachment }) => {
+  const localize = useLocalize();
+  const host = useMessagePartsHost();
+  const [ref, inView] = useInView<HTMLDivElement>('300px');
+  const [failed, setFailed] = useState(false);
+  const file = attachment as TFile & TAttachmentMetadata;
+  const path = file.filepath ? toAbsoluteFilePath(file.filepath, apiBaseUrl()) : '';
+  const { src, failed: refused } = (host.useMediaSrc ?? identitySrc)(path, inView);
+  if (!path || failed || refused) {
+    return <MediaFailed attachment={attachment} />;
+  }
+  return (
+    <div ref={ref} data-testid="attachment-audio" className="my-2 w-full max-w-lg min-w-0">
+      {inView && src ? (
+        // A sound has no picture to caption: the track the rule asks for would caption nothing.
+        // eslint-disable-next-line jsx-a11y/media-has-caption
+        <audio
+          controls
+          preload="metadata"
+          src={src}
+          aria-label={file.filename ?? ''}
+          onError={() => setFailed(true)}
+          className="w-full"
+        />
+      ) : (
+        <div className="border-border-light bg-surface-secondary text-text-secondary flex h-10 w-full items-center gap-2 rounded-full border px-3 text-xs">
+          <Music className="size-4 shrink-0" aria-hidden="true" />
+          <span className="min-w-0 truncate">
+            {displayFilename(file.filename) || localize('com_ui_file')}
+          </span>
+        </div>
+      )}
+    </div>
+  );
+});
+
 const ImageAttachment = memo(({ attachment }: { attachment: TAttachment }) => {
+  const [failed, setFailed] = useState(false);
   const { renderImage = defaultRenderImage } = useMessagePartsHost();
-  const { width, height, filepath = null } = attachment as TFile & TAttachmentMetadata;
+  const {
+    width,
+    height,
+    filepath = null,
+    file_id: fileId,
+  } = attachment as TFile & TAttachmentMetadata;
+
+  useEffect(() => setFailed(false), [attachment]);
+
+  if (failed) {
+    return <MediaFailed attachment={attachment} />;
+  }
 
   return (
-    <div>
+    /* A picture takes the column's width up to the viewer's cap, as a picture in a message does;
+     *  left to its own content a small one collapses to a sliver inside the bucket's flex row. */
+    <div className="w-full max-w-lg min-w-0">
       {renderImage({
         altText: attachment.filename ?? '',
         imagePath: filepath ?? '',
         width,
         height,
         className: 'mb-4',
+        onError: () => setFailed(true),
+        ...(fileId ? { fileId } : {}),
       })}
     </div>
   );
@@ -514,6 +738,12 @@ export default function Attachment({ attachment }: { attachment?: TAttachment })
   if (isImageAttachment(attachment)) {
     return <ImageAttachment attachment={attachment} />;
   }
+  if (isVideoAttachment(attachment)) {
+    return <VideoAttachment attachment={attachment} />;
+  }
+  if (isAudioAttachment(attachment)) {
+    return <AudioAttachment attachment={attachment} />;
+  }
   const artifact = classifyAttachment(attachment);
   if (artifact != null) {
     return <HostArtifact attachment={attachment} artifact={artifact} />;
@@ -536,6 +766,8 @@ function AttachmentGroupBody({ attachments: source }: { attachments?: TAttachmen
 
   const fileAttachments: TAttachment[] = [];
   const imageAttachments: TAttachment[] = [];
+  const videoAttachments: TAttachment[] = [];
+  const audioAttachments: TAttachment[] = [];
   const textAttachments: TAttachment[] = [];
   /* Pending-preview chips share this row with their future selves.
    * `artifactType` is null while pending so the renderer falls back to
@@ -543,6 +775,7 @@ function AttachmentGroupBody({ attachments: source }: { attachments?: TAttachmen
    * to the host's artifact card in place. */
   const panelRow: Array<{ attachment: TAttachment; artifactType: string | null }> = [];
   const mermaidArtifacts: TAttachment[] = [];
+  const stlArtifacts: TAttachment[] = [];
 
   attachments.forEach((attachment) => {
     if (attachment.type === Tools.web_search) {
@@ -555,6 +788,14 @@ function AttachmentGroupBody({ attachments: source }: { attachments?: TAttachmen
       imageAttachments.push(attachment);
       return;
     }
+    if (isVideoAttachment(attachment)) {
+      videoAttachments.push(attachment);
+      return;
+    }
+    if (isAudioAttachment(attachment)) {
+      audioAttachments.push(attachment);
+      return;
+    }
     if ((attachment as Partial<TFile>).status === 'pending') {
       panelRow.push({ attachment, artifactType: null });
       return;
@@ -562,6 +803,10 @@ function AttachmentGroupBody({ attachments: source }: { attachments?: TAttachmen
     const artifact = classifyAttachment(attachment);
     if (artifact?.kind === 'mermaid') {
       mermaidArtifacts.push(attachment);
+      return;
+    }
+    if (artifact?.kind === 'stl') {
+      stlArtifacts.push(attachment);
       return;
     }
     if (artifact?.kind === 'panel') {
@@ -586,7 +831,13 @@ function AttachmentGroupBody({ attachments: source }: { attachments?: TAttachmen
    * transition instead of jumping once the preview lands. */
   const orderedPanel = [...panelRow].sort(byEntrySalience);
   mermaidArtifacts.sort(bySalience);
+  stlArtifacts.sort(bySalience);
   imageAttachments.sort(bySalience);
+  videoAttachments.sort(bySalience);
+  audioAttachments.sort(bySalience);
+  const posters = posterFor(videoAttachments, imageAttachments);
+  const posterStills = new Set(posters.values());
+  const shownImages = imageAttachments.filter((image) => !posterStills.has(image));
 
   const downloadableFileAttachments = fileAttachments.filter((attachment) =>
     Boolean(attachment.filepath),
@@ -642,6 +893,17 @@ function AttachmentGroupBody({ attachments: source }: { attachments?: TAttachmen
           ))}
         </div>
       )}
+      {stlArtifacts.length > 0 && (
+        <div className="my-2 flex flex-col gap-3">
+          {stlArtifacts.map((attachment, index) => (
+            <HostArtifact
+              attachment={attachment}
+              artifact={{ kind: 'stl' }}
+              key={renderAttachmentKey('stl', attachment, index)}
+            />
+          ))}
+        </div>
+      )}
       {visibleTextAttachments.length > 0 && (
         <div className="my-2 flex flex-col gap-3">
           {visibleTextAttachments.map((attachment, index) => (
@@ -652,9 +914,26 @@ function AttachmentGroupBody({ attachments: source }: { attachments?: TAttachmen
           ))}
         </div>
       )}
-      {imageAttachments.length > 0 && (
-        <div className="mb-2 flex flex-wrap items-center">
-          {imageAttachments.map((attachment, index) => (
+      {(videoAttachments.length > 0 || audioAttachments.length > 0) && (
+        <div data-testid="attachment-media" className="my-2 flex flex-col gap-3">
+          {videoAttachments.map((attachment, index) => (
+            <VideoAttachment
+              attachment={attachment}
+              poster={posters.get(attachment)}
+              key={renderAttachmentKey('video', attachment, index)}
+            />
+          ))}
+          {audioAttachments.map((attachment, index) => (
+            <AudioAttachment
+              attachment={attachment}
+              key={renderAttachmentKey('audio', attachment, index)}
+            />
+          ))}
+        </div>
+      )}
+      {shownImages.length > 0 && (
+        <div data-testid="attachment-images" className="mb-2 flex flex-wrap items-center">
+          {shownImages.map((attachment, index) => (
             <ImageAttachment
               attachment={attachment}
               key={renderAttachmentKey('image', attachment, index)}

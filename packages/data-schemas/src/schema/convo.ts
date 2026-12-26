@@ -496,6 +496,10 @@ const convoSchema: Schema<IConversation> = new Schema(
     archivedAt: {
       type: Date,
     },
+    /** Set while the chat is in the trash; the purge job removes it once retention has passed. */
+    trashedAt: {
+      type: Date,
+    },
     lastResponseAt: {
       type: Date,
     },
@@ -511,6 +515,50 @@ const convoSchema: Schema<IConversation> = new Schema(
       type: Boolean,
     },
     lastSeenAt: {
+      type: Date,
+    },
+    /** Set on shared conversations: the owner's user id, on the owner's document and on each
+     *  member's seat (same conversationId, the member's user). Absent everywhere else. */
+    collabOwner: {
+      type: String,
+    },
+    /** Shared chat setting: who the AI answers (`mentions` or `always`). Kept on the owner's
+     *  document and on every seat, like the shared model selection. */
+    collabReplies: {
+      type: String,
+      enum: ['mentions', 'always'],
+    },
+    /** The letibot session this chat follows when its model id was renamed by auto-title. Server
+     *  written by the notify route only; absent on every other conversation. */
+    letibotSessionId: {
+      type: String,
+    },
+    /** On the owner's document of a shared conversation: every member ever admitted, so their
+     *  rows stay in the history after they leave. */
+    collabAuthors: {
+      type: [String],
+      default: undefined,
+    },
+    /** User turns, characters and attachments, maintained as messages are appended. */
+    userTurnCount: {
+      type: Number,
+    },
+    totalCharCount: {
+      type: Number,
+    },
+    attachmentCount: {
+      type: Number,
+    },
+    /** Sidebar ranking; see `computeImportanceScore`. Absent on rows not scored yet. */
+    importanceScore: {
+      type: Number,
+    },
+    /** The key the ranked list pages by: the score, or the new-chat band above every score.
+     *  Stored rather than computed in the query so the sort stays on one indexed field. */
+    importanceRank: {
+      type: Number,
+    },
+    importanceScoredAt: {
       type: Date,
     },
   },
@@ -541,6 +589,10 @@ convoSchema.index({ user: 1, isArchived: 1, archivedAt: -1, createdAt: -1, _id: 
 convoSchema.index({ user: 1, isArchived: 1, updatedAt: -1, _id: -1 });
 convoSchema.index({ user: 1, isArchived: 1, createdAt: -1, updatedAt: -1, _id: -1 });
 convoSchema.index({ user: 1, isArchived: 1, title: 1, updatedAt: 1, _id: 1 });
+/** The importance-ranked sidebar list: the stored rank, then activity, then the tie-breaker.
+ *  The rank is the score for a chat with three or more user turns and the new-chat band above
+ *  every score for one with fewer, so a first turn cannot drop a chat down the list. */
+convoSchema.index({ user: 1, isArchived: 1, importanceRank: -1, updatedAt: -1, _id: -1 });
 
 /** The endpoint facet, on the default sort. Without `endpoint` in the key MongoDB has
  * to fetch every document in the user's list order just to discard it, so a filter that
@@ -564,6 +616,12 @@ convoSchema.index(
 
 /** The sidebar's pinned section filters on user + pinned and pages by `updatedAt`. */
 convoSchema.index({ user: 1, pinned: 1, updatedAt: -1, _id: -1 });
+/** The trash view and the purge scan read only trashed rows. */
+convoSchema.index(
+  { user: 1, trashedAt: -1 },
+  { partialFilterExpression: { trashedAt: { $type: 'date' } } },
+);
+convoSchema.index({ trashedAt: 1 }, { partialFilterExpression: { trashedAt: { $type: 'date' } } });
 
 /** The default chats list, and the away poll that reads its first page every thirty seconds
  *  for the unseen indicators, filter on user alone and page by `updatedAt`. Neither of the

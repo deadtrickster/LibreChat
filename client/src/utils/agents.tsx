@@ -1,8 +1,8 @@
 import React, { useState } from 'react';
-import { Feather } from 'lucide-react';
 import { Skeleton } from '@librechat/client';
 import { resolveAppUrl } from 'librechat-data-provider';
 import type t from 'librechat-data-provider';
+import LetichatMark from '~/components/Brand/LetichatMark';
 
 export { resolveAgentTarget } from '@librechat/chat';
 
@@ -39,7 +39,7 @@ const LazyAgentAvatar = ({
 }) => {
   const [status, setStatus] = useState<'loading' | 'loaded' | 'error'>('loading');
   if (status === 'error') {
-    return <Feather className={fallbackClass} strokeWidth={1.5} aria-hidden="true" />;
+    return <LetichatMark className={fallbackClass} strokeWidth={1.5} aria-hidden="true" />;
   }
 
   return (
@@ -117,7 +117,7 @@ export const renderAgentAvatar = (
 
   return (
     <div className={`relative flex items-center justify-center ${sizeClasses[size]} ${className}`}>
-      <Feather className={`text-text-primary ${iconSizeClasses[size]}`} strokeWidth={1.5} />
+      <LetichatMark className={`text-text-primary ${iconSizeClasses[size]}`} strokeWidth={1.5} />
     </div>
   );
 };

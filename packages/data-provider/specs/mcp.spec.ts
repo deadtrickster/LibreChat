@@ -5,6 +5,7 @@ import {
   MCPServerUserInputSchema,
   MCP_USER_INPUT_FIELDS,
   MAX_MCP_ICON_PATH_LENGTH,
+  isMCPServerAllowedForRole,
 } from '../src/mcp';
 
 describe('MCP server title validation', () => {
@@ -1214,5 +1215,43 @@ describe('omitEmptyOptionalArgs', () => {
       omitEmptyOptionalArgs: true,
     });
     expect(parsed).not.toHaveProperty('omitEmptyOptionalArgs');
+  });
+});
+
+describe('MCP server roles', () => {
+  it('accepts a roles list on a configured server', () => {
+    const parsed = MCPOptionsSchema.parse({
+      type: 'streamable-http',
+      url: 'http://home.example.com/mcp',
+      roles: ['ADMIN', 'ADULT'],
+    });
+    expect(parsed).toEqual(expect.objectContaining({ roles: ['ADMIN', 'ADULT'] }));
+  });
+
+  it('rejects an empty role name', () => {
+    expect(
+      MCPOptionsSchema.safeParse({ type: 'sse', url: 'http://x.example.com/sse', roles: [''] })
+        .success,
+    ).toBe(false);
+  });
+
+  it('never takes roles from user input', () => {
+    const parsed = MCPServerUserInputSchema.parse({
+      type: 'streamable-http',
+      url: 'https://tools.example.com/mcp',
+      roles: ['ADMIN'],
+    });
+    expect(parsed).not.toHaveProperty('roles');
+    expect(MCP_USER_INPUT_FIELDS.has('roles')).toBe(false);
+  });
+
+  it.each([
+    ['no roles list', {}, 'USER', true],
+    ['a listed role', { roles: ['ADMIN', 'ADULT'] }, 'ADULT', true],
+    ['an unlisted role', { roles: ['ADMIN', 'ADULT'] }, 'USER', false],
+    ['an unknown role', { roles: ['ADMIN'] }, undefined, false],
+    ['an empty list', { roles: [] }, 'ADMIN', false],
+  ])('admits %s as expected', (_label, config, role, admitted) => {
+    expect(isMCPServerAllowedForRole(config, role)).toBe(admitted);
   });
 });

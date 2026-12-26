@@ -155,7 +155,7 @@ it.each([
   ['edit', translation.com_ui_edit, '{"query":"updated"}', 'editedArguments'],
 ] as const)('submits the existing tool card %s decision', async (decision, label, text, field) => {
   mount(tools());
-  expect(screen.getByText('search')).toBeInTheDocument();
+  expect(screen.getByText('Search')).toBeInTheDocument();
   await userEvent.click(screen.getByRole('button', { name: label }));
   if (text)
     fireEvent.change(screen.getByRole('textbox', { name: label }), { target: { value: text } });
