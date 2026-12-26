@@ -1,6 +1,6 @@
 import { test, expect, request as pwRequest } from '@playwright/test';
 import type { APIRequestContext, Page } from '@playwright/test';
-import { MOCK_URL, apiAs, close, open, startChat } from './helpers';
+import { MOCK_URL, apiAs, close, open, openMenuPanel, startChat } from './helpers';
 
 /**
  * A server whose `roles` leaves a role out (`home`: ADMIN and ADULT) is absent for that role from
@@ -54,7 +54,7 @@ async function listed(api: APIRequestContext): Promise<{ servers: string; tools:
 
 /** The servers the MCP panel lists, each row's text starting with the server's title. */
 async function panelServers(page: Page): Promise<string[]> {
-  await page.getByRole('button', { name: 'MCP Settings' }).click();
+  await openMenuPanel(page, 'mcp-builder');
   const list = page.getByRole('list', { name: 'MCP Servers' });
   await expect(list.getByRole('listitem').filter({ hasText: /^CAD$/ })).toBeVisible({
     timeout: 20_000,
