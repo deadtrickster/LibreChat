@@ -108,7 +108,7 @@ async function openSidebar(page: Page) {
       .isVisible()
       .catch(() => false))
   ) {
-    await choosePanel(page, 'conversations', 'Chat History');
+    await choosePanel(page, 'conversations', 'Chats');
   }
   await expect(filter.first()).toBeVisible();
   await settle(page);

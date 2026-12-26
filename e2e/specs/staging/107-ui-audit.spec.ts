@@ -273,7 +273,7 @@ async function openSidebar(page: Page) {
       .catch(() => false))
   ) {
     await switcher.first().click();
-    await page.getByText('Chat History', { exact: true }).last().click();
+    await page.getByText('Chats', { exact: true }).last().click();
     await page.waitForTimeout(400);
   }
   await parkPointer(page);

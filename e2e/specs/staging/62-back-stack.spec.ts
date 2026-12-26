@@ -80,7 +80,7 @@ test('back on a phone closes what is open, then walks only the screens the perso
     await openDrawer(page);
     await switchPanel(page, 'Sessions');
     await expect(page.getByTestId('letibot-sessions-panel')).toBeVisible();
-    await switchPanel(page, 'Chat History');
+    await switchPanel(page, 'Chats');
     expect(await depth(page)).toBe(start);
     expect(await back(page)).toBe('closed');
     await expect(drawerClose(page)).toBeHidden();

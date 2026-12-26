@@ -84,7 +84,7 @@ async function openSidebar(page: Page) {
   }
   const shownFilter = page.locator('nav:not([aria-hidden="true"])').getByTestId('chat-filter-menu');
   if (!(await shownFilter.isVisible())) {
-    await choosePanel(page, 'conversations', 'Chat History');
+    await choosePanel(page, 'conversations', 'Chats');
   }
   await expect(shownFilter).toBeVisible();
 }
