@@ -197,9 +197,11 @@ export default function ProposalCard({ text, meta }: ProposalCardProps) {
     [done, cancel],
   );
 
+  /* The body reads at the chat's own text size, as a fenced block beside it does. */
   const bodyClass = cn(
-    'm-0 max-h-[60vh] overflow-auto px-3 py-2 text-sm leading-relaxed text-text-primary',
-    code ? 'font-mono text-1xs' : 'font-sans',
+    'm-0 max-h-[60vh] overflow-auto px-3 py-2 leading-relaxed text-text-primary',
+    'text-[length:var(--markdown-font-size,var(--font-size-base,1rem))]',
+    code ? 'font-mono' : 'font-sans',
     kind === 'config' ? 'whitespace-pre' : 'whitespace-pre-wrap break-words',
   );
 
