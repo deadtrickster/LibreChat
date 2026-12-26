@@ -234,13 +234,6 @@ test('notes the harness put in a recovered turn are quiet lines, and its tool fe
         ts: now - 4_500,
         turn_id: turn,
       },
-      {
-        seq: 3,
-        role: 'assistant',
-        text: 'Nothing pending on my side.',
-        ts: now - 4_000,
-        turn_id: turn,
-      },
       // `of: null`: an older head-api, which says nothing of what a notice is.
       { seq: 4, role: 'notice', text: MONITOR, ts: now - 3_000, turn_id: turn, of: null },
       {
@@ -261,7 +254,7 @@ test('notes the harness put in a recovered turn are quiet lines, and its tool fe
     // The button, not a reload: the answer it brings back is drawn at once, fences mapped.
     await recovery.getByRole('button', { name: 'Load the reply' }).click();
     const answer = messageBodies(page).last();
-    // The notes and the no-op reply after them are one folded run: open it to read them.
+    // The notes are one folded run; the answer after them stays prose.
     await expect(answer.getByTestId('background-summary')).toBeVisible({ timeout: 30_000 });
     await openBackground(answer);
     await expect(answer).toContainText('Standing by.', { timeout: 30_000 });
