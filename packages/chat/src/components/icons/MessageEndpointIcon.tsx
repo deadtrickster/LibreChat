@@ -1,7 +1,13 @@
 import { memo, useMemo } from 'react';
-import { Feather } from 'lucide-react';
 import { EModelEndpoint } from 'librechat-data-provider';
-import { cn, pxToRem, useImageLoad, TooltipAnchor, ProviderAvatar } from '@librechat/client';
+import {
+  cn,
+  pxToRem,
+  useImageLoad,
+  TooltipAnchor,
+  LetichatMark,
+  ProviderAvatar,
+} from '@librechat/client';
 import type { NamedExoticComponent, ReactNode } from 'react';
 import type { IconProps } from './types';
 import { resolveProviderIcon, resolveFallbackProvider } from '../../core/icons';
@@ -67,7 +73,7 @@ function MessageEndpointIconBody(props: IconProps): ReactNode {
           className="avatar-stroke flex h-full w-full items-center justify-center overflow-hidden rounded-full"
           aria-hidden="true"
         >
-          <Feather className="text-text-tertiary h-2/3 w-2/3" aria-hidden="true" />
+          <LetichatMark className="text-text-tertiary h-2/3 w-2/3" aria-hidden="true" />
         </div>
       </div>
     );

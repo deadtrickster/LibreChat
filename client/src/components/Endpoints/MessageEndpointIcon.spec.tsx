@@ -127,6 +127,18 @@ describe('MessageEndpointIcon', () => {
     expect(screen.getByRole('img', { name: 'OpenRouter' })).toBeInTheDocument();
   });
 
+  it('draws the letichat mark for an agent without an avatar', () => {
+    render(
+      <MessageEndpointIcon
+        endpoint={EModelEndpoint.agents}
+        agentName="Helper"
+        isCreatedByUser={false}
+      />,
+    );
+
+    expect(screen.getByTestId('letichat-mark')).toBeInTheDocument();
+  });
+
   it('labels a Gemma model as Gemma', () => {
     render(
       <MessageEndpointIcon
