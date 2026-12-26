@@ -1,6 +1,6 @@
 /* The diff card lives in the chat package; this path stays for client importers. */
 export {
-  default,
+  FileDiff as default,
   COLLAPSED_LINES,
   editCounts,
   fileDiffFromContract,

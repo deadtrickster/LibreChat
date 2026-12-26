@@ -128,12 +128,9 @@ export default function FallbackSwitchActions({ text }: { text: string }) {
         } else {
           delete next.spec;
         }
-        /* A chat that ran an agent or an assistant leaves it: the fallback is a plain model. */
+        /* A chat that ran an agent leaves it: the fallback is a plain model. */
         if (prev.agent_id != null) {
           delete next.agent_id;
-        }
-        if (prev.assistant_id != null) {
-          delete next.assistant_id;
         }
         return next;
       });

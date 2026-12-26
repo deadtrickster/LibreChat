@@ -983,7 +983,7 @@ export default function CadCard({ modelId, version, conversationId }: CadCardPro
               if (groups.length === 0) {
                 return (
                   <p className="text-text-secondary" data-testid="cad-sheet-empty">
-                    {localize('com_ui_cad_edge_group_other', { 0: '0' })}
+                    {localize('com_ui_cad_edge_group_rest', { 0: '0' })}
                   </p>
                 );
               }

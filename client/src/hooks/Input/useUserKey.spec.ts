@@ -20,9 +20,10 @@ jest.mock('librechat-data-provider/react-query', () => ({
   useUpdateUserKeysMutation: () => ({ mutateAsync: jest.fn(), isLoading: false }),
 }));
 
-it('preserves draft composition after OpenAI reports no stored key', () => {
+/* No stored key is not a key that never expires: the composer asks for one before sending. */
+it('asks for a key after OpenAI reports no stored key', () => {
   const { result } = renderHook(useRequiresKey);
-  expect(result.current.requiresKey).toBe(false);
+  expect(result.current.requiresKey).toBe(true);
 });
 
 it.each([

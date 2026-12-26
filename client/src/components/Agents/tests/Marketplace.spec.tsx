@@ -6,6 +6,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { MemoryRouter, Routes, Route, useLocation, useNavigate } from 'react-router-dom';
 import type t from 'librechat-data-provider';
 import Marketplace from '../Marketplace';
+import { DEFAULT_APP_TITLE } from '~/utils/documentTitle';
 
 const mockCategories = [
   { value: 'promoted', label: 'com_agents_top_picks' },
@@ -183,7 +184,7 @@ describe('Marketplace controls and agent results', () => {
 
   it.each([
     ['Acme', 'Acme'],
-    ['', 'LibreChat'],
+    ['', DEFAULT_APP_TITLE],
   ])('sets the Marketplace tab title when the app title is "%s"', async (configured, expected) => {
     const previous = document.title;
     mockAppTitle = configured;

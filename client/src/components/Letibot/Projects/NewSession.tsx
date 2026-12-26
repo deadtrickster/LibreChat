@@ -272,7 +272,7 @@ export default function NewSession({
                 {localize(
                   choice === 'project'
                     ? 'com_ui_letibot_projects_folder_project'
-                    : 'com_ui_letibot_projects_folder_other',
+                    : 'com_ui_letibot_projects_folder_custom',
                 )}
               </span>
             </label>
@@ -289,7 +289,7 @@ export default function NewSession({
         ) : (
           <div className="mt-1 space-y-1">
             <label htmlFor={`${id}-other`} className={LABEL}>
-              {localize('com_ui_letibot_projects_folder_other_label', { box })}
+              {localize('com_ui_letibot_projects_folder_custom_label', { box })}
             </label>
             <input
               id={`${id}-other`}

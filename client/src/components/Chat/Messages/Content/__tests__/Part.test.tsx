@@ -68,16 +68,16 @@ describe('the app’s part renderers, over the chat package’s', () => {
     expect(screen.getByTestId('error-message')).toHaveTextContent('worse');
   });
 
-  it('claims a paused question for the package’s ask card', () => {
+  /* The question is answered from the card dock; the transcript keeps a card line for it. */
+  it('draws a paused question as the card line, not the package’s ask card', () => {
     draw(
       asPart({
         type: 'ask_user_question',
-        ask_user_question: { actionId: 'action-1', question: 'Which?' },
+        ask_user_question: { actionId: 'action-1', question: { question: 'Which?' } },
       }),
     );
-    const card = screen.getByTestId('ask-user-question');
-    expect(card).toHaveAttribute('data-action-id', 'action-1');
-    expect(card).toHaveTextContent('Which?');
+    expect(screen.queryByTestId('ask-user-question')).not.toBeInTheDocument();
+    expect(screen.getByTestId('card-text')).toHaveTextContent('Which?');
   });
 
   it('draws a subagent call and a web search with the package’s cards', () => {
@@ -88,10 +88,11 @@ describe('the app’s part renderers, over the chat package’s', () => {
     expect(screen.getByTestId('web-search')).toBeInTheDocument();
   });
 
-  it('puts approval controls under any tool call that is paused with nothing to show yet', () => {
+  /* Approvals are answered from the card dock, so a paused call draws no inline controls. */
+  it('leaves a paused tool call its own card and no inline approval controls', () => {
     draw(call(Tools.web_search, { output: '', approval: { actionId: 'a1' } }));
     expect(screen.getByTestId('web-search')).toBeInTheDocument();
-    expect(screen.getByTestId('tool-approval')).toHaveAttribute('data-tool-call-id', 'call_1');
+    expect(screen.queryByTestId('tool-approval')).not.toBeInTheDocument();
   });
 
   it('shows no approval controls once the call has output, or when it never paused', () => {

@@ -395,7 +395,8 @@ describe('model selector trigger bounds and resolution', () => {
     expect(wrapper).toHaveClass('max-w-[60vw]', 'sm:max-w-xs');
     expect(wrapper).not.toHaveClass('sm:min-w-[8.5rem]');
     expect(screen.queryByTestId('model-selector-skeleton')).not.toBeInTheDocument();
-    expect(trigger.querySelector('div.size-5.shrink-0')).not.toBeNull();
+    /* A new chat's landing shows the model's mark already; the trigger leaves it out. */
+    expect(trigger.querySelector('div.size-5.shrink-0')).toBeNull();
 
     const label = screen.getByText('claude-sonnet-4-5');
     expect(label).toHaveAttribute('dir', 'auto');

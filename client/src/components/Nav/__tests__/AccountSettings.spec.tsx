@@ -26,6 +26,7 @@ jest.mock('~/hooks/AuthContext', () => ({
 }));
 jest.mock('~/data-provider', () => ({
   useGetStartupConfig: () => mockStartup,
+  useSocialEnabled: () => false,
 }));
 jest.mock('librechat-data-provider', () => ({
   ...jest.requireActual('librechat-data-provider'),

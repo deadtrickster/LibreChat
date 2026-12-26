@@ -36,8 +36,6 @@ import { appSideChatHost } from '~/Providers/SideChatHostContext';
 import { artifactsUndocked } from '~/components/Artifacts/state';
 import { SessionDrawerPanel, LetibotDrawerSheetHost } from '~/components/Letibot/SessionDrawer';
 import { useLetibotDrawer } from '~/components/Letibot/drawerState';
-import useScaledMaxWidth from '~/hooks/useScaledMaxWidth';
-import { ARTIFACTS_SHEET_MAX_WIDTH } from '~/utils/breakpoints';
 import { EditorProvider, ArtifactsProvider } from '~/Providers';
 import { ARTIFACTS_SHEET_MAX_WIDTH } from '~/utils/breakpoints';
 import { SessionRailLayout } from '~/components/Chat/Session';

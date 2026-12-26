@@ -1,8 +1,17 @@
 import React from 'react';
-import { render, screen, fireEvent } from '@testing-library/react';
+import { render as rtlRender, screen, fireEvent } from '@testing-library/react';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import type { TMessage } from 'librechat-data-provider';
 import { MediaGalleryProvider } from '~/Providers/MediaGalleryContext';
 import Image, { _resetImageCaches } from '../Image';
+
+const idleQueries = new QueryClient({ defaultOptions: { queries: { enabled: false } } });
+const render = (ui: React.ReactElement) =>
+  rtlRender(ui, {
+    wrapper: ({ children }) => (
+      <QueryClientProvider client={idleQueries}>{children}</QueryClientProvider>
+    ),
+  });
 
 jest.mock('~/utils', () => ({
   cn: (...classes: (string | boolean | undefined | null)[]) =>
@@ -21,9 +30,18 @@ jest.mock('librechat-data-provider', () => ({
 }));
 
 jest.mock('@librechat/client', () => ({
+  ...jest.requireActual('@librechat/client'),
+  useLocalize: () => (key: string, values?: Record<string, string>) =>
+    key === 'com_ui_view_image_in_dialog' ? `View ${values?.[0]} in dialog` : key,
   Skeleton: ({ className, ...props }: React.HTMLAttributes<HTMLDivElement>) => (
     <div data-testid="skeleton" className={className} {...props} />
   ),
+}));
+
+/* The gallery belongs to a picture in a chat; elsewhere the package image draws it. */
+jest.mock('~/selection/store', () => ({
+  ...jest.requireActual('~/selection/store'),
+  isRouted: () => true,
 }));
 
 jest.mock('@librechat/chat/components', () => ({

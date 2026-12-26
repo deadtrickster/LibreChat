@@ -71,7 +71,6 @@ export function searchableModelName(
     ? projectHandle(model, projects.byModel[model])
     : model;
 }
-}
 
 export function filterItems<
   T extends {

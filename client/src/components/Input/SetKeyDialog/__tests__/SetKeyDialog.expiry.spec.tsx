@@ -1,5 +1,5 @@
 import React from 'react';
-import { fireEvent, render, screen } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { SetKeyDialog } from '..';
 
@@ -92,15 +92,15 @@ describe('Set API key dialog expiry', () => {
     expect(screen.getByLabelText('expiry')).toHaveValue('never');
   });
 
-  it('saves the key without an expiry when the default is left alone', () => {
+  it('saves the key without an expiry when the default is left alone', async () => {
     mount();
     fireEvent.change(screen.getByTestId('input-anthropic'), { target: { value: 'sk-test' } });
     fireEvent.click(screen.getByRole('button', { name: 'com_ui_submit' }));
 
-    expect(mockSaveUserKey).toHaveBeenCalledWith('sk-test', null);
+    await waitFor(() => expect(mockSaveUserKey).toHaveBeenCalledWith('sk-test', null));
   });
 
-  it('saves the expiry the user picked from the dropdown', () => {
+  it('saves the expiry the user picked from the dropdown', async () => {
     const now = 1_750_000_000_000;
     jest.spyOn(Date, 'now').mockReturnValue(now);
     mount();
@@ -108,6 +108,8 @@ describe('Set API key dialog expiry', () => {
     fireEvent.change(screen.getByLabelText('expiry'), { target: { value: 'in 30 minutes' } });
     fireEvent.click(screen.getByRole('button', { name: 'com_ui_submit' }));
 
-    expect(mockSaveUserKey).toHaveBeenCalledWith('sk-test', now + 30 * 60 * 1000);
+    await waitFor(() =>
+      expect(mockSaveUserKey).toHaveBeenCalledWith('sk-test', now + 30 * 60 * 1000),
+    );
   });
 });

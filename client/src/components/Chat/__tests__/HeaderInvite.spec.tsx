@@ -23,6 +23,7 @@ jest.mock('~/hooks', () => ({
   useHasAccess: () => mockHasAccess.current,
   useNewConvo: () => ({ newConversation: jest.fn() }),
   useNavigateToConvo: () => ({ navigateToConvo: jest.fn() }),
+  useProjectsAccess: () => ({ loaded: true, canUse: false, canCreate: false, canShareChats: false }),
 }));
 jest.mock('~/Providers', () => ({
   useChatContext: () => ({ setConversation: jest.fn(), conversation: mockConversation }),
@@ -40,6 +41,7 @@ jest.mock('recoil', () => ({
   useRecoilValue: () => mockConversation,
 }));
 jest.mock('~/data-provider', () => ({
+  useGetStartupConfig: () => ({ data: undefined }),
   useUpdateConversationSettingsMutation: () => ({ mutate: jest.fn(), isLoading: false }),
   useGetConvoIdQuery: () => ({ data: undefined }),
   useActiveJobs: () => ({ data: { activeJobIds: [] } }),

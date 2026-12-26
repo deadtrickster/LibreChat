@@ -312,3 +312,5 @@ describe('service worker reminder buttons', () => {
     expect(openWindow).not.toHaveBeenCalled();
   });
 });
+
+export {};

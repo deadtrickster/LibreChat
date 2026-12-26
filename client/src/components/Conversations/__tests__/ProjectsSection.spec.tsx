@@ -23,6 +23,7 @@ jest.mock('~/data-provider', () => {
     useUpdateProjectMutation: jest.requireActual('~/data-provider/Projects/mutations')
       .useUpdateProjectMutation,
     useActiveJobs: () => ({ data: undefined }),
+    useGetEndpointsQuery: () => ({ data: {} }),
     useProjectsInfiniteQuery: () => ({
       data: {
         pages: [{ projects: mockListed.current, shared: mockShared.current, nextCursor: null }],

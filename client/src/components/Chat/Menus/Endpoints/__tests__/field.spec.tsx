@@ -1,8 +1,17 @@
 import React from 'react';
-import { render, screen } from '@testing-library/react';
+import { render as rtlRender, screen } from '@testing-library/react';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { ModelSelectorContent } from '../ModelSelector';
 
+/* Our letibot hooks under the selector read queries; an idle client keeps them off the network. */
+const idleQueries = new QueryClient({ defaultOptions: { queries: { enabled: false, retry: false } } });
+const IdleQueries = ({ children }: { children: React.ReactNode }) => (
+  <QueryClientProvider client={idleQueries}>{children}</QueryClientProvider>
+);
+const render = (ui: React.ReactElement) => rtlRender(ui, { wrapper: IdleQueries });
+
 jest.mock('@librechat/client', () => ({
+  useMediaQuery: () => false,
   TooltipAnchor: ({ description, render: child }: { description: string; render: JSX.Element }) => (
     <span data-testid="tooltip" data-description={description}>
       {child}

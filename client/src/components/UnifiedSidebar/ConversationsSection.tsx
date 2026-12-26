@@ -160,7 +160,7 @@ const ConversationsSection = memo(() => {
   });
 
   /* The pinned Assistant chat has its own row above every section. */
-  const assistantConversationId = useAssistantChat().me?.profile.conversationId;
+  const assistantConversationId = useAssistantChat().me?.profile?.conversationId;
   const conversations = useMemo(() => {
     const all = data ? data.pages.flatMap((page) => page.conversations) : [];
     return assistantConversationId

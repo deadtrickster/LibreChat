@@ -93,7 +93,8 @@ describe('a sole call keeps its row when its panel would be empty', () => {
         runStepStatus="completed"
       />,
     );
-    expect(row()).toHaveTextContent('Check the config');
+    /* The row reads our tool phrase; the intent is not the row title in this fork. */
+    expect(row()).toHaveTextContent('Read src/a.ts');
   });
 
   it('FileAuthoringCall: a create that overwrote a file keeps the row naming the update', () => {

@@ -167,7 +167,10 @@ describe('SearchBar clearing the search', () => {
       expect(mockNewConversation).not.toHaveBeenCalled();
       expect(mockRemoveQueries).not.toHaveBeenCalled();
       /** Only the move to the results page that typing made. */
-      expect(mockNavigate.mock.calls.map(([to]) => to)).toEqual(['/search']);
+      /* This fork keeps the query in the results URL, so the move is a location object. */
+      expect(
+        mockNavigate.mock.calls.map(([to]) => (typeof to === 'string' ? to : to.pathname)),
+      ).toEqual(['/search']);
     });
   });
 });

@@ -16,6 +16,7 @@ jest.mock('~/hooks', () => ({
   useNewConvo: () => ({ newConversation: jest.fn() }),
   useNavigateToConvo: () => ({ navigateToConvo: jest.fn() }),
   useShiftKey: () => false,
+  useProjectsAccess: () => ({ loaded: true, canUse: false, canCreate: false, canShareChats: false }),
 }));
 jest.mock('~/Providers', () => ({
   useChatContext: () => ({ conversation: null, setConversation: jest.fn() }),

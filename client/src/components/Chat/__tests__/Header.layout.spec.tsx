@@ -25,6 +25,8 @@ jest.mock('@librechat/client', () => ({
   useRemScale: () => mockRemScale.current,
 }));
 jest.mock('~/hooks/Generic/useElementWidth', () => () => mockHeaderWidth.current);
+jest.mock('../Handoff/action', () => ({ useHandoffAction: () => undefined }));
+jest.mock('~/hooks/AuthContext', () => ({ useAuthContext: () => ({ user: undefined }) }));
 jest.mock('~/hooks/Nav/useDrawerViewport', () => () => mockSmallScreen.current);
 jest.mock('~/hooks', () => ({ useHasAccess: () => true }));
 jest.mock('../ToolVerbosity', () => ({

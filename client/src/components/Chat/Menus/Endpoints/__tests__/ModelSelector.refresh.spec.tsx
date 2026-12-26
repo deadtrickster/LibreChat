@@ -11,6 +11,7 @@ jest.mock('librechat-data-provider', () => {
 
 jest.mock('@librechat/client', () => ({
   TooltipAnchor: ({ render: element }: { render: React.ReactNode }) => element,
+  Skeleton: (props: Record<string, unknown>) => <span {...props} />,
   useMediaQuery: () => false,
 }));
 
@@ -30,6 +31,9 @@ jest.mock('~/hooks/useCatalogWarmup', () => ({
 jest.mock('~/data-provider', () => ({
   refreshEndpointModels: jest.requireActual('~/data-provider/Endpoints/refreshModels')
     .refreshEndpointModels,
+  /* Settled queries: the selector waits on neither. */
+  useGetStartupConfig: () => ({ data: undefined, isLoading: false, failureCount: 0 }),
+  useGetEndpointsQuery: () => ({ data: undefined, isLoading: false, failureCount: 0 }),
 }));
 
 jest.mock('../components', () => ({

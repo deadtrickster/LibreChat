@@ -36,12 +36,11 @@ type ProjectsResult = {
   isSuccess: boolean;
   isError?: boolean;
 };
-const mockUseProjectsInfiniteQuery = jest.fn(
-  (): ProjectsResult => ({
-    data: { pages: [{ projects: [], nextCursor: null }], pageParams: [undefined] },
-    isSuccess: true,
-  }),
-);
+const noProjects = (): ProjectsResult => ({
+  data: { pages: [{ projects: [], nextCursor: null }], pageParams: [undefined] },
+  isSuccess: true,
+});
+const mockUseProjectsInfiniteQuery = jest.fn(noProjects);
 /** What the chats list asks the server for, captured per render. */
 const mockListParams = jest.fn();
 const mockSetChatsExpanded = jest.fn();
@@ -429,7 +428,7 @@ describe('ConversationsSection empty Chats wording', () => {
    *  chats to their projects. */
   beforeEach(() => {
     mockConversationsRender.mockClear();
-    mockUseProjectsInfiniteQuery.mockReset();
+    mockUseProjectsInfiniteQuery.mockReset().mockImplementation(noProjects);
     act(() => getDefaultStore().set(showProjectChatsAtom, false));
   });
 
@@ -755,7 +754,7 @@ describe('ConversationsSection desktop search and projects loading stability', (
         | undefined;
       expect(lastCall?.isProjectsPending).toBe(true);
     } finally {
-      mockUseProjectsInfiniteQuery.mockReset();
+      mockUseProjectsInfiniteQuery.mockReset().mockImplementation(noProjects);
     }
   });
 
@@ -779,7 +778,7 @@ describe('ConversationsSection desktop search and projects loading stability', (
       expect(lastCall?.isProjectsPending).toBe(false);
     } finally {
       mockProjectsAccess.current = prevAccess;
-      mockUseProjectsInfiniteQuery.mockReset();
+      mockUseProjectsInfiniteQuery.mockReset().mockImplementation(noProjects);
     }
   });
 });

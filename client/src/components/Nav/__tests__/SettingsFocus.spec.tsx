@@ -6,6 +6,9 @@ import Settings from '../Settings';
 /** The menu item that opens Settings is gone by the time the dialog closes, so focus has to go to
  *  the account button instead of falling to the page. */
 describe('focus after Settings closes', () => {
+  /* `?settings=<tab>` reopens Settings on mount; each case starts from a clean address. */
+  beforeEach(() => window.history.replaceState(null, '', '/'));
+
   it.each([
     ['Escape', () => userEvent.keyboard('{Escape}')],
     [

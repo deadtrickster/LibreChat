@@ -76,3 +76,5 @@ describe('service worker offline fallback', () => {
     expect(asset.answer()).toBeNull();
   });
 });
+
+export {};

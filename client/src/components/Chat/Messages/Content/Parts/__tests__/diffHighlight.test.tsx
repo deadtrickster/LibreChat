@@ -2,6 +2,7 @@ import React from 'react';
 import { lowlight } from 'lowlight';
 import { cleanup, render, screen, waitFor, within } from '@testing-library/react';
 import FileDiff from '../FileDiff';
+import { DiffWorkspaceContext } from '../DiffWorkspace';
 import {
   displayPath,
   highlightHunks,
@@ -11,9 +12,11 @@ import {
 } from '../diffHighlight';
 import type { HastNode } from '../diffHighlight';
 
-jest.mock('../DiffWorkspace', () => ({
-  useDiffWorkspace: () => '/home/alex/projects/app',
-}));
+/* The card lives in the chat package and reads its worktree from the shared context. */
+const renderCard = (ui: React.ReactElement) =>
+  render(
+    <DiffWorkspaceContext.Provider value="/home/alex/projects/app">{ui}</DiffWorkspaceContext.Provider>,
+  );
 
 afterEach(cleanup);
 
@@ -113,7 +116,7 @@ describe('the diff card', () => {
   const edit = (path: string) => ({ path, created: true, truncated: false, hunks: [hunk] });
 
   test('shows the worktree-relative path, the full one in its title, and highlights by extension', async () => {
-    render(<FileDiff edit={edit('/home/alex/projects/app/src/a.js')} />);
+    renderCard(<FileDiff edit={edit('/home/alex/projects/app/src/a.js')} />);
     expect(screen.getByTestId('file-diff-path')).toHaveTextContent('src/a.js');
     expect(screen.getByTestId('file-diff-header')).toHaveAttribute(
       'title',
@@ -128,7 +131,7 @@ describe('the diff card', () => {
   });
 
   test('a file outside the worktree is shown short and marked', () => {
-    render(<FileDiff edit={edit('/home/alex/.cache/s-1/tmp/spill/touch-debug.js')} />);
+    renderCard(<FileDiff edit={edit('/home/alex/.cache/s-1/tmp/spill/touch-debug.js')} />);
     const header = screen.getByTestId('file-diff-header');
     expect(within(header).getByTestId('file-diff-path')).toHaveTextContent('spill/touch-debug.js');
     expect(within(header).getByTestId('file-diff-outside')).toBeInTheDocument();
