@@ -3334,8 +3334,8 @@ const FEATURES: Feature[] = [
       }),
     arrange: async (page) => {
       const short = await page.evaluate(() => window.matchMedia('(max-height: 500px)').matches);
-      /* The stored failure is the reply's error card. */
-      const stored = page.locator('[data-testid="message-body"] [role="alert"]').last();
+      /* A letibot reply's stored failure is the inline notice, the same box as the pinned one. */
+      const stored = page.locator('[data-testid="notice"][data-placement="inline"]').last();
       await expect(stored).toBeVisible();
       await expect(pinnedNotice(page)).toBeVisible();
       const bar = page.getByTestId('letibot-status-bar');
@@ -3358,13 +3358,12 @@ const FEATURES: Feature[] = [
             }
             /* On a short screen the pinned notice is one item of the dock's row, inside the edges. */
             const notice = short
-              ? b[0] >= c[0] - 1 && b[1] <= c[1] + 1
-              : Math.abs(c[0] - b[0]) <= 1 && Math.abs(c[1] - b[1]) <= 1;
-            /* The error card starts at the column's edge and may stop short of its end. */
-            return notice && Math.abs(a[0] - c[0]) <= 1 && a[1] <= c[1] + 1;
+              ? b[0] >= a[0] - 1 && b[1] <= a[1] + 1
+              : Math.abs(a[0] - b[0]) <= 1 && Math.abs(a[1] - b[1]) <= 1;
+            return notice && Math.abs(a[0] - c[0]) <= 1 && Math.abs(a[1] - c[1]) <= 1;
           },
           {
-            message: `the three boxes keep to the message column's edges: ${JSON.stringify(await edges())}`,
+            message: `the three boxes share the message column's edges: ${JSON.stringify(await edges())}`,
           },
         )
         .toBe(true);
