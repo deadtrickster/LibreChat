@@ -178,6 +178,8 @@ describe('people and agents', () => {
   test('a reply quotes the first words of its root, without markup or pictures', () => {
     expect(snippet('**the gate** is `green`\n![a](blob:x)')).toBe('the gate is green');
     expect(snippet('x'.repeat(100), 10)).toHaveLength(10);
+    expect(snippet('Run it with\n```bash\nnpm run e2e\n```')).toBe('Run it with npm run e2e');
+    expect(snippet('see [the report](https://x.test/r)')).toBe('see the report');
   });
 });
 

@@ -206,6 +206,8 @@ export function recentAuthors(rows: LetibotRoomMessage[], you: string, max = 4):
 export function snippet(text: string, max = 80): string {
   const flat = text
     .replace(/!\[[^\]]*\]\([^)]*\)/g, '')
+    .replace(/\[([^\]]*)\]\([^)]*\)/g, '$1')
+    .replace(/```[^\n`]*\n?/g, ' ')
     .replace(/[`*_>#]/g, '')
     .replace(/\s+/g, ' ')
     .trim();

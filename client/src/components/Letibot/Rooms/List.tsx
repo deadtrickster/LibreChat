@@ -18,6 +18,7 @@ import {
   seatDetail,
   unreadBadge,
 } from './model';
+import { snippet } from './timeline';
 
 /** Stands in for the rows on their way: the shape of a row, without its words. */
 export function RoomListSkeleton() {
@@ -204,7 +205,9 @@ function DmRow({ thread, onOpen }: { thread: DmThread; onOpen: (peer: string) =>
           <span className="text-text-primary block truncate text-sm font-medium">
             {thread.peer}
           </span>
-          <span className="text-text-secondary block truncate text-xs">{thread.last.text}</span>
+          <span className="text-text-secondary block truncate text-xs">
+            {snippet(thread.last.text)}
+          </span>
         </span>
         <Badge count={thread.unread} testId="letibot-dm-unread" />
       </button>
