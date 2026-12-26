@@ -345,6 +345,8 @@ export {
   getLoadedRehypeModules,
 } from './react/parts/rehype';
 export type { RehypeModules, RehypePlugins, HighlightOptions } from './react/parts/rehype';
+export { registerHighlightLanguages } from './core/markdown/highlightLanguages';
+export type { HighlightLanguageRegistrar } from './core/markdown/highlightLanguages';
 export { LazyImportProvider, useLazyImport } from './react/lazy';
 export { CodeBlockContext, CodeBlockProvider, useCodeBlockContext } from './react/parts/codeIndex';
 export type { CodeBlockIndex } from './react/parts/codeIndex';

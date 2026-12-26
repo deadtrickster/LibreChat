@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { DEFAULT_CODE_HIGHLIGHT_THROTTLE_MS } from 'librechat-data-provider';
+import { applyHighlightLanguages } from '../../core/markdown/highlightLanguages';
 
 export { normalizeCodeHighlightThrottleMs } from 'librechat-data-provider';
 
@@ -45,7 +46,8 @@ function loadLowlight(): Promise<LowlightModule> {
     return Promise.resolve(lowlightModule);
   }
   if (!lowlightPromise) {
-    lowlightPromise = import('lowlight').then((mod) => {
+    lowlightPromise = import('lowlight').then(async (mod) => {
+      await applyHighlightLanguages(mod.lowlight);
       lowlightModule = mod;
       return mod;
     });

@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import type { FileDiffHunk } from './FileDiff';
+import { applyHighlightLanguages } from '../../core/markdown/highlightLanguages';
 
 type HastNode =
   | { type: 'text'; value: string }
@@ -16,7 +17,8 @@ let loaded: LowlightModule | null = null;
 
 /** The same grammars the code blocks load; the module cache makes it one download. */
 function loadLowlight(): Promise<LowlightModule> {
-  return import('lowlight').then((mod) => {
+  return import('lowlight').then(async (mod) => {
+    await applyHighlightLanguages(mod.lowlight);
     loaded = mod;
     return mod;
   });

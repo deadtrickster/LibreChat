@@ -3,6 +3,7 @@ import type rehypeHighlight from 'rehype-highlight';
 import type rehypeKatex from 'rehype-katex';
 import type { LazyImport } from '../lazy';
 import { langSubset } from '../../core/markdown/languages';
+import { applyHighlightLanguages } from '../../core/markdown/highlightLanguages';
 import { useLazyImport } from '../lazy';
 
 /** The two plugins as their packages type them, which is against the `unified` each was published
@@ -80,7 +81,9 @@ function loadHighlightModule(lazy: LazyImport): Promise<typeof rehypeHighlight> 
     return Promise.resolve(loadedHighlight);
   }
   pendingHighlight ??= lazy(() => import('rehype-highlight'))
-    .then((highlight) => {
+    .then(async (highlight) => {
+      /* rehype-highlight highlights with the shared lowlight, so host grammars go there first. */
+      await applyHighlightLanguages((await import('lowlight')).lowlight);
       loadedHighlight = highlight.default;
       return loadedHighlight;
     })
