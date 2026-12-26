@@ -150,7 +150,7 @@ describe('ToolCall', () => {
             />,
           );
         });
-        expect(screen.getByTestId('progress-text')).toHaveTextContent('Ran testFunction');
+        expect(screen.getByTestId('progress-text')).toHaveTextContent('Used testFunction');
       },
     );
     it('keeps a genuinely cancelled client call cancelled', async () => {
@@ -1076,7 +1076,7 @@ describe('a host body for the expanded card', () => {
       'run_select_query|{ "query": "SELECT 1" }|[1]',
     );
     expect(screen.queryByTestId('tool-call-info')).not.toBeInTheDocument();
-    expect(screen.getByTestId('progress-text')).toHaveTextContent('Ran run_select_query');
+    expect(screen.getByTestId('progress-text')).toHaveTextContent('Used Run Select Query');
   });
 
   it('finds a body by server, and tells it the name without the server', () => {

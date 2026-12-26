@@ -164,7 +164,7 @@ function firstString(source: Record<string, unknown>, keys: readonly string[]): 
   return '';
 }
 
-/** `text` cut to `limit` characters, with an ellipsis when it had to be cut. */
+/** `text` cut to `limit` characters, ending in "…" when it had to be cut. */
 function clip(text: string, limit: number): string {
   return text.length <= limit ? text : `${text.slice(0, Math.max(0, limit - 1)).trimEnd()}…`;
 }

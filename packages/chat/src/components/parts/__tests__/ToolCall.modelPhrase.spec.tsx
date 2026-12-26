@@ -15,6 +15,22 @@ import { MessagePartsHostProvider } from '../../../react/host';
 import { ToolPhraseLoaderContext } from '../../../react/parts/phrase';
 import ToolCall from '../ToolCall';
 
+/* Hoisted with the mock below: the line shows the sentence for the row's phase. */
+function mockProgress(props: Record<string, unknown>): React.ReactElement {
+  const { finishedText, inProgressText, phase } = props as {
+    finishedText?: string;
+    inProgressText?: string;
+    phase?: string;
+  };
+  return (
+    <div data-testid="progress-text">{phase === 'running' ? inProgressText : finishedText}</div>
+  );
+}
+jest.mock('../ProgressText', () => ({
+  __esModule: true,
+  default: (props: Record<string, unknown>) => mockProgress(props),
+}));
+
 jest.mock('@librechat/client', () => {
   const actual = jest.requireActual('@librechat/client') as Record<string, unknown>;
   const { translate: localize } = jest.requireActual(
@@ -32,12 +48,6 @@ const chrome: ToolCallChrome = {
   bindActionOAuth: jest.fn().mockResolvedValue({ success: true }),
   openUrl: jest.fn(),
   logError: jest.fn(),
-  renderProgress: ({ finishedText, inProgressText, phase }) => (
-    <div data-testid="progress-text">{phase === 'running' ? inProgressText : finishedText}</div>
-  ),
-  renderInfo: () => null,
-  renderIcon: () => null,
-  renderAttachments: () => null,
 };
 
 function renderRow(row: React.ReactElement, loader: ToolPhraseLoader | null) {

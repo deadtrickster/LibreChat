@@ -245,7 +245,7 @@ export type ChatResumeSelection = {
 
 /** Answers a paused generation: tool approval decisions, or an ask-user reply. */
 export type ChatResumeRequest = ChatResumeSelection & { actionId: string } & (
-    | { decisions: Agents.ToolApprovalResolution[] }
+    | { decisions: Agents.ToolApprovalWireResolution[] }
     | { answer?: string; answers?: Record<string, string> }
   );
 

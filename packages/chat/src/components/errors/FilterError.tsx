@@ -4,7 +4,8 @@ import type { ErrorRendererProps } from './parts';
 import { readString } from '../../core/errors';
 import { ErrorWithDetail } from './parts';
 
-/** A turn content protection refused; the server's `message` says why (a matched rule's label, or a protection failure). */
+/** A turn content protection refused; the server's `message` says why (a matched rule's label, or a protection failure).
+ *  It is this app's own rule, so every reader sees what to remove. */
 export default function FilterError({ json }: ErrorRendererProps): ReactNode {
   const localize = useLocalize();
   return (
@@ -12,6 +13,7 @@ export default function FilterError({ json }: ErrorRendererProps): ReactNode {
       headline={localize('com_error_content_filter_block')}
       detail={readString(json, 'message')}
       label={localize('com_error_details_filter')}
+      forEveryone
     />
   );
 }

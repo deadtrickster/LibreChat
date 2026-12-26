@@ -25,7 +25,21 @@ const environment = (overrides: Partial<ErrorEnvironment> = {}): ErrorEnvironmen
   ...overrides,
 });
 
+/* Provider details show to an administrator or a key owner only; these cases read as an admin. */
+const admin: Partial<MessagePartsHost> = {
+  useAgentBuilderAccess: () => ({ canUseBuilder: true, isAdmin: true }),
+};
+
 function draw(node: React.ReactNode, host: Partial<MessagePartsHost> = {}) {
+  return render(
+    <MessagePartsHostProvider host={createMessagePartsHost({ ...admin, ...host })}>
+      {node}
+    </MessagePartsHostProvider>,
+  );
+}
+
+/** No access members: the reader is neither an admin nor a key owner. */
+function drawBare(node: React.ReactNode, host: Partial<MessagePartsHost> = {}) {
   return render(
     <MessagePartsHostProvider host={createMessagePartsHost(host)}>{node}</MessagePartsHostProvider>,
   );
@@ -35,7 +49,7 @@ const text = (payload: Record<string, unknown>) => JSON.stringify(payload);
 
 describe('an error with no host members', () => {
   it('states a key failure in the generic sentence and offers no fix', () => {
-    draw(<ErrorText text={text({ type: ErrorTypes.NO_USER_KEY })} message={row} />);
+    drawBare(<ErrorText text={text({ type: ErrorTypes.NO_USER_KEY })} message={row} />);
 
     expect(screen.getByText('An API key is required to send messages.')).toBeInTheDocument();
     expect(screen.queryByRole('button')).not.toBeInTheDocument();
@@ -43,7 +57,7 @@ describe('an error with no host members', () => {
 
   it('never claims the reader can edit the agent', () => {
     const agent = { id: 'agent_1', provider: 'openAI', model: 'gpt-x', isEditable: true } as Agent;
-    draw(
+    drawBare(
       <ErrorText
         text={text({ type: ErrorTypes.INVALID_AGENT_PROVIDER, info: 'openAI' })}
         message={{ endpoint: EModelEndpoint.agents, model: 'agent_1' }}
@@ -60,7 +74,7 @@ describe('an error with no host members', () => {
   });
 
   it('shows a balance in credits', () => {
-    draw(
+    drawBare(
       <ErrorText
         text={text({ type: ViolationTypes.TOKEN_BALANCE, balance: 1000, tokenCost: 2500 })}
       />,
@@ -74,7 +88,7 @@ describe('an error with no host members', () => {
   });
 
   it('draws the error alone in its alert', () => {
-    draw(<ErrorMessage text={text({ type: ErrorTypes.MODERATION })} message={row} />);
+    drawBare(<ErrorMessage text={text({ type: ErrorTypes.MODERATION })} message={row} />);
 
     const alert = screen.getByRole('alert');
     expect(alert).toHaveTextContent(/./);
@@ -292,16 +306,22 @@ describe('error text', () => {
   it('treats a payload typed with an inherited name as unexplained, not as a card', () => {
     draw(<ErrorText text={text({ type: 'constructor' })} />);
 
-    expect(
-      screen.getByText('This response failed and the provider did not report a reason.'),
-    ).toBeInTheDocument();
+    expect(screen.getByText('This answer failed. Try again.')).toBeInTheDocument();
+  });
+
+  it('keeps the provider’s words from a reader who is neither admin nor key owner', () => {
+    drawBare(
+      <ErrorText text={text({ type: ErrorTypes.INVALID_REQUEST, info: 'line one\nline two' })} />,
+    );
+    expect(screen.queryByRole('button', { name: 'Technical details' })).toBeNull();
+    expect(screen.queryByText(/line one/)).toBeNull();
   });
 
   it('opens a long provider detail on request', () => {
     const detail = 'line one\nline two of the provider body';
     draw(<ErrorText text={text({ type: ErrorTypes.GOOGLE_ERROR, info: detail })} />);
 
-    const disclosure = screen.getByRole('button', { name: 'Provider response' });
+    const disclosure = screen.getByRole('button', { name: 'Technical details' });
     const panel = document.getElementById(disclosure.getAttribute('aria-controls') ?? '');
     expect(disclosure).toHaveAttribute('aria-expanded', 'false');
     expect(panel).toHaveAttribute('data-expanded', 'false');

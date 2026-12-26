@@ -1803,7 +1803,7 @@ export class Chat {
   /** Submits a complete approval batch without resolving its cards before acknowledgement. */
   async submitToolApprovals(
     actionId: string,
-    decisions: Agents.ToolApprovalResolution[],
+    decisions: Agents.ToolApprovalWireResolution[],
   ): Promise<void> {
     const action = this.action;
     if (action?.actionId !== actionId || action.payload.type !== 'tool_approval') {
@@ -1818,7 +1818,14 @@ export class Chat {
       throw new Error('Tool approval decisions do not match the pending action');
     }
     await this.resume(action, { decisions });
-    await this.setMessages((messages) => markApproval(messages, actionId, decisions) ?? messages);
+    /* A typed value resumes its call as an approval; the value itself is never kept. */
+    const marked = decisions.map(
+      (resolution): Agents.ToolApprovalResolution =>
+        resolution.decision === 'value'
+          ? { tool_call_id: resolution.tool_call_id, decision: 'approve' }
+          : resolution,
+    );
+    await this.setMessages((messages) => markApproval(messages, actionId, marked) ?? messages);
   }
 
   /**
@@ -2671,7 +2678,7 @@ export class Chat {
   private async resume(
     action: Agents.PendingAction,
     resolution:
-      | { decisions: Agents.ToolApprovalResolution[] }
+      | { decisions: Agents.ToolApprovalWireResolution[] }
       | { answer?: string; answers?: Record<string, string> },
   ): Promise<void> {
     const { resume } = this.init.transport;

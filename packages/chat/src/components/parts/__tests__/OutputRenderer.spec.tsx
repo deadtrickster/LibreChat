@@ -34,7 +34,7 @@ jest.mock('copy-to-clipboard', () => jest.fn());
 
 beforeAll(initEnglish);
 
-jest.mock('../../Markdown', () => ({
+jest.mock('../../markdown/Markdown', () => ({
   __esModule: true,
   default: ({ content }: { content: string }) => <div data-testid="native-markdown">{content}</div>,
 }));
@@ -180,12 +180,12 @@ describe('OutputRenderer', () => {
       );
       const toggle = screen.getByTestId('tool-output-raw-toggle');
       expect(toggle).toHaveAttribute('aria-pressed', 'false');
-      expect(toggle).toHaveTextContent('com_ui_view_raw');
+      expect(toggle).toHaveTextContent('View raw');
 
       fireEvent.click(toggle);
       expect(screen.queryByTestId('native-markdown')).not.toBeInTheDocument();
       expect(screen.getByTestId('tool-output-raw-toggle')).toHaveAttribute('aria-pressed', 'true');
-      expect(screen.getByTestId('tool-output-raw-toggle')).toHaveTextContent('com_ui_preview');
+      expect(screen.getByTestId('tool-output-raw-toggle')).toHaveTextContent('Preview');
       expect(screen.getByText(/shared-model-viewer/).closest('pre')).toHaveClass('font-mono');
 
       fireEvent.click(screen.getByTestId('tool-output-raw-toggle'));

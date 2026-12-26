@@ -69,7 +69,7 @@ describe('resolveSender', () => {
       letibot: { order: 0, userProvide: true, modelDisplayLabel: 'letibot' },
     };
     const session: TEndpointOption = {
-      endpoint: 'letibot',
+      endpoint: 'letibot' as EModelEndpoint,
       endpointType: EModelEndpoint.custom,
       model: 'artifacts@box1',
     };
@@ -82,7 +82,7 @@ describe('resolveSender', () => {
       head: { order: 0, userProvide: true, letibotPairing: true, modelDisplayLabel: 'Head' },
     };
     const session: TEndpointOption = {
-      endpoint: 'head',
+      endpoint: 'head' as EModelEndpoint,
       endpointType: EModelEndpoint.custom,
       model: 'notes@box1',
       modelLabel: 'A preset label',
@@ -95,7 +95,9 @@ describe('resolveSender', () => {
     const config: TEndpointsConfig = {
       letibot: { order: 0, userProvide: true, modelDisplayLabel: 'letibot' },
     };
-    expect(resolveSender({ endpoint: 'letibot', model: '' }, config, undefined)).toBe('letibot');
+    expect(
+      resolveSender({ endpoint: 'letibot' as EModelEndpoint, model: '' }, config, undefined),
+    ).toBe('letibot');
   });
 
   it('leaves another custom endpoint on the label chain', () => {
@@ -103,7 +105,7 @@ describe('resolveSender', () => {
       together: { order: 0, userProvide: false, modelDisplayLabel: 'Together' },
     };
     const option: TEndpointOption = {
-      endpoint: 'together',
+      endpoint: 'together' as EModelEndpoint,
       endpointType: EModelEndpoint.custom,
       model: 'Qwen/Qwen2.5-72B-Instruct',
     };

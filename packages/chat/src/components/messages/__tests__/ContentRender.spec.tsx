@@ -193,7 +193,7 @@ describe('ContentRender a letibot turn with no parts', () => {
     renderRow({
       ...silent,
       unfinished: true,
-      finish_reason: Constants.TOOL_CALL_LIMIT_FINISH_REASON,
+      finish_reason: Constants.TOOL_CALL_LIMIT_FINISH_REASON as string,
     });
 
     expect(screen.queryByTestId('letibot-no-reply')).toBeNull();

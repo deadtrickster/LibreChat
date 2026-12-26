@@ -95,7 +95,7 @@ describe('ChatPanel', () => {
   it('draws the completed tool call, the reply text and the result table', async () => {
     mount();
     await openGallery();
-    expect(screen.getAllByText('com_ui_completed_function')[0]).toBeVisible();
+    expect(screen.getAllByText(/Used Run Select Query/)[0]).toBeVisible();
     expect(screen.getByText("I'll query last quarter's revenue by region.")).toBeInTheDocument();
     const table = await screen.findByRole('table');
     expect(within(table).getAllByRole('row')).toHaveLength(5);

@@ -559,6 +559,7 @@ function useFallbackSmoothStreaming(): boolean {
   return !useSyncExternalStore(watchReducedMotion, readReducedMotion, readFullMotion);
 }
 
+const noLabelTitles: ToolLabelTitles = {};
 const openUrl: ToolCallChrome['openUrl'] = (url) => {
   window.open(url, '_blank', 'noopener,noreferrer');
 };
@@ -573,6 +574,7 @@ function useFallbackToolCallChrome(): ToolCallChrome {
     () => ({
       localize: (key, values) => t(key, values),
       mcpServerNames: noServers,
+      labelTitles: noLabelTitles,
       mcpIconUrl: () => undefined,
       bindMCPOAuth: unbound,
       bindActionOAuth: unbound,

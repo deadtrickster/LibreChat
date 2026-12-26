@@ -274,7 +274,7 @@ describe('FileAuthoringCall', () => {
         edits={edits}
       />,
     );
-    expect(mockStateInputs.at(-1)?.openByDefault).toBe(true);
+    expect(mockStateInputs[mockStateInputs.length - 1]?.openByDefault).toBe(true);
     render(
       <FileAuthoringCall
         toolName="edit_file"
@@ -284,7 +284,7 @@ describe('FileAuthoringCall', () => {
         output="Edited src/app.ts"
       />,
     );
-    expect(mockStateInputs.at(-1)?.openByDefault).toBe(false);
+    expect(mockStateInputs[mockStateInputs.length - 1]?.openByDefault).toBe(false);
   });
 
   it('prefers the output diff over the args preview after edit_file completes', () => {

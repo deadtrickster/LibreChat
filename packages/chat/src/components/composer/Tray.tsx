@@ -8,11 +8,9 @@ import type { ExtendedFile } from '../../core/files';
 import FileRow from './files/FileRow';
 import Chip from './bar/Chip';
 
-const KIND_ICON = {
-  quote: TextQuote,
-  skill: SectionIcons.skills,
-  proposal: PencilLine,
-} as const;
+/* Read at render: a module-scope read of `SectionIcons` breaks loading with the client mocked. */
+const kindIcon = (kind: ComposerItem['kind']) =>
+  kind === 'skill' ? SectionIcons.skills : kind === 'proposal' ? PencilLine : TextQuote;
 
 const KIND_REMOVE_KEY = {
   quote: 'com_ui_remove_quote',
@@ -44,7 +42,7 @@ function ItemChip({
   const localize = useLocalize();
   const chipRef = useRef<HTMLButtonElement>(null);
   const { edit, reply } = item;
-  const Icon = KIND_ICON[item.kind];
+  const Icon = kindIcon(item.kind);
 
   return (
     <Chip
