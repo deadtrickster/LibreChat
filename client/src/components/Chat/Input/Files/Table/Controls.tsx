@@ -52,7 +52,10 @@ function Menu({
           aria-label={title}
           aria-pressed={active}
           disabled={disabled}
-          render={<Button variant="outline-toggle" size="sm" />}
+          /* A finger gets a 40px target. */
+          render={
+            <Button variant="outline-toggle" size="sm" className="touch:min-h-10 touch:min-w-10" />
+          }
         >
           {icon}
           <span className="hidden sm:inline">{title}</span>

@@ -10,6 +10,7 @@ import {
   OGDialogContent,
   OGDialogTitle,
   Radio,
+  useMediaQuery,
   ToastViewport,
 } from '@librechat/client';
 import type { FileListSortBy, FileListSortOrder, TFile } from 'librechat-data-provider';
@@ -39,6 +40,8 @@ export function MyFilesModal({
 }) {
   const localize = useLocalize();
   const queryClient = useQueryClient();
+  /* A finger gets the 40px segments; a mouse keeps the compact switch. */
+  const coarse = useMediaQuery('(any-pointer: coarse)');
   const [trash, setTrash] = useState(false);
   const [hasLoaded, setHasLoaded] = useState(false);
   const [searchInput, setSearchInput] = useState('');
@@ -249,6 +252,7 @@ export function MyFilesModal({
             value={trash ? 'trash' : 'files'}
             onChange={(value) => setTrash(value === 'trash')}
             aria-label={localize('com_nav_my_files')}
+            size={coarse ? 'lg' : 'default'}
             className="mb-3 self-start"
           />
           {trash && (

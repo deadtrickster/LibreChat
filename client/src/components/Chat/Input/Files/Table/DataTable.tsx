@@ -47,14 +47,19 @@ const DEFAULT_COLUMN = {
   maxSize: Number.MAX_SAFE_INTEGER,
 };
 
-function columnWidth(id: string, size: number, narrow: boolean) {
+function columnWidth(id: string, size: number, narrow: boolean, coarse: boolean) {
   if (id === 'actions') {
+    if (narrow && coarse) {
+      /* Room for the 40px row action a finger gets. */
+      return 'calc(2.5rem + 1rem)';
+    }
     return narrow
       ? 'calc(var(--theme-button-height-xs, 1.75rem) + 1rem)'
       : 'calc(var(--theme-icon-button-size-sm, 2rem) + 2rem)';
   }
   if (id === 'select' && narrow) {
-    return 'calc(var(--theme-checkbox-size, 1rem) + 1rem)';
+    /* A finger's 40px checkbox box would be clipped in the header cell. */
+    return coarse ? '3rem' : 'calc(var(--theme-checkbox-size, 1rem) + 1rem)';
   }
   return size === Number.MAX_SAFE_INTEGER ? 'auto' : size;
 }
@@ -133,6 +138,7 @@ const FilesGrid = memo(function FilesGrid({
   );
   /* A wider cut than the other columns: below 1024px a fifth column truncates most names. */
   const showIndex = useMediaQuery('(min-width: 1024px)');
+  const coarse = useMediaQuery('(any-pointer: coarse)');
   const columnVisibility = useMemo(
     () => ({
       source: false,
@@ -349,7 +355,12 @@ const FilesGrid = memo(function FilesGrid({
                         size="sm"
                         className="whitespace-nowrap"
                         style={{
-                          width: columnWidth(header.column.id, header.getSize(), isSmallScreen),
+                          width: columnWidth(
+                            header.column.id,
+                            header.getSize(),
+                            isSmallScreen,
+                            coarse,
+                          ),
                         }}
                       >
                         {header.isPlaceholder

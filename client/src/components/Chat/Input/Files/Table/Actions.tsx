@@ -196,7 +196,8 @@ const Actions = memo(function Actions({
         mountByState
         trigger={
           <MenuButton
-            render={<Button variant="row-action" size="icon-xs" />}
+            /* A finger gets a 40px target; the row is tall enough to hold it. */
+            render={<Button variant="row-action" size="icon-xs" className="touch:size-10" />}
             aria-label={localize('com_files_action_for', {
               action: localize('com_files_actions'),
               name: file.filename,

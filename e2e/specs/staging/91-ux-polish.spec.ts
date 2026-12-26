@@ -755,7 +755,7 @@ test.describe('fixes, round two', () => {
     const { ctx, page } = await loggedIn(browser, 320, 640, 'light');
     try {
       await myFiles(page);
-      const empty = await box(page.getByText('No results.'));
+      const empty = await box(page.getByText('You have no files yet.'));
       expect(empty.x, 'empty state left').toBeGreaterThanOrEqual(0);
       expect(empty.x + empty.width, 'empty state right').toBeLessThanOrEqual(320);
     } finally {
@@ -1005,7 +1005,7 @@ test.describe('fixes, round three', () => {
     }
   });
 
-  test('My Files keeps the Storage column inside the dialog and targets 40px on a phone', async ({
+  test('My Files keeps its controls inside the dialog and targets 40px on a phone', async ({
     browser,
   }) => {
     for (const [width, height] of [
@@ -1016,25 +1016,38 @@ test.describe('fixes, round three', () => {
       const { ctx, page } = await loggedIn(browser, width, height, 'light', true);
       try {
         await myFilesWithRows(page);
-        await atLeast40(page.getByRole('checkbox', { name: 'Select All' }), 'Select All');
-        await atLeast40(page.getByRole('checkbox', { name: 'Select row' }).first(), 'row checkbox');
-        const nameSort = page.locator('button[aria-label="Sort by Name"]');
-        const storageSort = page.locator('[aria-label="Filter and Sort by Storage"]');
-        await expect(nameSort).toBeVisible();
-        await expect(storageSort).toBeVisible();
-        await atLeast40(nameSort, 'Name sort header');
-        await tall40(storageSort, 'Storage sort header');
-        const storageBox = await box(storageSort);
-        const dialogBox = await box(page.getByRole('dialog'));
-        expect(storageBox.x, 'Storage header left').toBeGreaterThanOrEqual(dialogBox.x - 1);
-        expect(storageBox.x + storageBox.width, 'Storage header right').toBeLessThanOrEqual(
-          dialogBox.x + dialogBox.width + 1,
+        const dialog = page.getByRole('dialog');
+        const dialogBox = await box(dialog);
+        await atLeast40(dialog.getByRole('checkbox', { name: 'Select All' }), 'Select All');
+        await atLeast40(
+          dialog.getByRole('checkbox', { name: 'Select design-notes.txt' }),
+          'row checkbox',
         );
-        const row = page.getByRole('row').filter({ hasText: 'design-notes.txt' }).first();
+        await tall40(dialog.getByRole('radio').first(), 'Files and Trash switch');
+        await atLeast40(dialog.getByRole('button', { name: /^Actions/ }).first(), 'row actions');
+        /* Storage is a filter on every width; on a phone it sits behind Filters. */
+        const filters = dialog.getByRole('button', { name: 'Filters' });
+        const sort = dialog.getByRole('button', { name: 'Sort' });
+        for (const [control, name] of [
+          [filters, 'Filters'],
+          [sort, 'Sort'],
+        ] as const) {
+          await atLeast40(control, name);
+          const b = await box(control);
+          expect(b.x, `${name} left`).toBeGreaterThanOrEqual(dialogBox.x - 1);
+          expect(b.x + b.width, `${name} right`).toBeLessThanOrEqual(
+            dialogBox.x + dialogBox.width + 1,
+          );
+        }
+        const row = dialog.getByRole('row').filter({ hasText: 'design-notes' }).first();
         expect((await box(row)).height, 'My Files row height').toBeLessThanOrEqual(64);
-        await expect(
-          page.locator('[aria-label="Filter and Sort by Context"]').filter({ visible: true }),
-        ).toHaveCount(0);
+        await filters.click();
+        await expect(page.getByText('Stored in')).toBeVisible();
+        const option = page.getByRole('menu').locator('[role^="menuitem"]').first();
+        await tall40(option, 'Storage filter option');
+        const optionBox = await box(option);
+        expect(optionBox.x + optionBox.width, 'Storage option right').toBeLessThanOrEqual(width);
+        await page.keyboard.press('Escape');
       } finally {
         await ctx.close();
       }
@@ -1045,14 +1058,15 @@ test.describe('fixes, round three', () => {
     const { ctx, page } = await loggedIn(browser, 1440, 900, 'light', true);
     try {
       await myFilesWithRows(page);
-      const selectAll = await box(page.getByRole('checkbox', { name: 'Select All' }));
+      const dialog = page.getByRole('dialog');
+      const selectAll = await box(dialog.getByRole('checkbox', { name: 'Select All' }));
       expect(selectAll.width, 'desktop Select All width').toBeLessThan(40);
       expect(selectAll.height, 'desktop Select All height').toBeLessThan(40);
-      const nameSort = await box(page.locator('button[aria-label="Sort by Name"]'));
-      // The shared Button recipe already gives the Name header a 40px box; no taller than that.
-      expect(nameSort.height, 'desktop Name sort height').toBeLessThanOrEqual(40);
-      const storageSort = await box(page.locator('[aria-label="Filter and Sort by Storage"]'));
-      expect(storageSort.height, 'desktop Storage sort height').toBeLessThan(40);
+      const filters = await box(dialog.getByRole('button', { name: 'Filters' }));
+      expect(filters.height, 'desktop Filters height').toBeLessThan(40);
+      const actions = await box(dialog.getByRole('button', { name: /^Actions/ }).first());
+      expect(actions.height, 'desktop row actions height').toBeLessThan(40);
+      expect((await box(dialog.getByRole('radio').first())).height).toBeLessThan(40);
     } finally {
       await ctx.close();
     }
