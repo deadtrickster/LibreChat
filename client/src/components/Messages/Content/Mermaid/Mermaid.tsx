@@ -851,8 +851,10 @@ export const MermaidRenderer = memo(function MermaidRenderer({
           )}
           style={fillContainer ? undefined : { height: `${calculatedHeight}px` }}
           data-testid={fillContainer ? 'mermaid-artifact-canvas' : undefined}
-          onPointerDown={handlePointerDown}
-          onMouseDown={handleMouseDown}
+          /* Selecting is clicking: a pan captures the pointer, and the click would land on the
+             canvas instead of the element. */
+          onPointerDown={selectMode ? undefined : handlePointerDown}
+          onMouseDown={selectMode ? undefined : handleMouseDown}
           onKeyDown={handleKeyDown}
         >
           <div
