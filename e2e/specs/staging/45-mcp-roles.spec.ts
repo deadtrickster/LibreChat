@@ -40,7 +40,9 @@ async function listed(api: APIRequestContext): Promise<{ servers: string; tools:
 
 /** The servers the MCP panel lists, each row's text starting with the server's title. */
 async function panelServers(page: Page): Promise<string[]> {
-  await page.getByRole('button', { name: 'MCP Settings' }).click();
+  /* The builders sit in the account menu since the rail moved them there. */
+  await page.getByTestId('nav-user').filter({ visible: true }).first().click();
+  await page.getByRole('menuitem', { name: 'MCP Settings' }).click();
   const list = page.getByRole('list', { name: 'MCP Servers' });
   await expect(list.getByRole('listitem').filter({ hasText: /^CAD$/ })).toBeVisible({
     timeout: 20_000,
@@ -117,9 +119,12 @@ test.describe('a role-gated MCP server', () => {
       const admin2 = await listed(admin);
       expect(admin2.servers).toContain('"cad"');
 
-      /* The MCP panel is the admin's: neither role is offered it. */
+      /* The MCP panel is the admin's: neither role is offered it, on the rail or in the menu. */
       for (const page of [sam.page, kid.page]) {
-        await expect(page.getByRole('button', { name: 'MCP Settings' })).toHaveCount(0);
+        await page.getByTestId('nav-user').filter({ visible: true }).first().click();
+        await expect(page.getByRole('menu').first()).toBeVisible();
+        await expect(page.getByText('MCP Settings')).toHaveCount(0);
+        await page.keyboard.press('Escape');
       }
       const adminSession = await open(browser, 'alex');
       try {
