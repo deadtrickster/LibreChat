@@ -196,7 +196,7 @@ export default function SettingsDialog({
           leaveFrom="opacity-100 scale-100"
           leaveTo="opacity-0 motion-safe:scale-95"
         >
-          <div className="fixed inset-0 flex w-screen items-center justify-center p-4 data-[leave]:pointer-events-none motion-reduce:transition-none">
+          <div className="fixed inset-0 flex w-screen items-center justify-center p-4 [@media(max-height:500px)]:p-2 data-[leave]:pointer-events-none motion-reduce:transition-none">
             <DialogPanel
               ref={panelRef}
               data-testid="settings-dialog"
@@ -217,12 +217,16 @@ export default function SettingsDialog({
               className={cn(
                 DIALOG_FRAME_CLASSES,
                 'flex max-h-[85vh] w-full flex-col overflow-hidden',
-                !isSmallScreen && 'h-[85vh] w-[56.25rem] max-w-[calc(100vw-4rem)]',
+                /* A short landscape screen gives the panel its whole height, or the tab list
+                   and the open tab are left with a sliver below the header. */
+                '[@media(max-height:500px)]:max-h-[calc(100dvh-1rem)] [@media(max-height:500px)]:py-3',
+                !isSmallScreen &&
+                  'h-[85vh] w-[56.25rem] max-w-[calc(100vw-4rem)] [@media(max-height:500px)]:h-[calc(100dvh-1rem)]',
               )}
             >
               <DialogTitle
                 as="div"
-                className="border-border-inset text-text-primary flex items-center justify-between border-b pb-5"
+                className="border-border-inset text-text-primary flex items-center justify-between border-b pb-5 [@media(max-height:500px)]:pb-2"
               >
                 {inDetail ? (
                   <Button
@@ -259,7 +263,7 @@ export default function SettingsDialog({
                   onValueChange={(v) => setActiveTab(v as SettingsTab)}
                   orientation="vertical"
                   className={cn(
-                    'flex min-h-0 flex-1 flex-col gap-4 overflow-hidden pt-5',
+                    'flex min-h-0 flex-1 flex-col gap-4 overflow-hidden pt-5 [@media(max-height:500px)]:pt-3',
                     !isSmallScreen && 'flex-row gap-6',
                   )}
                 >

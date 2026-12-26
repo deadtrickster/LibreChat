@@ -1,4 +1,4 @@
-import { useId } from 'react';
+import { useEffect, useId, useRef } from 'react';
 import { ChevronRight } from 'lucide-react';
 import * as Tabs from '@radix-ui/react-tabs';
 import { FilterInput } from '@librechat/client';
@@ -30,6 +30,14 @@ export default function Sidebar({
   const localize = useLocalize();
   const searchId = useId();
   const tabs = TABS.filter((t) => !t.show || t.show(ctx));
+  const listRef = useRef<HTMLDivElement>(null);
+
+  /** A tab opened by link can sit below the fold of a short list; bring it into view once. */
+  useEffect(() => {
+    listRef.current
+      ?.querySelector<HTMLElement>('[data-state="active"]')
+      ?.scrollIntoView?.({ block: 'nearest' });
+  }, []);
 
   return (
     <div
@@ -50,6 +58,7 @@ export default function Sidebar({
       />
       {!hideTabs && (
         <Tabs.List
+          ref={listRef}
           aria-label={localize('com_nav_settings')}
           className="flex min-h-0 flex-1 flex-col gap-1 overflow-y-auto"
         >
