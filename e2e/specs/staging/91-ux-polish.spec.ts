@@ -76,17 +76,29 @@ async function openSidebar(page: Page) {
     await open.click();
   }
   await expect(ready(filter.or(switcher).or(rail))).toBeVisible();
-  if (!(await filter.isVisible())) {
+  // A phone on its side opens on the chat with the panel shut. Playwright calls its faded
+  // content visible, so open it from the rail before asking which panel it shows.
+  const railOpen = page.getByTestId('open-sidebar-button').filter({ visible: true });
+  if ((await railOpen.count()) > 0) {
+    await railOpen.first().click();
+  }
+  const shownFilter = page.locator('nav:not([aria-hidden="true"])').getByTestId('chat-filter-menu');
+  if (!(await shownFilter.isVisible())) {
     await choosePanel(page, 'conversations', 'Chat History');
   }
-  await expect(filter).toBeVisible();
+  await expect(shownFilter).toBeVisible();
 }
+
+/** Panels the account menu opens on a wide screen; a phone keeps them in the drawer switcher. */
+const MENU_PANELS = new Set(['agents', 'skills', 'prompts', 'mcp-builder', 'personas']);
 
 async function choosePanel(page: Page, id: string, label: string) {
   const switcher = page.getByTestId('panel-switcher-button');
   if (await switcher.isVisible().catch(() => false)) {
     await switcher.click();
     await page.getByText(label, { exact: true }).last().click();
+  } else if (MENU_PANELS.has(id)) {
+    await openMenuPanel(page, id);
   } else {
     await page.getByTestId(`nav-panel-${id}`).filter({ visible: true }).first().click();
   }
@@ -808,8 +820,9 @@ test.describe('fixes, round two', () => {
     const { ctx, page } = await loggedIn(browser, 1440, 900, 'light');
     try {
       await openSidebar(page);
+      // The rail has a Projects entry too; measure the headings in the chat list.
       for (const word of ['Projects', 'Chats']) {
-        const advance = await page
+        const advance = await sidebarList(page)
           .getByRole('button', { name: word, exact: true })
           .first()
           .locator('span')
