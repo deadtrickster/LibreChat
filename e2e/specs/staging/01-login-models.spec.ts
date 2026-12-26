@@ -17,17 +17,18 @@ test('model menu offers the model specs and the agents group with the CAD design
   await page.getByRole('button', { name: 'Select a model' }).first().click();
   const dialog = page.getByRole('dialog', { name: 'Select a model' });
   await expect(dialog).toBeVisible();
-  await expect(dialog.getByRole('option', { name: /Mock Assistant/ })).toBeVisible();
-  await expect(dialog.getByRole('option', { name: /Mock Helper/ })).toBeVisible();
+  // The top level is a tree: specs and endpoints are its items, an endpoint opens its own list.
+  await expect(dialog.getByRole('treeitem', { name: /Mock Assistant/ })).toBeVisible();
+  await expect(dialog.getByRole('treeitem', { name: /Mock Helper/ })).toBeVisible();
   await page.screenshot({ path: test.info().outputPath('model-menu.png') });
 
-  const options = dialog.getByRole('option');
+  const options = dialog.getByRole('treeitem');
   const names = await options.allInnerTexts();
   test.info().annotations.push({ type: 'menu options', description: names.join(' | ') });
 
   // The agents endpoint is a submenu of the selector; the public agent sits in it, which
   // opens as its own popover outside the outer dialog.
-  const agentsGroup = dialog.getByRole('option', { name: /My Agents|Agents/ }).first();
+  const agentsGroup = dialog.getByRole('treeitem', { name: /My Agents|Agents/ }).first();
   await expect.soft(agentsGroup, 'agents group in the menu').toBeVisible();
   await agentsGroup.click();
   await expect

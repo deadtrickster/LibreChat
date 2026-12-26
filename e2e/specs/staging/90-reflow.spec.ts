@@ -1138,11 +1138,11 @@ const isDrawerWidth = (page: Page) => (page.viewportSize()?.width ?? 1280) <= 76
 const railLabelsSurface = (page: Page) =>
   isDrawerWidth(page)
     ? page.locator('[role="menu"]').filter({ has: page.locator('[id="nav-panel-conversations"]') })
-    : page.getByTestId('nav-rail');
+    : page.getByRole('complementary', { name: 'Control Panel' });
 
-/** Labels on, as a touch screen starts; on a phone, the switcher's menu open in the drawer. */
+/** Labels on; on a phone, the switcher's menu open in the drawer. */
 async function arrangeRailLabels(page: Page) {
-  await page.evaluate(() => localStorage.setItem('railLabels', 'true'));
+  await page.evaluate(() => localStorage.setItem('sidebarLabels', JSON.stringify('labels')));
   await page.reload();
   await expect(page.getByTestId('text-input')).toBeVisible({ timeout: 30_000 });
   if (isDrawerWidth(page)) {
@@ -1156,8 +1156,8 @@ async function arrangeRailLabels(page: Page) {
     await page.waitForTimeout(400);
     return;
   }
-  const rail = page.getByTestId('nav-rail');
-  await expect(rail).toHaveAttribute('data-labelled', '');
+  const rail = page.getByRole('complementary', { name: 'Control Panel' });
+  await expect(rail.locator('[data-sidebar-labels="true"]')).toBeVisible();
   await expect(rail.getByTestId('nav-panel-letibot-rooms')).toBeVisible({ timeout: 15_000 });
   await page.mouse.move(page.viewportSize()!.width - 1, page.viewportSize()!.height - 1);
 }
@@ -1217,7 +1217,9 @@ async function arrangeChatsProjects(page: Page) {
   } else {
     /* A short landscape screen starts with the panel folded to a sliver while Chats stays
        the pressed panel, so a head project row's width decides, not aria-pressed. */
-    const chats = page.getByTestId('nav-rail').getByTestId('nav-panel-conversations');
+    const chats = page
+      .getByRole('complementary', { name: 'Control Panel' })
+      .getByTestId('nav-panel-conversations');
     const firstRow = page.getByTestId('sidebar-letibot-project').first();
     await expect(firstRow).toBeAttached({ timeout: 15_000 });
     await expect(async () => {
@@ -2779,7 +2781,7 @@ const FEATURES: Feature[] = [
     ],
   },
   {
-    // The rail with a word under every icon where the rail is drawn; below the drawer breakpoint
+    // The rail with a word beside every icon where the rail is drawn; below the drawer breakpoint
     // the same names are the panel switcher's entries.
     id: 'rail-labels',
     chat: 'elsewhere',
@@ -2789,8 +2791,7 @@ const FEATURES: Feature[] = [
     surface: railLabelsSurface,
   },
   {
-    // The chats list's Projects section: head projects beside the chat folders, New project
-    // under them.
+    // The chats list's Projects section: head projects beside the chat folders.
     id: 'chats-projects',
     chat: 'elsewhere',
     cards: {},

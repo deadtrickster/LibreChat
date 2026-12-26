@@ -82,7 +82,9 @@ async function seed(mock: APIRequestContext) {
 
 const section = (page: Page) => page.getByTestId('sidebar-projects-section');
 const headRows = (page: Page) => page.getByTestId('sidebar-letibot-project');
-const newProject = (page: Page) => page.getByRole('button', { name: 'New project' });
+/** The chat folders' own control in the section: All projects, where a folder is created. */
+const allProjects = (page: Page) =>
+  section(page).filter({ visible: true }).getByRole('button', { name: 'All projects' });
 
 /** The chats list, as a phone or a desktop shows it after a fresh login. */
 async function openChats(page: Page) {
@@ -91,12 +93,14 @@ async function openChats(page: Page) {
   if (phone) {
     await page.getByTestId('header-open-sidebar-button').click();
   } else {
-    const chats = page.getByTestId('nav-rail').getByTestId('nav-panel-conversations');
+    const chats = page
+      .getByRole('complementary', { name: 'Control Panel' })
+      .getByTestId('nav-panel-conversations');
     if ((await chats.getAttribute('aria-pressed')) !== 'true') {
       await chats.click();
     }
   }
-  await expect(newProject(page)).toBeVisible();
+  await expect(allProjects(page)).toBeVisible();
 }
 
 /** New chat, named in words, at the head of the same list. */
@@ -124,13 +128,15 @@ test.describe('projects in the chats list', () => {
           headRows(alex.page).nth(0).getByTestId('sidebar-letibot-project-live'),
         ).toHaveText('1 live');
         /* The chat folders keep their own control beside the head's projects. */
-        await expect(newProject(alex.page)).toBeVisible();
+        await expect(allProjects(alex.page)).toBeVisible();
         await expect(newChatControl(alex.page)).toBeVisible();
-        /* New project's icon sits in the column of the head projects' icons above it. */
-        const iconLeft = async (row: ReturnType<Page['locator']>) =>
-          (await row.locator('svg').first().boundingBox())?.x ?? -1;
-        const headIcon = await iconLeft(headRows(alex.page).nth(0));
-        expect(Math.abs((await iconLeft(newProject(alex.page))) - headIcon)).toBeLessThanOrEqual(1);
+
+        /* The folders' control leads to the page where a new folder project is made. */
+        await allProjects(alex.page).click();
+        await expect(alex.page).toHaveURL(/\/projects/);
+        await expect(alex.page.getByRole('button', { name: 'New Project' }).first()).toBeVisible();
+        await alex.page.goto('/c/new');
+        await openChats(alex.page);
 
         await headRows(alex.page).nth(0).getByRole('button').click();
         const panel = alex.page.getByTestId('letibot-projects-panel');
@@ -140,7 +146,7 @@ test.describe('projects in the chats list', () => {
         await letibotKey(kid, 'e2e-viewer-key');
         await kid.page.goto('/c/new');
         await openChats(kid.page);
-        await expect(newProject(kid.page)).toBeVisible();
+        await expect(allProjects(kid.page)).toBeVisible();
         await expect(headRows(kid.page)).toHaveCount(0);
         expect(alex.errors).toEqual([]);
       } finally {
