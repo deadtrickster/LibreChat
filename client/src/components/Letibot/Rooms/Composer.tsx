@@ -74,7 +74,7 @@ export default function RoomComposer({
   const [caret, setCaret] = useState(0);
   const [pick, setPick] = useState(0);
   const [dismissed, setDismissed] = useState<number | null>(null);
-  /* The box grows with what is typed, up to about eight lines, then scrolls. */
+  /* Grows with what is typed, to about six lines (fewer on a short screen), then scrolls. */
   const input = useRef<HTMLTextAreaElement | null>(null);
   useLayoutEffect(() => {
     const el = input.current;
@@ -510,7 +510,7 @@ export default function RoomComposer({
             onSelect={(event) => setCaret(event.currentTarget.selectionStart ?? 0)}
             onKeyDown={onKeyDown}
             onPaste={onPaste}
-            className="border-border-medium bg-surface-primary text-text-primary focus:border-border-heavy placeholder:text-text-secondary block min-h-10 w-full resize-none overflow-y-auto rounded-3xl border px-3 py-2 text-sm leading-5 outline-none placeholder:truncate"
+            className="border-border-medium bg-surface-primary text-text-primary focus:border-border-heavy placeholder:text-text-secondary block max-h-[min(22dvh,8.5rem)] min-h-10 w-full resize-none overflow-y-auto rounded-3xl border px-3 py-2 text-sm leading-5 outline-none placeholder:truncate"
           />
           {bytes >= COUNTER_FROM && (
             <span
