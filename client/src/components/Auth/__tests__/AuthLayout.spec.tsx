@@ -322,47 +322,47 @@ describe('AuthLayout stability', () => {
     expect(new Set(heights).size).toBe(screens.length);
   });
 
-  test('shows the configured logo, then the bundled one, then a branded wordmark as each fails to load', () => {
+  test('shows the configured logo, then the bundled mark, beside the app name, which stays when both fail', () => {
     const { container } = setup({
       pathname: '/login',
       appTitle: 'Northwind Auth',
       interfaceConfig: { logo: { url: 'https://cdn.example.com/northwind.svg' } },
     });
 
+    const mark = screen.getByTestId('auth-brand-mark');
+    expect(mark.parentElement).toHaveClass('h-10');
+    expect(mark.parentElement).toHaveTextContent('Northwind Auth');
     const custom = screen.getByRole('img', { name: /Northwind Auth Logo/i });
     expect(custom).toHaveAttribute('src', 'https://cdn.example.com/northwind.svg');
-    expect(custom.parentElement).toHaveClass('h-10');
+    expect(custom.parentElement).toBe(mark);
 
     fireEvent.error(custom);
 
     const bundled = screen.getByRole('img', { name: /Northwind Auth Logo/i });
-    expect(bundled).toHaveAttribute('src', 'assets/logo.svg');
+    expect(bundled).toHaveAttribute('src', 'assets/letichat-mark.svg');
 
     fireEvent.error(bundled);
 
     expect(container.querySelector('img')).toBeNull();
-    const fallback = screen.getByRole('img', { name: /Northwind Auth Logo/i });
-    expect(fallback.tagName).toBe('SPAN');
-    expect(fallback).toHaveTextContent('Northwind Auth');
-    expect(fallback.parentElement).toHaveClass('h-10');
+    expect(mark.parentElement).toHaveTextContent('Northwind Auth');
   });
 
-  test('defaults blank appTitle to LibreChat and never mounts an unsafe configured logo', () => {
+  test('defaults blank appTitle to letichat and never mounts an unsafe configured logo', () => {
     const { container } = setup({
       pathname: '/login',
       appTitle: '   ',
       interfaceConfig: { logo: { url: 'javascript:alert(1)' } },
     });
 
-    const logo = screen.getByRole('img', { name: /LibreChat Logo/i });
+    const logo = screen.getByRole('img', { name: /letichat Logo/i });
     expect(container.querySelectorAll('img')).toHaveLength(1);
-    expect(logo).toHaveAttribute('src', 'assets/logo.svg');
+    expect(logo).toHaveAttribute('src', 'assets/letichat-mark.svg');
   });
 
   test('retries the bundled logo as a new image when the configured one is the same file and fails', () => {
     const { container } = setup({
       pathname: '/login',
-      interfaceConfig: { logo: { url: 'assets/logo.svg' } },
+      interfaceConfig: { logo: { url: 'assets/letichat-mark.svg' } },
     });
     const configured = container.querySelector('img') as HTMLImageElement;
 

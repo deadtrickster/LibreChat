@@ -2,8 +2,24 @@ import { createContext, useContext, useLayoutEffect } from 'react';
 import { Skeleton } from '@librechat/client';
 import type { LucideIcon } from 'lucide-react';
 import type { ReactNode, Ref } from 'react';
+import { getAppTitle } from '~/utils/documentTitle';
 import Logo from '~/components/Brand/Logo';
 import { cn } from '~/utils';
+
+/** The product's mark and name. The bundled logo is a mark without words, so the name stands
+ *  beside it, and stays when no image loads. */
+export function AuthBrand({ title }: { title?: string }) {
+  return (
+    <div className="flex h-10 w-full items-center justify-center gap-2.5">
+      <span data-testid="auth-brand-mark" className="flex size-10 shrink-0">
+        <Logo className="h-full w-full" />
+      </span>
+      <span aria-hidden="true" className="text-text-primary text-2xl font-semibold">
+        {title?.trim() || getAppTitle()}
+      </span>
+    </div>
+  );
+}
 
 /** Set by the auth layout: a status screen brings its own mark and title, so while one is shown the
  *  layout drops the logo and heading it would otherwise draw above it. */
@@ -138,9 +154,7 @@ export default function AuthStatus({
     <div className="flex w-full flex-col items-center gap-8">
       <div className="flex w-full flex-col items-center gap-5">
         {brand ? (
-          <div className="flex h-10 w-full items-center justify-center">
-            <Logo className="h-full w-full" titleFallback />
-          </div>
+          <AuthBrand />
         ) : (
           <StatusMark icon={icon} tone={tone}>
             {mark}

@@ -3,11 +3,10 @@ import { CloudOff } from 'lucide-react';
 import { Button, Skeleton } from '@librechat/client';
 import { TStartupConfig } from 'librechat-data-provider';
 import type { ReactNode } from 'react';
-import AuthStatus, { AuthHeadContext, AuthTitle } from './Status';
+import AuthStatus, { AuthBrand, AuthHeadContext, AuthTitle } from './Status';
 import { ErrorMessage } from '~/components/Auth/ErrorMessage';
 import { hasPublishedPolicies } from '~/utils/policies';
 import { TranslationKeys, useLocalize } from '~/hooks';
-import Logo from '~/components/Brand/Logo';
 import LegalConsent from './LegalConsent';
 import { Banner } from '../Banners';
 import AuthShell from './Shell';
@@ -148,9 +147,7 @@ function AuthLayout({
       <>
         {!headHidden && (
           <div className="flex w-full flex-col items-center gap-5">
-            <div className="flex h-10 w-full items-center justify-center">
-              <Logo className="h-full w-full" titleFallback />
-            </div>
+            <AuthBrand title={startupConfig?.appTitle} />
             {header != null && header !== '' ? (
               <AuthTitle title={header} description={description} />
             ) : (

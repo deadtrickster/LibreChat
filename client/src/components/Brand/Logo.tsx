@@ -3,11 +3,13 @@ import { atom, useAtom } from 'jotai';
 import type { AuthImageState } from '~/components/Auth/image';
 import { useAuthImage } from '~/components/Auth/image';
 import { useGetStartupConfig } from '~/data-provider';
+import { DEFAULT_APP_TITLE } from '~/utils/documentTitle';
+import { BRAND_MARK_URL } from '~/utils/brand';
 import { useLocalize } from '~/hooks';
 import { cn } from '~/utils';
 
 /** Served with the app; shown when no logo is configured or the configured one fails to load. */
-export const DEFAULT_LOGO = 'assets/logo.svg';
+export const DEFAULT_LOGO = BRAND_MARK_URL;
 
 type Branding = { title?: string; url?: string; darkUrl?: string };
 
@@ -51,7 +53,7 @@ export default function Logo({ className, alt, titleFallback = false }: LogoProp
   const dark = useAuthImage(brand.darkUrl);
   const bundled = useAuthImage(DEFAULT_LOGO);
 
-  const title = brand.title?.trim() || 'LibreChat';
+  const title = brand.title?.trim() || DEFAULT_APP_TITLE;
   const label = alt ?? localize('com_ui_logo', { 0: title });
   const [baseId, base] = light.showImage
     ? (['light', light] as const)
