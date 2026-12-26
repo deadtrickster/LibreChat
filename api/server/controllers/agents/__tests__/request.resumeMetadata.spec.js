@@ -264,6 +264,7 @@ jest.mock('@librechat/api', () => ({
   bindViolationReporter: jest.requireActual('@librechat/api').bindViolationReporter,
   classifyTurnFailure: jest.requireActual('@librechat/api').classifyTurnFailure,
   isTriggered: jest.requireActual('@librechat/api').isTriggered,
+  readScheduled: jest.requireActual('@librechat/api').readScheduled,
   readTurnKind: jest.requireActual('@librechat/api').readTurnKind,
   isManualFire: jest.requireActual('@librechat/api').isManualFire,
   readEventBinding: jest.requireActual('@librechat/api').readEventBinding,
