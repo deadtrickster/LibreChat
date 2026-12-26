@@ -18,6 +18,8 @@ interface:
 mcpSettings:
   allowedAddresses:
     - 'mock:8000'
+    # The games service, on the internal network the api is also attached to.
+    - 'games:9077'
     - 'cadmcp:8080'
     # The Blender service outside the stack; up.sh writes its address in, or drops this line.
     - '__BLENDER_MCP_ADDR__'
@@ -31,7 +33,7 @@ mcpAppSandbox:
   url: 'http://127.0.0.1:__STAGING_PORT__/api/mcp/sandbox'
 
 mcpServers:
-  # One tool the person approves, so the approval card is measured with no outside service.
+  # Two tools the person approves; `approval_secret` also needs a value typed on the card.
   probe:
     type: streamable-http
     url: http://mock:8000/probe/mcp
@@ -63,6 +65,42 @@ mcpServers:
     title: CAD
     headers:
       Authorization: 'Bearer staging'
+    timeout: 60000
+    requiresOAuth: false
+  counter:
+    type: streamable-http
+    url: http://mock:8000/counter/mcp
+    title: Counter
+    headers:
+      Authorization: 'Bearer staging'
+    timeout: 60000
+    requiresOAuth: false
+  # The games service: the rules sandbox behind the board an App view draws. Its token is
+  # minted by up.sh, and `X-User-Id` is the macro that makes an authored game belong to the
+  # person who asked for it — without it every game in the deployment is one user's.
+  games:
+    type: streamable-http
+    url: http://games:9077/mcp
+    title: Games
+    headers:
+      Authorization: 'Bearer ${GAMES_MCP_TOKEN}'
+      X-User-Id: '{{LIBRECHAT_USER_ID}}'
+    timeout: 60000
+    initTimeout: 15000
+    requiresOAuth: false
+  # Adults only: spec 45 checks a USER never sees it and cannot call it.
+  home:
+    type: streamable-http
+    url: http://mock:8000/home/mcp
+    title: Home
+    roles: ['ADMIN', 'ADULT']
+    # The mock sends no tool titles; spec 45 checks the chat shows these instead of the ids.
+    toolTitles:
+      fan_status: 'Read the fan'
+      fan_set: 'Set the fan speed'
+    headers:
+      X-Home-Role: '{{LIBRECHAT_USER_ROLE}}'
+      X-Home-User: '{{LIBRECHAT_USER_ID}}'
     timeout: 60000
     requiresOAuth: false
   cadlive:

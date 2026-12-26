@@ -4,12 +4,15 @@
 /broke/v1/...      a provider in trouble: each model answers with one HTTP error
 /flaky/v1/...      a provider that fails mid-flight: cut, empty, stalled, silent, HTML or too long
 /head/v1/...       a letibot head-api: session models with letibot-card / letibot-tool /
-                    letibot-notice fences, /sessions/{model}/interrupt and /status, the media a
-                    call made at /sessions/{model}/media/{id}, the owner-only session, host and
-                    folder lists and a session wake. A prompt naming a file change (e2e-diff-edit,
+                    letibot-notice fences, /sessions/{model}/interrupt and /status, the whole of
+                    one tool call at /sessions/{model}/tool/{call_id}, the media a call made at
+                    /sessions/{model}/media/{id}, the owner-only session, host and folder lists and
+                    a session wake, and the drawer's routes: a session's /children, one child's
+                    /transcript page (the parity goldens' shape, the rows a spec seeded) and its
+                    /todos read, added and moved. A prompt naming a file change (e2e-diff-edit,
                     e2e-diff-write) or a call that made media (e2e-media-image, e2e-media-files) is
-                    answered with head-api's own completion golden, event for event; e2e-media-pictures
-                    and e2e-media-errors build their own media fences
+                    answered with head-api's own completion golden, event for event;
+                    e2e-media-pictures and e2e-media-errors build their own media fences
 /cad/mcp           MCP server with a CAD tool returning an STL, its SCAD source and a PNG
 /imagegen/mcp      MCP server with image generate, upload and edit tools returning PNGs
 /counter/mcp       MCP App server: `open_counter` shows a `ui://counter/view` app whose +1 button
@@ -43,6 +46,7 @@ import zlib
 from collections import deque
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, unquote, urlparse
+from urllib.request import Request, urlopen
 import library  # noqa: E402  (the library service, mock/library.py)
 
 PORT = int(os.environ.get("MOCK_PORT", "8000"))
@@ -53,7 +57,7 @@ HEAD_SESSION = "e2e-session@staging"
 # Further sessions so cards can wait in a conversation the browser is not looking at, one per
 # spec that needs its own count.
 NOTICE_SESSION = "notices@staging"
-HEAD_MODELS = [HEAD_SESSION, "artifacts@staging", "notes@staging", "boardcards@staging", NOTICE_SESSION, "secrets@staging", "modelmode@staging", "follow@staging", "switcher@staging", "verbs@staging", "visibility@staging"]
+HEAD_MODELS = [HEAD_SESSION, "artifacts@staging", "notes@staging", "boardcards@staging", NOTICE_SESSION, "secrets@staging", "modelmode@staging", "follow@staging", "switcher@staging", "verbs@staging", "chips2@staging", "drawers@staging", "visibility@staging"]
 # A wake adds the session it made live to that list; the control reset puts it back to this.
 HEAD_MODELS_SEEDED = list(HEAD_MODELS)
 # `e2e-slow` streams one piece at this pace, so Stop can be pressed while it runs.
@@ -1227,6 +1231,82 @@ def block_text(system, tag):
     return match.group(1) if match else None
 
 
+# The games service is the real one (`services/games`), so what is scripted here is only the
+# model's half of the turn: `game_create` from a template, then `game_play`. The board belongs to
+# the App view — a model that could move a piece has no business moving it while a person decides.
+GAME_SHIP_WORDS = {
+    "one": 1,
+    "two": 2,
+    "three": 3,
+    "four": 4,
+    "five": 5,
+    "six": 6,
+    "seven": 7,
+    "eight": 8,
+    "nine": 9,
+    "ten": 10,
+}
+# The classic five, and a three-ship fleet for a smaller ask; anything else is pairs.
+GAME_FLEETS = {3: [4, 3, 2], 5: [4, 3, 3, 2, 2]}
+
+
+def game_fleet(count):
+    return GAME_FLEETS.get(count) or [2] * count
+
+
+def game_id_of(messages):
+    """The id the create call answered with, whether the tool result reached the model as JSON
+    (`"game_id": "…"`) or as the service's own sentence (`as game_id …`)."""
+    for message in messages:
+        if message.get("role") != "tool":
+            continue
+        text = text_of(message.get("content"))
+        found = re.search(r'"game_id"\s*:\s*"([0-9a-f-]{8,64})"', text) or re.search(
+            r"game_id\s+([0-9a-f-]{8,64})", text
+        )
+        if found:
+            return found.group(1)
+    return None
+
+
+def game_plan(body, messages, user):
+    """`e2e-game`: author the game from a template, then open the match it asks for.
+
+    Two calls in one turn, so the plan reads the tool results already in context the way
+    `e2e-photo` does: none yet means create, one means play, more means say what is on screen.
+    A board size and a fleet are lobby options, which is what the service tells a model to use
+    for a variant instead of rewriting the rules.
+    """
+    low = user.lower()
+    template = "chess" if "chess" in low else "hidden-grid"
+    results = [m for m in messages if m.get("role") == "tool"]
+    create = find_tool(body, "game_create")
+    play = find_tool(body, "game_play")
+    if not results:
+        if not create:
+            return None, "No game_create tool on this agent.", None
+        title = "Chess" if template == "chess" else "Sea battle"
+        return None, None, (create, {"title": title, "template": template})
+    game_id = game_id_of(results)
+    if not game_id:
+        return None, "No game_id in the create result.", None
+    if len(results) == 1:
+        if not play:
+            return None, "No game_play tool on this agent.", None
+        options = {}
+        board = re.search(r"(\d+)\s*[x\u00d7]\s*\d+", low)
+        if board:
+            options["size"] = int(board.group(1))
+        fleet = re.search(r"(\d+|one|two|three|four|five|six|seven|eight|nine|ten)\s+ships", low)
+        if fleet:
+            word = fleet.group(1)
+            count = int(word) if word.isdigit() else GAME_SHIP_WORDS[word]
+            options["ships"] = game_fleet(count)
+        args = {"game_id": game_id}
+        if options:
+            args["options"] = options
+        return None, None, (play, args)
+    return None, "Game on screen: the board is the player's to move on.", None
 ASSISTANT_SYSTEM = "You are a personal voice assistant"
 PAGE_CHECK_SYSTEM = "You check web pages"
 
@@ -1408,6 +1488,10 @@ def reply_plan(body):
                 )
         return None, f"Photo edited: {tool_results[-1]}", None
 
+    # The games turn spans two tool calls, so it reads the results in context instead of
+    # stopping at the first one; it is checked before the generic tool-result reply below.
+    if "e2e-game" in " ".join(users).lower():
+        return game_plan(body, messages, user)
     selection = selection_plan(body, messages, user)
     if selection is not None:
         return selection
@@ -1422,6 +1506,47 @@ def reply_plan(body):
 
     if after_tool_result(messages):
         return None, "Tool finished: e2e tool result received.", None
+
+    if "e2e-counter" in low:
+        name = find_tool(body, "open_counter")
+        if name:
+            return None, None, (name, {"key": COUNTER_KEY})
+
+    # `e2e-approve-secret` / `e2e-approve`: a native call the staging config makes the person
+    # approve; the secret one also asks for a value, typed in a masked field.
+    if "e2e-approve-secret" in low:
+        name = find_tool(body, "approval_secret")
+        if name:
+            return None, None, (name, {"command": "sudo systemctl restart example.service"})
+        return None, "The approval probe is not offered to this agent.", None
+    if "e2e-approve" in low:
+        name = find_tool(body, "approval_probe")
+        if name:
+            return None, None, (name, {"command": "git push origin main"})
+        return None, "The approval probe is not offered to this agent.", None
+
+    # `e2e-ask`: a native chat's ask tool pauses the run; the card the dock shows is the same
+    # shape a letibot session's question card is. The app offers ask to every agent by default.
+    if "e2e-ask" in low:
+        ask = find_tool(body, "ask_user_question")
+        if ask:
+            return None, None, (
+                ask,
+                {
+                    "questions": [
+                        {
+                            "id": "db",
+                            "header": "Database",
+                            "question": "Which database should the e2e migration target?",
+                            "options": [
+                                {"label": "postgres", "value": "postgres"},
+                                {"label": "sqlite", "value": "sqlite"},
+                            ],
+                        }
+                    ]
+                },
+            )
+        return None, "The ask tool is not offered to this agent.", None
 
     if "e2e-long-output" in low:
         name = find_tool(body, "read_notes")
@@ -1445,6 +1570,20 @@ def reply_plan(body):
                 ]
             return None, None, (name, {"source": SCAD, "name": "e2e-cube"})
 
+    # `e2e-call <tool> {json}`: call the first offered tool whose name contains <tool>, so a
+    # deployment's own servers can be checked through a real turn.
+    called = re.search(r"e2e-call (\S+)\s*(\{.*\})?", user, re.S)
+    if called:
+        name = find_tool(body, called.group(1).lower())
+        if not name:
+            return None, f"No {called.group(1)} tool offered.", None
+        return None, None, (name, json.loads(called.group(2) or "{}"))
+
+    if "e2e-home" in low:
+        name = find_tool(body, "fan_status")
+        if name:
+            return None, None, (name, {})
+        return None, "No home tool offered.", None
     if "e2e-street" in low:
         name = find_tool(body, "generate_image")
         if name:
@@ -1466,6 +1605,24 @@ def reply_plan(body):
     if "e2e-mermaid" in low:
         return None, mermaid_reply(), None
 
+    if "e2e-svg" in low:
+        return None, svg_reply(), None
+
+    if "e2e-sequence" in low:
+        return None, sequence_reply(), None
+    if "e2e-drawio" in low:
+        return None, drawio_reply(), None
+
+    if "e2e-readme" in low:
+        return None, readme_reply(), None
+    if "e2e-library" in low:
+        return None, (
+            "[PARTIAL] The students camped out for two weeks [cite:e2ebook.12.p0123456789ab], "
+            "and the tickets went by lottery [cite:e2edoc.-.p89abcdef0123]. The library says nothing "
+            "about the price."
+        ), None
+    if "e2e-artifact" in low:
+        return None, artifact_reply(), None
     if "e2e-scad" in low:
         return None, SCAD_REPLY, None
 
@@ -1477,6 +1634,19 @@ def reply_plan(body):
 
     snippet = " ".join(user.split())[:80]
     return None, f"Mock reply: {snippet}", None
+
+
+SVG_LOGO = (
+    '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 240 120"><title>Shop logo</title>'
+    '<rect id="bg" x="0" y="0" width="240" height="120" fill="#f2efe6"/>'
+    '<circle id="sun" cx="60" cy="60" r="34" fill="#f5a623"/>'
+    '<text id="name" x="110" y="70" font-size="28" fill="#333">Alex shop</text></svg>'
+)
+
+
+def svg_reply():
+    """An svg fence the drawing card renders and the svg type selects and edits."""
+    return f"Here is the logo:\n\n```svg\n{SVG_LOGO}\n```\n"
 
 
 # `e2e-think-md`: a thought written in markdown, so the expanded thought and the live line show how
@@ -2076,6 +2246,7 @@ HEAD_OPEN_CARD = {
 
 
 # The defaults a /_mock/head/reset puts back; the specs replace them to seed long content.
+# HEAD_MODELS_DEFAULT is the same list as HEAD_MODELS_SEEDED above, kept under the reflow tooling's name.
 HEAD_TOOL_DEFAULT = json.loads(json.dumps(HEAD_TOOL))
 # The whole call the payload route answers for one call id: a spec seeds it so "Load full" answers
 # something other than the fence's own preview. None until a spec seeds one; reset clears it.
@@ -2505,7 +2676,7 @@ def history_item(row):
 
 
 def head_status(model):
-    """`GET /sessions/{model}/status`: the session's state and its latest unresolved notice.
+    """`GET /sessions/{model}/status`: the six facts a chip bar draws, as the contract spells them.
 
     What a spec shaped through `/_mock/head/status` is answered as shaped. A key it left alone reads
     the session itself: a notice it streamed, a card it has open, a slow turn still running."""
@@ -2518,9 +2689,12 @@ def head_status(model):
         run = session_run(model)
         shaped = SESSION_SHAPED.get(model, set())
         row = {
-            "model": model,
+            "state": run["status"]["state"],
             "llm": run["llm"],
-            **run["status"],
+            "mode": run["mode"] or HEAD_MODE_DEFAULT,
+            "ctx": dict(run["status"].get("ctx", {})),
+            "turn_id": f"t-{model.split('@')[0]}" if running else None,
+            "notice": run["status"].get("notice"),
             "priority": head_priority_row(run.get("priority")),
         }
         if run["status"].get("progress") is not None:
@@ -3136,6 +3310,11 @@ ROOM_TEXT_CAP = 4000
 ROOM_POST_KINDS = ("post", "fyi", "ask", "blocker", "decision", "announce")
 # A room is `host`, `dm` or `project/<key>`; the id may hold a slash, so it is the whole segment.
 HEAD_ROOM_PATH = re.compile(r"^/head/v1/rooms/(.+)/messages$")
+HEAD_ROOM_BLOB_PATH = re.compile(r"^/head/v1/rooms/blobs/([0-9a-f]{64})$")
+# The coordinator's blob store: id -> (attachment row, bytes). A line names ids from here.
+HEAD_ROOM_BLOBS = {}
+ROOM_MAX_BLOB = 8 * 1024 * 1024
+ROOM_MAX_ATTACHMENTS = 4
 # Pins, reactions and search hang off a room the same way: the room id is everything before the tail.
 HEAD_ROOM_TOOL_PATH = re.compile(r"^/head/v1/rooms/(.+)/(pins|reactions|search)$")
 # The kinds a room line's refs may show a chat; the room's own (`say`, `nick`, `relays`) never leave.
@@ -3230,8 +3409,226 @@ def head_room_read(room, since=0, last=None, thread=None):
         }
 
 
+def room_reactions_view(line):
+    """A line's reactions as head-api spells them: each emoji with who gave it and whether the
+    operator did, in the order they were first given."""
+    return [
+        {"emoji": emoji, "count": len(by), "by": list(by), "mine": "operator" in by}
+        for emoji, by in (line.get("_reactions") or {}).items()
+        if by
+    ]
+
+
+def room_line_view(line):
+    """One line in the read shape: the seven keys, its refs, and the reactions and pin when it has
+    them - keys a line without them leaves out."""
+    row = {k: v for k, v in line.items() if not k.startswith("_")}
+    reactions = room_reactions_view(line)
+    if reactions:
+        row["reactions"] = reactions
+    if line.get("_pinned"):
+        row["pinned"] = dict(line["_pinned"])
+    return row
+
+
+def room_mark_event(room, line):
+    """The `mark` event a pin or a reaction fans to every open stream, whoever made it: the line's
+    whole pin and reactions, and the pinned line's words so a reader need not reread."""
+    pinned = None
+    if line.get("_pinned"):
+        pinned = {
+            **line["_pinned"],
+            "author": line["author"],
+            "ts": line["ts"],
+            "text": line["text"],
+        }
+    return {
+        "_event": "mark",
+        "event": "mark",
+        "room": room,
+        "seq": line["seq"],
+        "pinned": pinned,
+        "reactions": room_reactions_view(line),
+    }
+
+
+def room_find_line(room, seq):
+    state = HEAD_ROOMS.get(room)
+    if state is None:
+        return None
+    return next((line for line in state["lines"] if line["seq"] == seq), None)
+
+
+def room_no_message(room, seq):
+    return 404, {"error": {"code": "no_message", "message": f"no line {seq} in `{room}`"}}
+
+
+def head_room_pins(room):
+    """The room's pinned lines, newest pin first, each with who pinned it and the line's words."""
+    with ROOMS_LOCK:
+        lines = [line for line in HEAD_ROOMS[room]["lines"] if line.get("_pinned")]
+    pins = [
+        {
+            "seq": line["seq"],
+            "by": line["_pinned"]["by"],
+            "ms": line["_pinned"]["ms"],
+            "author": line["author"],
+            "ts": line["ts"],
+            "text": line["text"],
+            "say": line.get("say") or "post",
+        }
+        for line in lines
+    ]
+    # Two pins in one millisecond: the later line first, so the order never depends on timing.
+    pins.sort(key=lambda pin: (pin["ms"], pin["seq"]), reverse=True)
+    return 200, {"pins": pins}
+
+
+def head_room_announcements():
+    """Every pinned `announce` across the rooms, newest pin first: the banners a chat keeps up until
+    the line is unpinned. An archived room holds none, and `dm` is not a room with banners."""
+    out = []
+    with ROOMS_LOCK:
+        for room, state in HEAD_ROOMS.items():
+            if room == DM_ROOM or state.get("archived_ms"):
+                continue
+            for line in state["lines"]:
+                if line.get("_pinned") and line.get("say") == "announce":
+                    out.append(
+                        {
+                            "room": room,
+                            "seq": line["seq"],
+                            "by": line["_pinned"]["by"],
+                            "ms": line["_pinned"]["ms"],
+                            "author": line["author"],
+                            "ts": line["ts"],
+                            "text": line["text"],
+                        }
+                    )
+    out.sort(key=lambda row: row["ms"], reverse=True)
+    return 200, {"announcements": out}
+
+
+def head_room_fan(item):
+    # A copy per stream: the writer pops `_event`, and a shared dict would lose it after the first.
+    with ROOMS_LOCK:
+        subscribers = list(ROOM_SUBSCRIBERS)
+    for inbox in subscribers:
+        inbox.put(dict(item))
+
+
+PIN_CLOCK = {"ms": 0}
+
+
+def head_room_pin(room, body):
+    """Pin a line as the operator, or take the pin off: the pin is the room's, not a reader's."""
+    seq = (body or {}).get("seq")
+    if not isinstance(seq, int) or seq <= 0:
+        return 400, {"error": {"code": "invalid_request", "message": "`seq` is the line to pin"}}
+    on = (body or {}).get("on") is not False
+    with ROOMS_LOCK:
+        line = room_find_line(room, seq)
+        if line is None:
+            return room_no_message(room, seq)
+        if on:
+            # Two pins in one millisecond still have an order: newest pin first is the contract.
+            PIN_CLOCK["ms"] = max(int(time.time() * 1000), PIN_CLOCK["ms"] + 1)
+            line["_pinned"] = {"by": "operator", "ms": PIN_CLOCK["ms"]}
+        else:
+            line.pop("_pinned", None)
+        event = room_mark_event(room, line)
+    head_room_fan(event)
+    return 200, {"room": room, "seq": seq, "pinned": on}
+
+
+def head_room_react(room, body):
+    """The operator's reaction on a line, added or taken back; the answer is the line's reactions."""
+    seq = (body or {}).get("seq")
+    emoji = (body or {}).get("emoji")
+    if not isinstance(seq, int) or seq <= 0:
+        return 400, {"error": {"code": "invalid_request", "message": "`seq` is the line to react to"}}
+    if (
+        not isinstance(emoji, str)
+        or not emoji
+        or len(emoji.encode("utf-8")) > EMOJI_MAX_BYTES
+        or any(c.isspace() for c in emoji)
+    ):
+        return 400, {"error": {"code": "bad_emoji", "message": "an emoji is 1 to 16 bytes, no spaces"}}
+    on = (body or {}).get("on") is not False
+    with ROOMS_LOCK:
+        line = room_find_line(room, seq)
+        if line is None:
+            return room_no_message(room, seq)
+        reactions = line.setdefault("_reactions", {})
+        by = reactions.setdefault(emoji, [])
+        if on and "operator" not in by:
+            by.append("operator")
+        if not on and "operator" in by:
+            by.remove("operator")
+        if not by:
+            reactions.pop(emoji, None)
+        event = room_mark_event(room, line)
+    head_room_fan(event)
+    return 200, {"room": room, "seq": seq, "reactions": event["reactions"]}
+
+
+def head_room_mark_from(body):
+    """A pin or a reaction made by another seat (the TUI, a session, a peered box): the room's state
+    changes and every open stream gets the `mark`, with no chat route in the way."""
+    body = body or {}
+    room = body.get("room") or "host"
+    seq = body.get("seq")
+    by = body.get("by") or HEAD_ROOM_SEAT
+    with ROOMS_LOCK:
+        line = room_find_line(room, seq) if isinstance(seq, int) else None
+        if line is None:
+            return room_no_message(room, seq)
+        if "pin" in body:
+            if body["pin"]:
+                line["_pinned"] = {"by": by, "ms": int(time.time() * 1000)}
+            else:
+                line.pop("_pinned", None)
+        react = body.get("react")
+        if isinstance(react, dict) and isinstance(react.get("emoji"), str):
+            reactions = line.setdefault("_reactions", {})
+            given = reactions.setdefault(react["emoji"], [])
+            on = react.get("on") is not False
+            if on and by not in given:
+                given.append(by)
+            if not on and by in given:
+                given.remove(by)
+            if not given:
+                reactions.pop(react["emoji"], None)
+        event = room_mark_event(room, line)
+    head_room_fan(event)
+    return 200, {k: v for k, v in event.items() if k != "_event"}
+
+
+def head_room_search(room, query):
+    """The room's lines whose text holds `q`, newest first, the newest `last` of them."""
+    q = ((query.get("q") or [""])[0]).strip()
+    if not q:
+        return 400, {"error": {"code": "invalid_query", "message": "`q` is the text to look for"}}
+    last = room_int(query, "last") or 50
+    with ROOMS_LOCK:
+        state = HEAD_ROOMS[room]
+        hits = [room_line_view(line) for line in state["lines"] if q.lower() in line["text"].lower()]
+        last_seq = state["next"] - 1
+    hits.reverse()
+    return 200, {"messages": hits[:last], "last_seq": last_seq}
+
+
 def head_room_say(
-    room, text, author=HEAD_ROOM_SEAT, kind="session", to=None, thread=None, unread=True, say="post"
+    room,
+    text,
+    author=HEAD_ROOM_SEAT,
+    kind="session",
+    to=None,
+    thread=None,
+    unread=True,
+    attachments=None,
+    refs=None,
+    say="post",
 ):
     """Say one line in a room and carry it to every open stream. The room's own seat is the author's,
     so a line posted through the API is authored `operator` and a seeded one is not."""
@@ -3250,8 +3647,10 @@ def head_room_say(
             "to": to,
             "thread": thread,
             "text": text,
-            "say": say,
+            "refs": [r for r in refs or [] if r.get("kind") not in ROOM_INTERNAL_REFS],
         }
+        if attachments:
+            row["attachments"] = list(attachments)
         state["lines"].append(row)
         if unread:
             state["unread"].add(seq)
@@ -3440,6 +3839,7 @@ def seed_head_rooms(payload):
         HEAD_ROOM_FOREIGN.clear()
         HEAD_ROOM_SPOKEN.clear()
         HEAD_ROOM_SEATS.clear()
+        HEAD_ROOM_BLOBS.clear()
         # New rooms, new seqs: a mark kept for the old ones would read their lines as read.
         HEAD_READ_MARKS.clear()
         HEAD_ROOMS[DM_ROOM] = new_room_state()
@@ -3473,7 +3873,9 @@ def seed_head_rooms(payload):
                     "to": line.get("to"),
                     "thread": line.get("thread"),
                     "text": line.get("text") or "",
-                    "say": line.get("say") or "post",
+                    "refs": [
+                        r for r in line.get("refs") or [] if r.get("kind") not in ROOM_INTERNAL_REFS
+                    ],
                 }
                 # A newer head's keys, passed through when the spec names them.
                 for key in ("say", "refs"):
@@ -3484,6 +3886,12 @@ def seed_head_rooms(payload):
                     row["attachments"] = pictures
                     refs = "\n".join(f"![{p['name']}](blob:{p['id']})" for p in pictures)
                     row["text"] = f"{row['text']}\n{refs}".strip()
+                # What a line carries beyond the read keys, as head-api adds them: the reactions on
+                # it (by who gave each) and its pin.
+                if isinstance(line.get("reactions"), dict):
+                    row["_reactions"] = {e: list(by) for e, by in line["reactions"].items() if by}
+                if isinstance(line.get("pinned"), dict):
+                    row["_pinned"] = dict(line["pinned"])
                 state["lines"].append(row)
                 if line.get("unread", True):
                     state["unread"].add(seq)
@@ -3505,8 +3913,7 @@ def head_seat_row(seat):
         "label": seat.get("label") or "",
         "doing": seat.get("doing") or "",
         "box": box,
-        "state": seat.get("state"),
-        "can_act": seat.get("can_act"),
+        **seat_capability(seat),
     }
 
 
@@ -3590,6 +3997,7 @@ def head_room_post(room, body):
         thread=thread if isinstance(thread, int) else None,
         # The seat that said a line has seen it, whatever else it has not read.
         unread=False,
+        attachments=attachments,
         say=kind,
     )
     if to is not None and room != DM_ROOM:
@@ -3599,7 +4007,14 @@ def head_room_post(room, body):
             HEAD_ROOMS[room]["lines"].remove(row)
             HEAD_ROOM_SPOKEN.remove(dict(row, room=room))
         head_room_say(
-            DM_ROOM, text, author="operator", kind="operator", to=to, unread=False, say=kind
+            DM_ROOM,
+            text,
+            author="operator",
+            kind="operator",
+            to=to,
+            unread=False,
+            attachments=attachments,
+            say=kind,
         )
     return ROOM_POST_STATUS, {"seq": row["seq"]}
 
@@ -4205,20 +4620,6 @@ IMAGE_TOOLS = [
 ]
 
 
-# The approval probe: one tool the staging config makes the person approve before it runs.
-PROBE_TOOLS = [
-    {
-        "name": "approval_probe",
-        "description": "Run a command once the person approves it.",
-        "inputSchema": {"type": "object", "properties": {"command": {"type": "string"}}, "required": ["command"]},
-    },
-]
-
-
-def approval_probe_result(args):
-    return {"content": [{"type": "text", "text": f"Probe ran: {(args or {}).get('command', '')}"}]}
-
-
 def cad_result(args):
     name = (args or {}).get("name") or "e2e-cube"
     b64 = lambda b: base64.b64encode(b).decode()
@@ -4350,6 +4751,267 @@ def image_edit_result(args):
             {"type": "image", "data": base64.b64encode(PNG_IMAGE).decode(), "mimeType": "image/png"},
         ]
     }
+
+
+# The mime type MCP Apps renders as a View; anything else on a `ui://` resource is legacy HTML.
+MCP_APP_MIME = "text/html;profile=mcp-app"
+COUNTER_URI = "ui://counter/view"
+# The View steps one named counter, so two Views on the same key show the same number.
+COUNTER_KEY = "e2e"
+COUNTER_COUNTS = {}
+COUNTER_LOCK = threading.Lock()
+
+COUNTER_TOOLS = [
+    {
+        "name": "open_counter",
+        "title": "Counter",
+        "description": "Open an interactive counter the user can step with a +1 button.",
+        "inputSchema": {"type": "object", "properties": {"key": {"type": "string"}}},
+        # The tool's App: the host reads this resource and renders it as the tool's result view.
+        "_meta": {"ui": {"resourceUri": COUNTER_URI}},
+    },
+    {
+        "name": "step_counter",
+        "title": "Step the counter",
+        "description": "Add one to the counter and return the new value.",
+        "inputSchema": {"type": "object", "properties": {"key": {"type": "string"}}},
+        # Only the View calls this one: the model gets the app, never the step.
+        "_meta": {"ui": {"visibility": ["app"]}},
+    },
+]
+
+# The View is hand-written JSON-RPC over postMessage rather than the SDK bundle: the staging mock
+# is a plain Python file with no bundler, and the fork's sandbox proxy injects the frame's own
+# bootstrap, so the document only has to speak the protocol.
+COUNTER_VIEW_HTML = """<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Counter</title>
+    <style>
+      :root {
+        color-scheme: light dark;
+        --ink: CanvasText;
+        --paper: Canvas;
+        --line: color-mix(in srgb, CanvasText 22%, transparent);
+      }
+      body {
+        margin: 0;
+        padding: 14px 16px;
+        font: 14px/1.45 system-ui, sans-serif;
+        background: var(--paper);
+        color: var(--ink);
+        display: flex;
+        flex-direction: column;
+        gap: 10px;
+      }
+      .row {
+        display: flex;
+        align-items: baseline;
+        gap: 12px;
+        flex-wrap: wrap;
+      }
+      .count {
+        margin: 0;
+        font-size: 32px;
+        line-height: 1.1;
+        font-variant-numeric: tabular-nums;
+      }
+      .key {
+        margin: 0;
+        font-size: 12px;
+        opacity: 0.7;
+      }
+      button {
+        font: inherit;
+        min-height: 36px;
+        padding: 4px 16px;
+        border-radius: 8px;
+        border: 1px solid var(--line);
+        background: color-mix(in srgb, CanvasText 8%, transparent);
+        color: inherit;
+      }
+      .status {
+        margin: 0;
+        font-size: 12px;
+        opacity: 0.7;
+      }
+    </style>
+  </head>
+  <body>
+    <p class="key" data-testid="counter-key">__KEY__</p>
+    <div class="row">
+      <p class="count" data-testid="counter-value">&ndash;</p>
+      <button type="button" data-testid="counter-plus">+1</button>
+    </div>
+    <p class="status" data-testid="counter-status">connecting</p>
+    <script>
+      (function () {
+        var KEY = '__KEY__';
+        // Ids the host's own requests to this frame never reach, so a reply is never ambiguous.
+        var nextId = 1000;
+        var pending = {};
+        var out = function (id) {
+          return document.querySelector('[data-testid="' + id + '"]');
+        };
+        var show = function (id, text) {
+          out(id).textContent = text;
+        };
+        var notify = function (method, params) {
+          window.parent.postMessage({ jsonrpc: '2.0', method: method, params: params || {} }, '*');
+        };
+        var ask = function (method, params) {
+          var id = nextId++;
+          window.parent.postMessage({ jsonrpc: '2.0', id: id, method: method, params: params || {} }, '*');
+          return new Promise(function (resolve, reject) {
+            pending[id] = { resolve: resolve, reject: reject };
+          });
+        };
+        // The host names its theme and its tokens. The colour-scheme is set first: an App document
+        // paints Canvas light in a dark chat until it says otherwise, whatever tokens follow.
+        var applyStyles = function (context) {
+          if (!context) {
+            return;
+          }
+          if (context.theme === 'dark' || context.theme === 'light') {
+            document.documentElement.style.colorScheme = context.theme;
+          }
+          var vars = context.styles && context.styles.variables;
+          if (!vars) {
+            return;
+          }
+          for (var name in vars) {
+            document.documentElement.style.setProperty(name, vars[name]);
+          }
+        };
+        var setCount = function (result) {
+          var next = result && result.structuredContent && result.structuredContent.count;
+          if (typeof next === 'number') {
+            show('counter-value', String(next));
+          }
+        };
+        window.addEventListener('message', function (event) {
+          var msg = event.data;
+          if (!msg || msg.jsonrpc !== '2.0') {
+            return;
+          }
+          if (msg.method === 'ui/notifications/tool-result') {
+            setCount(msg.params);
+            show('counter-status', 'from the tool result');
+            return;
+          }
+          if (msg.method === 'ui/notifications/host-context-changed') {
+            applyStyles(msg.params);
+            return;
+          }
+          if (msg.id !== undefined && pending[msg.id]) {
+            var slot = pending[msg.id];
+            delete pending[msg.id];
+            if (msg.error) {
+              slot.reject(new Error(msg.error.message || 'host refused the request'));
+            } else {
+              slot.resolve(msg.result);
+            }
+          }
+        });
+        out('counter-plus').addEventListener('click', function () {
+          show('counter-status', 'asking the host');
+          ask('tools/call', { name: 'step_counter', arguments: { key: KEY } })
+            .then(function (result) {
+              setCount(result);
+              show('counter-status', 'stepped by the server');
+            })
+            .catch(function (error) {
+              show('counter-status', 'refused: ' + error.message);
+            });
+        });
+        ask('ui/initialize', {
+          protocolVersion: '2026-01-26',
+          appInfo: { name: 'staging-counter', title: 'Counter', version: '1.0.0' },
+          appCapabilities: { availableDisplayModes: ['inline'] },
+        })
+          .then(function (result) {
+            applyStyles(result && result.hostContext);
+            notify('ui/notifications/initialized');
+            show('counter-status', result && result.hostInfo ? 'connected to ' + result.hostInfo.name : 'connected');
+            var report = function () {
+              notify('ui/notifications/size-changed', {
+                width: Math.ceil(document.documentElement.scrollWidth),
+                height: Math.ceil(document.documentElement.scrollHeight),
+              });
+            };
+            report();
+            if (window.ResizeObserver) {
+              new ResizeObserver(report).observe(document.documentElement);
+            }
+          })
+          .catch(function (error) {
+            show('counter-status', 'handshake failed: ' + error.message);
+          });
+      })();
+    </script>
+  </body>
+</html>
+""".replace("__KEY__", COUNTER_KEY)
+
+# What each server answers `resources/read` with; a server with none is tools-only.
+MCP_RESOURCES = {
+    "/counter/mcp": {COUNTER_URI: {"mimeType": MCP_APP_MIME, "text": COUNTER_VIEW_HTML}},
+}
+
+
+def counter_open_result(args):
+    key = (args or {}).get("key") or COUNTER_KEY
+    with COUNTER_LOCK:
+        count = COUNTER_COUNTS.setdefault(key, 0)
+    return {
+        "content": [
+            {
+                "type": "text",
+                "text": f"Counter {key} is open at {count}. The user steps it with the +1 button in the app.",
+            }
+        ],
+        "structuredContent": {"key": key, "count": count},
+    }
+
+
+def counter_increment_result(args):
+    key = (args or {}).get("key") or COUNTER_KEY
+    with COUNTER_LOCK:
+        COUNTER_COUNTS[key] = COUNTER_COUNTS.get(key, 0) + 1
+        count = COUNTER_COUNTS[key]
+    return {
+        "content": [{"type": "text", "text": f"Counter {key} is now {count}."}],
+        "structuredContent": {"key": key, "count": count},
+    }
+
+
+HOME_TOOLS = [
+    {
+        "name": "fan_status",
+        "description": "Read the server room fan.",
+        "inputSchema": {"type": "object", "properties": {"device": {"type": "string"}}},
+    },
+    {
+        "name": "fan_set",
+        "description": "Set the server room fan speed.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {"percent": {"type": "number"}, "device": {"type": "string"}},
+            "required": ["percent"],
+        },
+    },
+]
+
+
+def fan_status_result(_args):
+    return {"content": [{"type": "text", "text": "e2e fan: 40% (auto)"}]}
+
+
+def fan_set_result(args):
+    percent = (args or {}).get("percent")
+    return {"content": [{"type": "text", "text": f"e2e fan: set to {percent}%"}]}
 
 
 # The approval probe: two tools the staging config makes the person approve. `approval_secret` also
@@ -4652,6 +5314,11 @@ class Handler(BaseHTTPRequestHandler):
             entry["headers"] = {
                 k.lower(): v for k, v in self.headers.items() if k.lower() == "x-llama-priority"
             }
+        # A role-gated server is checked for the identity headers the api sends with each call.
+        if self.path.split("?")[0] == "/home/mcp":
+            entry["headers"] = {
+                k.lower(): v for k, v in self.headers.items() if k.lower().startswith("x-home-")
+            }
         # An approval value never enters the log either: the probe's `_meta` is dropped from it.
         if self.path.split("?")[0] == "/probe/mcp" and isinstance(body, dict):
             params = body.get("params")
@@ -4951,6 +5618,15 @@ class Handler(BaseHTTPRequestHandler):
                 return self.send_json({"you": "operator", "seats": list(HEAD_ROOM_SEATS)})
         if path == "/head/v1/rooms/events":
             return self.room_events_stream()
+        blob = HEAD_ROOM_BLOB_PATH.match(path)
+        if blob is not None:
+            with ROOMS_LOCK:
+                stored = HEAD_ROOM_BLOBS.get(blob.group(1))
+            if stored is None:
+                return self.send_json(
+                    {"error": {"code": "unknown_blob", "message": f"there is no blob `{blob.group(1)}`"}}, 404
+                )
+            return self.send_bytes(stored[1], stored[0]["mime"])
         if path == "/head/v1/rooms/announcements":
             status, payload = head_room_announcements()
             return self.send_json(payload, status)
@@ -5157,6 +5833,8 @@ class Handler(BaseHTTPRequestHandler):
                 return self.send_json({"cards": list(HEAD_CARDS.get(model, []))})
         if path == "/head/v1/rooms" or path.startswith("/head/v1/rooms/"):
             return self.rooms_route(path, query)
+        if path == "/head/v1/seats" or path.startswith("/head/v1/seats/"):
+            return self.seats_route(path, query)
         if path == "/head/v1/attention":
             if not head_token(self):
                 return self.send_json({"error": {"message": "no token"}}, 401)
@@ -5172,9 +5850,23 @@ class Handler(BaseHTTPRequestHandler):
         if session is not None:
             if not (self.headers.get("Authorization") or "").startswith("Bearer "):
                 return self.send_json({"error": {"message": "no token"}}, 401)
+            if tail.startswith("tool/"):
+                # The whole of one tool call. Owner-only like the other session routes, and a
+                # model no exposed session answers to is `no_session` under its own code.
+                if not head_is_owner(self):
+                    return self.send_fixture("sessions-403-not-owner.json")
+                if session not in HEAD_MODELS:
+                    return self.send_json(
+                        {"error": {"code": "no_session", "message": f"no exposed session `{session}`"}},
+                        404,
+                    )
+                return self.head_tool_answer(session, unquote(tail[len("tool/") :]))
             model = self.head_model(session)
             if model is None:
                 return None
+            media = MEDIA_ROUTE.match(path)
+            if media:
+                return self.head_media(model, media.group(2))
             if tail == "models":
                 with SESSION_LOCK:
                     current = session_run(model)["llm"]
@@ -5316,6 +6008,29 @@ class Handler(BaseHTTPRequestHandler):
             return None
         return model
 
+    def head_tool_answer(self, model, call_id):
+        """The whole call, the goldens first: a call another session holds is its 404 golden."""
+        if call_id == "call_read_spilled":
+            return self.send_fixture("tool-missing-spill-200.json")
+        if call_id == "call_read_elses":
+            return self.send_fixture("tool-404-no-call.json")
+        with CARDS_LOCK:
+            full = HEAD_TOOL_FULL
+            tool = dict(HEAD_TOOL)
+        if isinstance(full, dict) and full.get("id") == call_id:
+            return self.send_json(full)
+        if call_id and call_id == tool.get("id"):
+            return self.send_json(tool_payload(tool))
+        return self.send_json(
+            {
+                "error": {
+                    "code": "no_call",
+                    "message": f"session `{model}` holds no tool call `{call_id}`",
+                }
+            },
+            404,
+        )
+
     def head_media(self, model, media_id):
         """The bytes one media fence names, as head-api answers them: the file as it is, under its own
         type and uncached; or one of its refusals, from the goldens."""
@@ -5347,10 +6062,15 @@ class Handler(BaseHTTPRequestHandler):
         path = self.path.split("?")[0]
         body = self.read_body()
         self.record(body if isinstance(body, dict) else {"bytes": len(body)})
+        query = parse_qs(urlparse(self.path).query)
+        if library.route(self, "POST", path, query, body if isinstance(body, dict) else {}):
+            return
         if HEAD_KEY_REJECTED and path.startswith("/head/"):
             return self.send_json(HEAD_KEY_REJECTED_BODY, 401)
         if path in ("/v1/chat/completions", "/head/v1/chat/completions"):
             model = body.get("model") or "mock-chat"
+            stop_event = None
+            delay = CHUNK_DELAY
             if is_follow_request(body):
                 # The follow-on of an answered card or a long turn: no prompt, the rest of that turn
                 # (nothing, once the session has run out of turn). It only ever streams.
@@ -5438,10 +6158,15 @@ class Handler(BaseHTTPRequestHandler):
                 plan = (
                     (None, golden_content(golden, model), None)
                     if golden is not None
-                    else (None, head_reply(body), None)
+                    # S13: the session reads the selection it was offered (the hint) or handed
+                    # (the block), and edits it through the same two tools a native agent gets.
+                    else selection_plan(body, messages, prompt_text.strip())
+                    or (None, head_reply(body), None)
                 )
                 record_media(model, plan[1])
                 record_head_text(model, plan[1])
+                if "letibot-media" not in fences:
+                    plan = (plan[0], plain_media_fence(plan[1]), plan[2])
                 if "```letibot-card" in (plan[1] or ""):
                     # The session raised a card: head-api lists it as open until answered.
                     open_head_card(model, HEAD_OPEN_CARD)
@@ -5498,6 +6223,11 @@ class Handler(BaseHTTPRequestHandler):
                     {"model": model, "turn_id": None, "interrupting": False, "t": time.time()}
                 )
             return self.send_json({"interrupting": False})
+        if path == "/_mock/counter":
+            # A fresh number for the MCP App spec, so its two presses are 1 and 2 on a reused stack.
+            with COUNTER_LOCK:
+                COUNTER_COUNTS.clear()
+            return self.send_json({"ok": True})
         if path == "/_mock/imagegen":
             # A spec takes the image editor down and back (`{"down": true}`) and reads its edits.
             with IMAGEGEN_LOCK:
@@ -5588,7 +6318,8 @@ class Handler(BaseHTTPRequestHandler):
                     return self.send_json({"pending_card": card["req_id"]}, 202)
                 with SESSION_LOCK:
                     session_run(session)["mode"] = mode
-                return self.send_json({"mode": mode})
+                # The point as the daemon's `mode` row spells it: `writes-allowed` is `writes allowed`.
+                return self.send_json({"mode": mode.replace("-", " ")})
             if tail == "visibility":
                 visible = (body or {}).get("visible")
                 if not isinstance(visible, bool):
@@ -5601,8 +6332,9 @@ class Handler(BaseHTTPRequestHandler):
                     HEAD_VISIBILITY.append({"model": session, "visible": visible, "t": time.time()})
                 return self.send_json({"visible": visible})
         if path == "/_mock/head/status":
-            # The spec shapes what one session's status bar reads: its state, notice, context, and the
-            # word its place in the queue was set to.
+            # The spec shapes what one session's status bar reads: its state, notice and measurement, and
+            # the word its place in the queue was set to.
+            # `context_tokens` and `context_window` are the same measurement under its older names.
             with SESSION_LOCK:
                 for model, shape in (body or {}).items():
                     state = session_run(model)
@@ -5649,6 +6381,15 @@ class Handler(BaseHTTPRequestHandler):
                 return self.send_fixture("sessions-403-not-owner.json")
             session_id = unquote(path[len("/head/v1/sessions/") : -len("/wake")])
             status, payload = wake_head_session(session_id, (body or {}).get("model"))
+            return self.send_json(payload, status)
+        if path == "/head/v1/rooms/blobs":
+            if not head_token(self):
+                return self.send_json({"error": {"message": "no token"}}, 401)
+            if not head_is_owner(self):
+                return self.send_fixture("sessions-403-not-owner.json")
+            data = body if isinstance(body, (bytes, bytearray)) else b""
+            name = unquote(self.headers.get("X-Filename") or "")
+            status, payload = head_room_put_blob(bytes(data), name)
             return self.send_json(payload, status)
         room_tool = HEAD_ROOM_TOOL_PATH.match(path)
         if room_tool is not None and room_tool.group(2) in ("pins", "reactions"):
@@ -5710,6 +6451,21 @@ class Handler(BaseHTTPRequestHandler):
                 say=(body or {}).get("say") or "post",
             )
             return self.send_json({"seq": said["seq"]}, 201)
+        if path == "/_mock/head/key":
+            # `{"rejected": true}` makes every /head/ route answer head-api's 401 for a key it does
+            # not know, as after a rotation; `false` takes it back.
+            HEAD_KEY_REJECTED = bool((body or {}).get("rejected"))
+            return self.send_json({"rejected": HEAD_KEY_REJECTED})
+        seat_path = HEAD_SEAT_PATH.match(path)
+        if seat_path is not None and seat_path.group(2) == "todos" and self.command == "POST":
+            if not head_token(self):
+                return self.send_json({"error": {"message": "no token"}}, 401)
+            if not head_is_owner(self):
+                return self.send_fixture("sessions-403-not-owner.json")
+            if HEAD_SEAT_UNREACHABLE:
+                return self.send_json(ROOM_UNREACHABLE, 503)
+            status, payload = head_seat_file(unquote(seat_path.group(1)), body)
+            return self.send_json(payload, status)
         answer_path = HEAD_SEAT_ANSWER_PATH.match(path)
         seat_path = HEAD_SEAT_PATH.match(path)
         if answer_path is not None or (
@@ -5828,6 +6584,14 @@ class Handler(BaseHTTPRequestHandler):
                         )
                         for c in cards
                     ]
+                    # `follow` is the spec's word on whether that card's turn is still running; it
+                    # is not part of head-api's card shape, so it is kept out of the card itself.
+                    for c in cards:
+                        key = (model, c.get("req_id"))
+                        if c.get("follow") is True:
+                            HEAD_FOLLOW.add(key)
+                        else:
+                            HEAD_FOLLOW.discard(key)
                 return self.send_json({"cards": HEAD_CARDS})
         if path == "/_mock/head/notice":
             # The spec sets a session's latest notice by hand; null clears it.
@@ -5901,6 +6665,8 @@ class Handler(BaseHTTPRequestHandler):
                 notify_selection(model)
             return self.send_json(payload, status)
         if path == "/_mock/head/reset":
+            with PROBE_LOCK:
+                PROBE_CALLS.clear()
             seed_head_attention({"reset_marks": True})
             with CARDS_LOCK, SESSIONS_LOCK:
                 HEAD_CARDS.clear()
@@ -5952,6 +6718,8 @@ class Handler(BaseHTTPRequestHandler):
                 HEAD_ROOM_REPLAY = False
                 HEAD_ROOM_WHO = True
                 HEAD_KEY_REJECTED = False
+            with VISIBILITY_LOCK:
+                HEAD_VISIBILITY.clear()
             with SEATS_LOCK:
                 for inbox in SEAT_SUBSCRIBERS:
                     inbox.put(None)

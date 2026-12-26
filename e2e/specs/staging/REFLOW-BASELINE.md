@@ -239,15 +239,49 @@ One commit each:
 The rc-26 baseline that opened this file (82 passed, 142 failed on `v0.8.9-26`) is in the history
 at `1b00261852`.
 
-## Re-run on r730 (`v0.8.9-30-r730`, rc-30 plus the markdown tool row and the header)
+## Re-run on `chips-2` (`v0.8.9-31-chips2`, rc-30 plus the session chips)
 
-The same gate on `6d031224db` — two commits on rc-30: a tool row that read a markdown document
-draws it through the app's own renderer, and the chat header measures the room it has instead of
-the viewport's. Two rows are new (`md-tool-row`, `header`), so the table is 21 features × 2 themes
-× 8 viewports = 336 cells. 336 tests in 19.7 minutes: 291 passed, 45 cells with a finding — the
-thirty phone cells rc-30 already had, twelve in the two new rows, and three overlaps explained
-below. Report `~/e2e-reports/v0.8.9-30-r730-20261223-161858`, shots and contact sheets
-`~/parity-shots/r730/<feature>/`.
+The same gate on `ebe32b3856` with the four chips commits: a fresh stack, 240 tests in 13.9 minutes,
+209 passed and 31 failed. The thirty cells above are the same cells with the same findings — the
+chips were never in the composer column, so losing a phone header button moved no tap target there.
+
+The thirty-first is `dock-12-options` at 320x640, one check:
+
+- overlap: `div "artifacts@stagingcard line e2e" covers div [letibot-card-dock] "Waiting cards" by 288x35px`
+
+The check compares the fixed and sticky layers, and that element is the sticky chat header — its text
+is the selector's seat name and the conversation's title. On the frame the check read, the dock reached
+35px up under it; the shot of the same cell shows the dock capped and clear of the header. The cap is
+measured in a layout effect (`CardDock.tsx`), so the first frame of a twelve-option card at 320 is
+uncapped, and what the check happens to catch is what it reports.
+
+It is not this branch's finding. The cell alone, on this branch's image and on the rc-30 image, same
+box, same mock:
+
+| run | image | 320x640 light | 320x640 dark |
+|---|---|---|---|
+| full gate | `v0.8.9-31-chips2` | fail | pass |
+| cell alone | `v0.8.9-31-chips2` | fail | fail |
+| cell alone | `v0.8.9-31-chips2` | fail | pass |
+| cell alone | `v0.8.9-31-chips2` | fail | pass |
+| cell alone | `v0.8.9-31-chips2` | pass | fail |
+| cell alone | `v0.8.9-30` | pass | pass |
+| cell alone | `v0.8.9-30` | pass | pass |
+| cell alone | `v0.8.9-30` | fail | pass |
+
+Both images flap, in both themes, with the same one element. This branch reaches it more often, which
+is what one more request per chat open on a phone — the permission points, read for the overflow
+menu — does to a window that was already a race. The fix is the dock's first frame being bounded
+before it is measured, not this branch's to make here.
+
+## rc-31 gate (`v0.8.9-31`, rc-30 plus the eight branches)
+
+The same gate on the integration tip `d1382e31a1`, a fresh stack and database: 31 seats x 2 themes x
+8 viewports, **496 tests in 30.1 minutes: 470 passed, 26 failed, none flaky, none skipped**. Report
+`~/e2e-reports/v0.8.9-31-20261223-210923/results.json`; every shot and a contact sheet per seat and
+theme under `~/parity-shots/rc31`, the seats' conversations in `reflow-seats.json` beside the
+report. An earlier run of the same gate at `df334ae6d4` (30 seats, 480 tests, 454 / 26) is under
+`~/e2e-reports/v0.8.9-31-20261223-115717`.
 
 | feature | 320x640 | 375x667 | 390x844 | 768x1024 | 1024x768 | 1440x900 | 1920x1080 | 844x390 |
 |---|---|---|---|---|---|---|---|---|
@@ -255,12 +289,12 @@ below. Report `~/e2e-reports/v0.8.9-30-r730-20261223-161858`, shots and contact 
 | dock-1-card dark | pass | pass | pass | pass | pass | pass | pass | pass |
 | dock-3-cards light | pass | pass | pass | pass | pass | pass | pass | pass |
 | dock-3-cards dark | pass | pass | pass | pass | pass | pass | pass | pass |
-| dock-12-options light | fail: overlap | pass | pass | pass | pass | pass | pass | pass |
+| dock-12-options light | pass | pass | pass | pass | pass | pass | pass | pass |
 | dock-12-options dark | pass | pass | pass | pass | pass | pass | pass | pass |
 | dock-cyrillic light | pass | pass | pass | pass | pass | pass | pass | pass |
 | dock-cyrillic dark | pass | pass | pass | pass | pass | pass | pass | pass |
-| dock-long-seat light | pass | pass | pass | pass | pass | pass | pass | fail: overlap |
-| dock-long-seat dark | pass | pass | pass | pass | pass | pass | pass | fail: overlap |
+| dock-long-seat light | pass | pass | pass | pass | pass | pass | pass | pass |
+| dock-long-seat dark | pass | pass | pass | pass | pass | pass | pass | pass |
 | dock-hidden-pill light | pass | pass | pass | pass | pass | pass | pass | pass |
 | dock-hidden-pill dark | pass | pass | pass | pass | pass | pass | pass | pass |
 | dock-0-cards light | fail: taps | fail: taps | fail: taps | pass | pass | pass | pass | pass |
@@ -275,14 +309,12 @@ below. Report `~/e2e-reports/v0.8.9-30-r730-20261223-161858`, shots and contact 
 | tool-row-collapsed dark | fail: taps | fail: taps | fail: taps | pass | pass | pass | pass | pass |
 | tool-row-expanded light | fail: taps | fail: taps | fail: taps | pass | pass | pass | pass | pass |
 | tool-row-expanded dark | fail: taps | fail: taps | fail: taps | pass | pass | pass | pass | pass |
-| md-tool-row light | fail: taps | fail: taps | fail: taps | pass | pass | pass | pass | pass |
-| md-tool-row dark | fail: taps | fail: taps | fail: taps | pass | pass | pass | pass | pass |
-| header light | fail: taps | fail: taps | fail: taps | pass | pass | pass | pass | pass |
-| header dark | fail: taps | fail: taps | fail: taps | pass | pass | pass | pass | pass |
 | diff-card light | pass | pass | pass | pass | pass | pass | pass | pass |
 | diff-card dark | pass | pass | pass | pass | pass | pass | pass | pass |
-| stl-stage light | fail: taps | fail: taps | fail: taps | pass | pass | pass | pass | pass |
-| stl-stage dark | fail: taps | fail: taps | fail: taps | pass | pass | pass | pass | pass |
+| tool-payload light | pass | pass | pass | pass | pass | pass | pass | pass |
+| tool-payload dark | pass | pass | pass | pass | pass | pass | pass | pass |
+| stl-stage light | fail: taps | pass | pass | pass | pass | pass | pass | pass |
+| stl-stage dark | fail: taps | pass | pass | pass | pass | pass | pass | pass |
 | mermaid light | fail: taps | fail: taps | fail: taps | pass | pass | pass | pass | pass |
 | mermaid dark | fail: taps | fail: taps | fail: taps | pass | pass | pass | pass | pass |
 | refused-row light | pass | pass | pass | pass | pass | pass | pass | pass |
@@ -315,57 +347,51 @@ below. Report `~/e2e-reports/v0.8.9-30-r730-20261223-161858`, shots and contact 
 | rooms-no-coordinator dark | pass | pass | pass | pass | pass | pass | pass | pass |
 | session-picker light | pass | pass | pass | pass | pass | pass | pass | pass |
 | session-picker dark | pass | pass | pass | pass | pass | pass | pass | pass |
-| about-android-app light | pass | pass | pass | pass | pass | pass | pass | pass |
-| about-android-app dark | pass | pass | pass | pass | pass | pass | pass | pass |
 
-### The two new rows
+Every red cell is one the rc-30 gate above leaves, and the checks that failed are the same ones:
 
-- **`header`** passes every layout check at every width in both themes: nothing overlaps, nothing
-  is laid out past the pane, no text is cut where the reader cannot reach an ellipsis, and the
-  floors the row states hold — the chat title keeps at least 120px in a bar 480px wide or more and
-  40px in a narrower one, and a session chip's value keeps 24px, so no chip folds to a bare
-  chevron. What it reports on a phone is four controls under 40x40: `model-selector-button` at
-  72x36 (96x36 at 390x844), `letibot-session-menu` 36x36, `header-new-chat-button` 36x36,
-  `header-overflow-menu` 36x36. Those are LibreChat's 36px controls, the sizes the composer's own
-  controls are already recorded at; the gate never measured the header before, and nothing in
-  this round resizes them.
-- **`md-tool-row`** passes every layout check at every width: the note draws as a document inside
-  the row's own box from 320 to 1920 and in landscape. On a phone it reports ten controls under
-  40x40 — the row's own 20px-tall button, the code block's 30x30 Run Code / Download / Copy and
-  the message's 22x22 Copy — the sizes the tool row and the mermaid fence already report.
+- `dock-0-cards` and `mermaid`: the same elements, the same sizes (the four composer-column
+  controls; the mermaid viewer's five). No seat is `overlap`, `viewport`, `text-cut` or `focus`.
+- `tool-row-collapsed`: `button "Read: build/artifacts/box1/release/manifest.json" is 260x20`, at
+  all three phones.
+- `tool-row-expanded`: the same row at 280x20, 335x20 and 350x20, and nothing else: the `Copy` and
+  `Parameters` buttons the rc-30 gate named belong to the upstream tool row, and a letibot tool
+  fence is `ToolPayload` now, which draws its Arguments and Output panes with no button under 40.
+- `stl-stage` passes at 375x667 and 390x844 now: `7be68d06fa` wraps the card's header on a phone,
+  where rc-30 measured the download button at 28x28 and 9x28. At 320x640 it is 33x40, 7 short of
+  40 wide.
 
-### Three overlap cells are the stack's, not the layout's
+No seat is `overlap`. The run before this one failed `dock-12-options` at 320x640 — the header
+covered `letibot-card-dock` by 288x35px — because the dock's height cap was measured before
+`LetibotStatusBar` mounted in the same column and grew it; `d1382e31a1` watches that column, and the
+dock keeps its 4px clear of the header at every width. (`letibot-card-island covers
+letibot-card-dock` in the full suite is the same late arrival, with the island in place of the
+status bar.)
 
-`dock-12-options` at 320x640 in light and `dock-long-seat` at 844x390 in both themes report
-`div [letibot-card-island] covers div [letibot-card-dock]` (288x31px and 426x21px). The island
-exists only for a seat holding a card in *another* conversation, and this sweep ran on a stack
-earlier partial runs of the same gate had already used, so seats carried a second conversation.
-On a wiped stack the same two rows — 32 cells, `-g 'dock-12-options|dock-long-seat'` — all pass
-(`~/e2e-reports/v0.8.9-30-r730-20261223-164613`), which is how rc-30's own baseline has them.
-The same flapper is recorded on `chips-2` in the history.
+The twelve seats this branch adds — `tool-payload`, `media-image`, `media-pictures`, `media-stl`,
+`media-video`, `media-files`, `rooms-list`, `rooms-room`, `rooms-thread`, `rooms-over-cap`,
+`rooms-no-coordinator` and `session-picker` — pass at every viewport in both themes, as do
+`refused-row`, `turn-refusal`, `no-reply` and `silent-turn`.
 
-### What the new shots show
+### What the new seats' shots show
+
+The sheets are `~/parity-shots/rc31/<seat>/contact-<theme>.png`; a full-size shot is beside each.
+Dark lays out as light, with the contrast the rc-30 section describes.
 
 - **tool-payload**: the Arguments pane draws the call's JSON under the tool row at every width, the
   "Show all 14 lines" overflow under it, and the Output in its own block; the status chip and the
   result line read whole at 320.
-- **media-image**: the shared image attachment, as a native tool's picture is drawn: the picture
-  fills the column up to 512 wide, its height by its own shape (capped at 45vh), the viewer's own
-  button and lightbox on it. Held inside the column at every width (the five `media-*` rows were
-  re-measured on `v0.8.9-p6`, see below).
-- **media-pictures**: the pictures stack at every width now, each in its own box up to 512 wide —
-  rc-31's own renderer laid three across from 1024 up — each scaled to the column with no sideways
-  scroll; the one the fence gave no shape for is letterboxed at the left of its box, and the reply
-  text wraps under them.
+- **media-image**: one attachment, held inside the column at every width.
+- **media-pictures**: three attachment images across from 1024 up, stacked below it, each scaled to
+  the column with no sideways scroll and the reply text wrapping under them.
 - **media-stl**: the viewer keeps its card at every width with the model header and `Reset view`
   inside it; on a phone the header wraps under the tool row instead of cutting the download control
   away.
-- **media-video**: the browser's own player under the call, its scrubber and 0:00 / 0:02 readout
-  whole at 320; the changes list under it wraps without pushing the card wider.
-- **media-files**: the shared file chip holds the name, its kind and its size (`report.pdf`,
-  `Document · 18.0 KB`) and downloads on ask; the three items the mock's route refuses — `gone-clip.mp4`,
-  `huge-take.mp4`, `outside-shot.png` — are one quiet line each, `<name> · not shown`, read whole at
-  320.
+- **media-video**: the player keeps its scrubber and its 0:00 / 0:02 readout at 320; the changes
+  list under it wraps without pushing the card wider.
+- **media-files**: the file card holds the name, the size and the download arrow; the three "not
+  shown" reasons the mock sends — outside the session's workspace, no longer available, larger than
+  64 MB — each read whole at 320.
 - **rooms-list**: the panel lists the rooms with their member counts; a long room id is cut by the
   row, not by the viewport. Below md the panel is reached through the drawer the spec opens.
 - **rooms-room**: the room's lines read at every width; the long id and the URL wrap, the "Say it"
@@ -376,30 +402,34 @@ The same flapper is recorded on `chips-2` in the history.
   above the send button and the 4001 / 4000 counter beside it, at every width.
 - **rooms-no-coordinator**: the panel says no coordinator is answering and names the socket, with
   `Retry` under it, wrapped to two lines on a phone.
+- **session-picker**: the header read the way a person reads it — the native selector says "Session"
+  and names the seat (`tooling@staging`), the model chip `Model: DeepSeek V4.1 Flash`, the mode chip
+  `Mode: Default`, never a bare word. Below 768 CSS px the header is in drawer mode: the chips are
+  gone and the same two rows are ticked in the header's one overflow menu. The row's second half
+  opens the chat named after its seat (`tooling` on `tooling@staging`): the picker already carries
+  that name, so the title slot is empty, while the renamed chat it starts on keeps `tool payload
+  e2e`.
 
 ### How this run was made
 
-`~/r-rc31/final-chain.sh`: the stack down, both images rebuilt from `git archive HEAD` at the tip
-(cheap from the cache), the staging state wiped, `up.sh v0.8.9-31`, `seed.sh`, then this spec alone
-with `E2E_SHOTS_DIR=~/parity-shots/rc31`. 30 seats x 8 viewports x 2 themes is 480 shots and 60
-contact sheets.
+`~/r-rc31/finalbuild.sh` after `down.sh` (a tag the running api container holds cannot be removed),
+then the staging state wiped, `up.sh v0.8.9-31`, `seed.sh`, then this spec alone with
+`E2E_SHOTS_DIR=~/parity-shots/rc31`. 31 seats x 8 viewports x 2 themes is 496 shots and 62 contact
+sheets. The spec's `beforeAll` builds its 19 chats one turn each under `test.setTimeout(300_000)`:
+on a cold stack the nineteenth ran past the default 120 s test timeout and killed the run inside the
+hook, twice.
 
-The five `media-*` rows were re-measured on `r728-p6-media` (`v0.8.9-p6`, the media drawn by the
-shared attachment renderer): a fresh stack, this spec with `-g media-`, `E2E_SHOTS_DIR=~/parity-shots/r728-p6`
-— 5 seats x 8 viewports x 2 themes, 80 shots and 10 contact sheets, all `pass`. Their sheets are
-`~/parity-shots/r728-p6/<seat>/contact-<theme>.png`; every other row above is the rc-31 record.
-
-The media rows settle through `settleMediaRows` (`reflow.ts`): a media item is fetched only once its
-row is on screen, so every item is scrolled into view first and the page is polled until each is
-drawn — or, for one the route refused, replaced by its own line. The reflow seed (`beforeAll`,
-nineteen chats) sets its own 300 s with `test.setTimeout`; `test.beforeAll` takes no timeout
-argument, and on a busy box the seed outgrows a test's 120 s.
-
-The staging suite (`run.sh` with no spec filter) runs this spec with every other one; these 26 are
-its rc-31 reds, and the rc-30 full suite's own three (`18-fact-scope`, `29-dead-provider`,
+The staging suite (`run.sh` with no spec filter) runs this spec with every other one. On a wiped
+stack at `fb7683a4ea` it gave 845 passed, 30 failed, 1 skipped
+(`~/e2e-reports/v0.8.9-31-20261223-180621`): these 26 phone cells, `09-letibot` (a spec query that
+also named the sidebar's `letibot sessions` button; fixed in `125027db2f`, passing alone),
+`19-stop-and-notices` (passing alone — a load flake), `dock-12-options dark` at 320
+(`letibot-card-island` covered the dock: the stack state of running reflow after the other specs)
+and `turn-refusal light` at 844x390 (its edit flow timed out; the targeted rerun died in the
+`beforeAll` above). The rc-30 full suite's own three (`18-fact-scope`, `29-dead-provider`,
 `14-card-dock`, each a timeout or a count that passes alone) are not this branch's.
 
-## Re-run on `sel-p11b-cad` — the CAD card rows (`cadp11b`)
+# Reflow gate: r728-p4 (`v0.8.9-31-r728p4`)
 
 The one shared card (native `ask_user_question` and approval pinned beside a remote question) on
 the r728-p4 image, with the new `dock-collapsed` row and the neutral `card-*` test ids.
@@ -458,6 +488,8 @@ the r728-p4 image, with the new `dock-collapsed` row and the neutral `card-*` te
 | media-video dark | pass | pass | pass | pass | pass | pass | pass | pass |
 | media-files light | pass | pass | pass | pass | pass | pass | pass | pass |
 | media-files dark | pass | pass | pass | pass | pass | pass | pass | pass |
+| rail-labels light | pass | pass | pass | pass | pass | pass | pass | pass |
+| rail-labels dark | pass | pass | pass | pass | pass | pass | pass | pass |
 | rooms-list light | pass | pass | pass | pass | pass | pass | pass | pass |
 | rooms-list dark | pass | pass | pass | pass | pass | pass | pass | pass |
 | rooms-room light | pass | pass | pass | pass | pass | pass | pass | pass |
@@ -607,6 +639,63 @@ The first reflow run on the image before the last fixes found four rows that the
 `md-tool-row` drew the payload panel's source instead of the rendered note, `header` showed one
 letter per session chip at 1440 and 1920 once the priority chip made four, the phone header's new
 chat and overflow buttons were 36px, and the About credit link was 32px tall.
+## Re-run on `sel-p11b-cad` — the CAD card rows (`cadp11b`)
+
+`image local/librechat-artifactd:cadp11b` (built from `208c4945f5`), fresh stack, spec filtered to
+the new feature: `E2E_REUSE=1 ~/bin/gate-slot.sh ~/r-cad/e2e.sh 90-reflow.spec.ts -g cad-card`.
+16 passed in 3.7 minutes (`~/e2e-reports/cadp11b-20261224-085432/results.json`), shots and contact
+sheets in `~/parity-shots/cadp11b/cad-card/` (`contact-light.png`, `contact-dark.png`): the bracket
+draws with four holes at every width, the toolbar folds to its menu at 844x390, and no tap target,
+focus ring or horizontal scroll check fails. Dark lays out as light.
+
+| feature | 320x640 | 375x667 | 390x844 | 768x1024 | 1024x768 | 1440x900 | 1920x1080 | 844x390 |
+|---|---|---|---|---|---|---|---|---|
+| cad-card light | pass | pass | pass | pass | pass | pass | pass | pass |
+| cad-card dark | pass | pass | pass | pass | pass | pass | pass | pass |
+
+The unfiltered 592-cell run was not completed here: it was stopped after the first 24 cells (the
+pre-existing phone `taps` failures make each failing cell's trace save take about two minutes).
+The other features' rows are unchanged from the sections above.
+# Reflow gate: rooms-plus (`v0.8.9-plus2`)
+
+The rows rooms-plus added, rerun on the image with live marks: `dock-advice` (the guard verdict on
+an approval card in the dock), `rooms-marks` (a room with refs, reactions, a pin and a filed
+reply), `rooms-pins-open` (the pins strip opened to two pins), `rooms-file` (the filing form open
+under a line), `rooms-search` (search with hits), `rooms-capability` (People rows with capability
+chips) and `boards-capability` (Boards rows with capability chips). Live marks change no layout:
+they write the same reactions, pin mark and strip rows a reread would.
+
+| feature | 320x640 | 375x667 | 390x844 | 768x1024 | 1024x768 | 1440x900 | 1920x1080 | 844x390 |
+|---|---|---|---|---|---|---|---|---|
+| dock-advice light | pass | pass | pass | pass | pass | pass | pass | pass |
+| dock-advice dark | pass | pass | pass | pass | pass | pass | pass | pass |
+| rooms-marks light | pass | pass | pass | pass | pass | pass | pass | pass |
+| rooms-marks dark | pass | pass | pass | pass | pass | pass | pass | pass |
+| rooms-pins-open light | pass | pass | pass | pass | pass | pass | pass | pass |
+| rooms-pins-open dark | pass | pass | pass | pass | pass | pass | pass | pass |
+| rooms-file light | pass | pass | pass | pass | pass | pass | pass | pass |
+| rooms-file dark | pass | pass | pass | pass | pass | pass | pass | pass |
+| rooms-search light | pass | pass | pass | pass | pass | pass | pass | pass |
+| rooms-search dark | pass | pass | pass | pass | pass | pass | pass | pass |
+| rooms-capability light | pass | pass | pass | pass | pass | pass | pass | pass |
+| rooms-capability dark | pass | pass | pass | pass | pass | pass | pass | pass |
+| boards-capability light | pass | pass | pass | pass | pass | pass | pass | pass |
+| boards-capability dark | pass | pass | pass | pass | pass | pass | pass | pass |
+
+112 tests, 112 passed. Sheets: `~/parity-shots/plus2/reflow/<feature>/contact-<theme>.png` (14
+sheets, 112 shots).
+
+What the shots show: no sideways scroll and nothing outside the viewport; dark reads like light
+(chips, reaction pills and the strip keep their contrast). On phones the strip and the reaction row
+stay inside the panel, and a long Cyrillic pin truncates with an ellipsis before the unpin and count
+buttons. `rooms-capability` at 320 and 375 truncates a seat's second line and keeps its chip whole.
+At 844x390 the room panel is short: the first line scrolls under the strip and the composer takes
+about a third of the height. The chat column beside it has the card island over its title row, the
+same in every 844x390 row of this run.
+
+How this run was made: staging state `librechat-staging-plus2` on 3856/3857, spec 43 first with
+`E2E_KEEP=1`, then `90-reflow.spec.ts` with `--grep` on the seven ids and `E2E_REUSE=1`, both
+through `gate-slot.sh`; table from `baseline.py`, sheets from `contact.py`.
 
 ## rc-34c gate (`v0.8.9-34c`, -34a plus seven folds)
 

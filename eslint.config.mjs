@@ -449,6 +449,9 @@ export default [
           allow: [
             // client/src/style.css and the library's component CSS
             'icon-*',
+            // packages/chat/src/clickhouse.css, which loads with the ClickHouse card
+            'ch-*',
+            'avatar-stroke',
             // client/src/tv/tv.css: the TV chunk keeps its own CSS, built for Chrome 83
             'tv-*',
             'hover-button',

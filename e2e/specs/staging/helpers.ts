@@ -140,11 +140,13 @@ export async function open(
   } = {},
 ): Promise<Session> {
   const context = await browser.newContext(options);
+  // An init script runs in every frame of the context, and an MCP App View is an opaque-origin
+  // frame with no storage at all; the refused write is that View doing its job.
   await context.addInitScript(() => {
     try {
       localStorage.setItem('navVisible', 'true');
     } catch {
-      /* an opaque-origin frame (a sandboxed srcdoc) has no localStorage */
+      /* a sandboxed frame: it is shown nothing of the user's */
     }
   });
   const page = await context.newPage();

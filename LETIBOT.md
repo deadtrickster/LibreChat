@@ -24,6 +24,8 @@ upstream. Each patch is one commit with its tests.
   defaults to `assistant`, and GLM reasoning is replayed in tool loops as for DeepSeek.
 - **Read-aloud controls.** The read-aloud button is play, pause, resume, with a separate Stop.
   The whole message goes to the TTS server in one request and plays as the response streams.
+- **Persona voices.** A persona has a voice per language and reads its replies aloud as they
+  arrive. See [Persona voices](#persona-voices).
 - **Push-to-talk.** The composer mic is a big hold-to-talk button: hold and release to record
   one take, or tap to start and tap again to stop. A ring around it follows the voice level.
   "Send on release" (Settings, Speech) sends the take as soon as it ends; it is on by default on
@@ -72,7 +74,25 @@ upstream. Each patch is one commit with its tests.
   with `1 of 3`; arrows skip between cards, a click, a digit or the card's own reply box answers
   exactly the card on screen by its `req_id`, and a hide button collapses the dock to a `3 cards`
   pill remembered per conversation. The sidebar badge and the tab title count a user's open cards,
-  and a small island opens the chat cards are waiting in. See [The card dock](#the-card-dock).
+  and a small island opens the chat cards are waiting in; below the drawer breakpoint it is a
+  full-width line under the chat header, not a pill over it. See [The card dock](#the-card-dock).
+- **Stop and notices.** The composer's Stop on a letibot chat asks head-api to interrupt the
+  session first (`POST /api/letibot/interrupt`), since closing the stream does not stop its turn;
+  the button spins until head-api answered and the stream is left a moment to end with `_Stopped._`.
+  A provider notice is one line in its level's colour where it arrives in a reply, and the latest
+  one (`GET /api/letibot/status`) a banner above the composer: since when, Dismiss, Retry on error.
+- **A card that asks for a value.** A `sudo`, `secret` or `text` card is answered in its own field
+  above the composer — masked for a password, plain for a value — and its answer goes to
+  `POST /api/letibot/cards/secret`, forwarded to head-api with the user's own key. The value is kept
+  nowhere: not in a message, not in Mongo, not in the query cache or an atom, not in localStorage,
+  not in a server log. A failure says what went wrong here and never repeats what head-api said;
+  Cancel sends `{"refuse":true}` and no value at all. See
+  [A card that asks for a value](#a-card-that-asks-for-a-value).
+- **The turn goes on after the answer.** When answering a dock card unblocks a session whose turn is
+  still running, head-api's answer reply carries `follow: true`. The chat then starts a turn with no
+  prompt and no user bubble of its own — `letibot: { follow: true }` on the payload, `text` empty —
+  and the endpoint streams the rest of that turn into the chat. An answer that left nothing running
+  ends the turn as before.
 - **Session commands (slash verbs).** A letibot chat runs head-api's verbs only from an explicit act:
   the `/` button by the composer's `+` (`Ctrl+/` with the caret inside) lists what
   `GET /v1/sessions/{model}/verbs` offers, each with the arguments it takes; the chat header's
@@ -82,8 +102,9 @@ upstream. Each patch is one commit with its tests.
 - **Fresh model list for a changing endpoint.** A custom endpoint's `models.fetchNoCache: true` skips
   the model-query cache for that endpoint, and `validateAgentModel` reloads its list once when a
   request names a model the list lacks. The client asks for the selected endpoint's list when the
-  model selector opens and on window focus, and a conversation keeps showing its own model name
-  even when the selector's list does not offer it yet.
+  model selector opens and on window focus, and the header's label follows the conversation: it
+  shows the conversation's own model name while the selector's list has not resolved its endpoint
+  or spec yet, and reads `Select a model` only for a conversation without a model.
 - **A provider that is out hides itself.** A turn that ends `out_of_balance` or `invalid_key`
   greys its endpoint in the model picker, with the reason, and takes no new chats on it; the
   failed turn's error card has one button, `Switch to <fallback>`, that moves the chat onto the
@@ -147,6 +168,13 @@ upstream. Each patch is one commit with its tests.
   a device code, shows `type /login chat <code> in a letibot head`, and the spoken approval lands
   the token as that user's key for the endpoint. See
   [letibot pairing](#letibot-pairing-device-code).
+- **Android app download.** With `ANDROID_APK_DIR` set, the server hands out `letichat.apk` and
+  its `version.json` at `/download/android/`, with no login, and Settings > About links to the
+  download page. Unset, the routes are 404 and the link is hidden. See
+  [Android app download](#android-app-download).
+- **Sign in with your phone.** A TV or other keyboard-less device opens `/device-login`, shows a
+  code and a QR, and a signed-in phone approves it on `/activate`; the device gets a normal
+  session. See [Sign in with your phone](#sign-in-with-your-phone).
 - **Personal assistant.** One assistant per person with a pinned Assistant chat, reminders and
   timers on a wall-clock scheduler, a talk endpoint that routes by rules, one model call or a
   queued handoff, and family roles with per-kid safety levels. See
@@ -208,6 +236,20 @@ upstream. Each patch is one commit with its tests.
   wake that another machine holds or that is no longer stored is said on that row. Routes
   `GET /api/letibot/sessions` and `POST /api/letibot/sessions/:id/wake` answer in head-api's own row
   and refusal codes, and typed text stays a prompt.
+- **The session drawer: subagents and board.** One entry point opens what a letibot session is
+  running and its board: the header's session chip from `md`, the first item of the phone's session
+  menu below it. The subagents tab lists the session's children as head-api lists them and opens one
+  child's transcript read-only, paged towards the top with the `before` cursor, each tool row the
+  stream's own version 2 fence drawn by the chat's tool row. The board tab gives every row a status
+  checkbox: an operator's row ticks and a new one is added, a model's row is read-only with the rows
+  it waits on, and a write is drawn at once and rolled back when head-api refuses it, said by its
+  code (`not_yours`, `no_row`, `already_there`). From `md` the drawer is the side panel
+  `Presentation` lays out beside the chat, so the transcript and the composer keep their column;
+  under the side panel's own sheet threshold (868 px) it is a bottom sheet whose floor is the
+  composer band's top edge, so it never covers it. Routes `GET /api/letibot/children`,
+  `GET /api/letibot/children/:child/transcript` and `GET|POST|PATCH /api/letibot/todos` forward to
+  head-api with the requesting user's own stored key, and the drawer addresses the chat by its own
+  `endpoint` and `model` - not the effective endpoint, which is `custom` for a letibot chat.
 - **The box's rooms.** A sidebar panel lists the rooms of the user's letibot head — the box's
   shared rooms, not the user's chats — with the unread the operator seat still has, and one room
   opens to its lines: an answer sits under the line it answers, "load older" widens the window,
@@ -215,11 +257,37 @@ upstream. Each patch is one commit with its tests.
   `GET /api/letibot/rooms/:room/messages` and `POST /api/letibot/rooms/:room/messages` answer in
   head-api's own row and refusal codes, and `GET /api/letibot/rooms/events` is a private stream of
   the lines the room pushes. See [The box's rooms](#the-boxs-rooms).
+- **MCP Apps.** A tool of an MCP server can carry an interactive view: its result points at a
+  `ui://` resource the host renders in a frame the view cannot step out of, and every call the view
+  makes goes through the host and asks the user first. Upstream ships the renderer with it turned
+  off, so the work here is the settings that turn it on and a staging server that proves the whole
+  path. See [MCP Apps](#mcp-apps).
+- **Chat trash.** A deleted chat goes to the Trash for `TRASH_RETENTION_DAYS` (30), with Undo,
+  Restore, Delete forever and Empty trash. See [Chat trash](#chat-trash).
 - **Waiting on you.** One list of every open card, room blocker, board question, outside wait and
   provider notice on the head's box, oldest first, a top-level sidebar panel with a count on its
   icon and on the installed app. Each item is answered by its own buttons. Each signal kind is
   pushed now, kept for a morning digest or dropped, per user, with quiet hours; the digest is
   built from data, pushed and pinned on the list. See [Waiting on you](#waiting-on-you).
+
+## Branding
+
+The product shows as letichat ("Letichat" at the start of a sentence). Internal names stay
+upstream's: package names, env vars, API paths, the Mongo database and the `librechat.yaml` file.
+
+- `APP_TITLE` still renames everything a user sees (tab title, login page, sidebar mark, emails,
+  the TOTP issuer, the passkey name); unset, it is `letichat`.
+- The generic footer reads "letichat, based on LibreChat <version>"; `CUSTOM_FOOTER` replaces it.
+  Settings, About keeps the "based on LibreChat (MIT)" line whatever the footer says.
+- The PWA manifest name and the page `<title>` are build-time values in `client/vite.config.ts`
+  and `client/index.html`.
+- The icon sources are `client/brand/icon.svg` (the mark), `client/brand/icon-maskable.svg` (full
+  bleed, for the maskable PWA icon and the iOS touch icon) and `client/brand/icon-mono.svg` (one
+  colour, for the push badge). `scripts/brand-icons.sh` renders `client/public/assets/letichat-*`
+  and `client/public/favicon.ico` from them in a container. The app refers only to the
+  `letichat-*` names: browsers keep a favicon or logo under its old URL for days, so a new mark
+  ships under new names. The same mark in `currentColor` is `components/Brand/LetichatMark.tsx`,
+  the default agent avatar.
 
 ## draw.io diagrams
 
@@ -375,12 +443,31 @@ context. Added to a group conversation, it takes part on its own. Needs `ARANGO_
 social graph. REST under `/api/social/personas`, logic in `api/server/services/Personas`,
 UI in the Personas sidebar section.
 
-- After every saved message, each persona present makes a short tool-less call
-  (`{speak, urgency, reason}`) on its own model or the conversation's decider model.
-- One speaker at a time: the most urgent persona over the threshold gets the floor after a short
-  random delay. An @mention forces that persona. Personas answer each other too.
-- Brakes: a budget of persona turns since the last human message, a per-persona cooldown, a
-  human post cancels any queued or running persona turn, and the conversation owner can pause.
+- Direct address answers at once, with no speak decision and no delay: an @mention, the
+  persona's name opening or closing the message ("Vega, ...", "Hallo Vega", "..., Vega?"), its
+  Latin or Cyrillic form with Russian case endings ("Вега", "Вег", "Веге"), or a question in a
+  conversation where it is the only persona, or a message whose `metadata.addressedPersonaId`
+  names it (an answer to its card). Detection is `addressedPersona` in
+  `librechat-data-provider`, shared by the server and the composer.
+- The composer sends an addressed message to `POST /api/social/personas/conversations/:id/messages`
+  instead of a model turn: the human message is saved, other participants get it as a live event,
+  and only the persona answers. Messages with files take the normal turn.
+- Otherwise, after every saved message each persona present makes a short tool-less call
+  (`{speak, urgency, reason}`) on its own model or the conversation's decider model, and the most
+  urgent one over the threshold gets the floor after a short random delay. Personas answer each
+  other too.
+- Replies stream: `persona_delta` events (`messageId`, character `index`, `delta`, the message
+  skeleton with name and avatar) reach every participant on the conversation's live events, then
+  `persona_stream_end` (`done`, `interrupted` or `dropped`) and the saved message, saved once.
+- A human post stops a speaking persona. What it already said is kept, marked
+  `metadata.interrupted`: everyone saw it and the next message hangs off it. A reply stopped
+  before its first word is dropped. A human typing drops only a queued turn or a pending decision.
+- Brakes: a budget of persona turns since the last human message, a per-persona cooldown, and
+  the conversation owner can pause, which also silences direct address.
+- A persona may name a fast model (`fast: {endpoint, model}`) for replies when addressed. Its home
+  chat, which is always direct address, runs on it too.
+- Personas speak Russian, English and German. The reply prompt and the home chat carry that rule,
+  and each reply is told the language of the last human message.
 - A reply runs through the agents SDK with the persona's instructions, the last messages of its
   home chat (and the home chat summary, if any) when nobody outside the home chat's audience is
   present, what its memory knows about the people present, and the group conversation. Replies are
@@ -1045,6 +1132,36 @@ The same resolver names the server where the UI says which server a call went th
 (`getServerDisplayName`). Providers receive no extra field: `toProviderToolDefinition` strips
 `title`.
 
+## A provider that is out
+
+A chat turn that ends with `out_of_balance` or `invalid_key` (the class the error copy is written
+from) marks its endpoint in the api process; a rate limit, a 5xx or a refused connection leaves it
+selectable. `GET /api/endpoints` carries the mark as `availability: {unavailable, reason, since}`,
+the client polls that route once a minute while anything is marked, and the picker shows the
+endpoint greyed with its reason and refuses it for new chats, search results included. A chat
+already on the endpoint keeps working; its next answered turn lifts the mark.
+
+The mark is in-process: a restart forgets it, and the next failed turn re-learns it. The probe that
+lifts it is one token (`POST <baseURL>/chat/completions`, `max_tokens: 1`) on the model that failed;
+the model list is never consulted, because it answers 200 to a key that is out of balance. A probe
+runs every `LETIBOT_REPROBE_INTERVAL_MS` (env, default 600000), and before an administrator's
+`/api/models` response; one probe per endpoint is in flight at a time. An endpoint whose key is
+`user_provided`, or that lists no model, is never probed.
+
+Under the error, one button, `Switch to <fallback>`, calls `POST /api/convos/:id/fallback-switch`:
+it moves the owner's document and every seat of a shared chat onto the deployment's fallback model,
+records one model-switch row with reason `fallback` (`<model> is out - now on <fallback>`), and
+publishes `conversation_settings` with `changed: ['model']`. Nothing is resent: the next message
+typed is what the fallback answers. The fallback is a `librechat.yaml` key:
+
+```yaml
+letibot:
+  fallbackModelSpec: 'Workstation::gpt-4o'
+```
+
+`<endpoint>::<model>` (a custom endpoint and one of its models), or a model spec's name. Unset, the
+error says what happened and offers no button.
+
 ## Diff cards
 
 head-api puts a file change on the tool call that made it and sums up the turn at its end (the
@@ -1092,6 +1209,136 @@ carry the same readable fallback between `letibot:fallback` markers as every oth
   once, a 400-character line, a cut by the head and a refused change. Every surface then goes
   through the reflow gate at the eight viewports in both themes, and `90-reflow.spec.ts` has a
   `diff-card` row of its own.
+
+## Tool payloads
+
+A `letibot-tool` fence's version 2 previews the call: `args` (the object the model sent while the
+whole text fits, the bounded raw text as a string when it was cut, `{}` when there were none),
+`args_bytes`, `args_truncated`, `output_bytes`, `output_truncated` (true when the fence cut the
+output or the row is a seam) and `spill` only when the output spilled.
+
+- **The panel** (`client/src/components/Letibot/ToolPayload.tsx`) is the tool row's expanded body:
+  `Arguments` as pretty JSON, folded after eight lines behind `Show all N lines`, and `Output` in a
+  named region that scrolls in its own box, each with its size in words (`812 B`, `12 KB`,
+  `1.2 MB`, the token chip's rounding). The output copies as plain text. An edit's files are its
+  diff cards under the row, so an edit row shows no output section.
+- **Load full** (`client/src/data-provider/Letibot/tool.ts`) sits under whichever half was cut and
+  reads `GET /api/letibot/tool?endpoint=&model=&call_id=`. The api route
+  (`api/server/routes/letibot.js`) forwards with the requesting user's own stored key, so the
+  head's key never reaches the browser: `fetchLetibotToolCall` in `packages/api/src/letibot/tool.ts`
+  reads head-api's `GET /v1/sessions/<model>/tool/<call_id>` and answers `{version, id, name,
+  target, outcome, args, args_bytes, args_truncated, output, output_bytes, full, spill?}`. Errors
+  are `{error: {code, message}}`: `no_call` 404, `no_session` 404, `no_daemon` 502, `not_owner` 403.
+  The whole answer replaces both halves; `full: false` (a spilled file that is gone) keeps what the
+  row had and says so. One refusal line sits under the control that asked, and the preview stays.
+- **Staging.** `e2e/specs/staging/33-tool-payloads.spec.ts` seeds four calls: a spilled one whose
+  `Load full` answers head-api's `tool-missing-spill-200.json`, one with arguments past the fold and
+  a seeded whole call, one the session does not hold (`tool-404-no-call.json`), and an edit row. The
+  mock's `test_tool_payload.py` pins the route's shapes, and `90-reflow.spec.ts` has a
+  `tool-payload` row of its own.
+
+## Media a tool made
+
+head-api names what a call made that a person can look at in a `letibot-media` fence right after the
+call's own tool fence (the letibot side's `docs/remote-control.md`, "The media fence"): `version`,
+`call_id`, and `items`, each with `id`, `kind` (`image`, `model`, `video` or `file`), `mime`, `name`,
+and `bytes`, `width` and `height` where it has them. The fence carries no byte and no path; the
+bytes are owner-only at `GET /v1/sessions/{model}/media/{id}`.
+
+- **The fence** is read in `packages/data-provider/src/letibot.ts` beside the others: a `media`
+  segment with its items, `bytes`, `width` and `height` `null` where the head left them out (absent
+  is not 0), an item without an `id` or a known `kind` dropped, and a fence of another version, or
+  with no whole item, left as text with its fallback line. A fence still streaming is hidden until it
+  ends. `formatLetibotBytes` writes a size as the fallback line does (`332 B`, `17 KiB`).
+- **The route** (`GET /api/letibot/media/:id?endpoint=&model=`, `api/server/routes/letibot.js` and
+  `packages/api/src/letibot/media.ts`) resolves the user's own stored key as every session route
+  does, asks head-api for the item and streams the answer through under the item's own
+  `Content-Type`, with `Cache-Control: no-store` and `nosniff`; a browser that leaves mid-stream ends
+  head-api's read. The id must be `m-` and hex, so nothing else is ever put on the wire. A refusal
+  stays head-api's own: its status, its code (`no_media`, `outside_workspace`, `too_large`, ...) and
+  its sentence, as `{ error: { code, message } }`. The key is in none of what the browser reads: it
+  is only ever on the server's own request to head-api.
+- **The card** (`client/src/components/Letibot/Media/`) sits under the tool row of its call (a media
+  fence with no tool row of its own before it stands alone). A picture is a thumbnail whose box is
+  the picture's shape before any byte arrives - the width and height the fence named are the
+  `<img>`'s attributes - so the row never moves when it lands; a picture with no shape keeps a
+  square, and one that will not decode becomes one quiet line. A click opens the gallery over the
+  row's pictures. A model (`model/stl`, or a `.stl` by name) goes to the existing 3D viewer card with
+  the item's bytes; a model that viewer cannot draw is a file row. A video is the browser's own
+  `<video controls>` in a fixed 16:9 box. A file is a named row with its size in words; its bytes are
+  fetched when the download is asked for and saved under the fence's own name.
+- **Nothing is fetched until the row scrolls into view**, and what was read once stays read for the
+  conversation. A refusal (403, 404, 413, an unreachable head) is one quiet line in the item's place
+  - the name, `not shown`, and the reason in this fork's words, with the head's sentence in the
+  tooltip - never a broken image.
+- **Phones.** The thumbnail, the download button and the viewer card's controls are at least
+  40x40px below the drawer breakpoint.
+- **Staging.** `e2e/specs/staging/35-tool-media.spec.ts` replays head-api's own
+  `completion-tool-media-image.sse` and `completion-tool-media-file.sse` through the mock (a prompt
+  with `e2e-media-image` or `e2e-media-files` gets the golden event for event, the mock deriving each
+  `m-<media_id>` as head-api does: the session, the call and the slot) and reads what to expect off
+  the golden. Two more chats are the mock's own fences: three pictures behind a long text, which
+  proves nothing is fetched until the row is on screen and that the boxes keep their shape, and a
+  PDF beside three refusals. Every surface goes through the reflow gate at the eight viewports in
+  both themes, and `90-reflow.spec.ts` has five `media-*` rows of its own.
+
+## The box's rooms
+
+A room is a conversation the box's seats have with each other, held by the coordinator at
+`/run/letibot/room.sock`, and the operator seat is the one the chat posts as. Four doors, and the
+panel uses no more of the room than these:
+
+- `GET /v1/rooms` lists the rooms the seat can see as `{room, members, last_seq, unread}`. `dm` is
+  not in the list; it is opened by name, and the panel opens whatever the list names.
+- `GET /v1/rooms/{room}/messages?since=&last=&thread=` answers `{messages, last_seq}`, each message
+  `{seq, ts, author, kind, to, thread, text}`. `last` is the window (50 lines to start, the room
+  keeping it at 200), `since` is the tail a client follows from, and `thread` is one root's replies.
+- `POST /v1/rooms/{room}/messages` with `{text, to?, thread?, kind?}` answers `201 {"seq":n}`, and
+  the line is authored `operator` — the room has no other name for a person behind that key.
+- `GET /v1/rooms/events` is an SSE stream of `event: message` whose `data` is one row of the read
+  shape, with the `room` it was said in on a newer head, and `event: mark` when a pin or a
+  reaction moved.
+
+A pushed row that names its room is filed into the windows of that room already read, in seq order
+and without a second copy, and only the room list is read again for its counts. A row with no room
+is an older head's: the open room rereads, as it always did, so a line from another room never
+lands in a list it is not part of. The stream
+is attached only while the panel is open, since seeing a line is something the seat does for every
+head it has. Neither a read nor an event moves the room's own `unread`, the operator principal's
+cursor.
+
+**Read marks are kept by the head.** The badges count `unread_since_read`, lines from others after
+the reader's mark. head-api keeps the marks per key (`GET/POST /v1/rooms/read`, relayed as
+`/api/letibot/rooms/read`), so the phone and the desktop of one account count from the same place.
+A view acks what is on screen: the room's newest line, or a dm conversation's newest line under
+`dm:<peer>`. A mark never moves back. A room seen for the first time is marked at its newest line,
+and marks a browser kept before the head kept them are sent once. An older head without the route
+answers 404 and the browser's own marks stand in.
+
+**What the room refuses, in its own words.** The api passes a room's refusal through with its code
+and its sentence: `chat_too_long` at 400 (a line is at most 4000 UTF-8 bytes, which the composer
+counts before sending too, quoting the same sentence), `invalid_kind`, `not_owner` at 403,
+`unknown_chat_room` at 404, a room that is not the seat's at 409, and no coordinator at 503 naming
+the socket — never an empty list a chat could mistake for a quiet box. Anything else from head-api is
+the head failing and reads as a 502. `kind` goes as it is: the room knows its own kinds and says so
+about one it does not. A `to` is a direct message and never enters the room's log, though the line
+still takes its `seq`, and the room takes ten lines per thirty seconds from a seat.
+
+**The panel.** `client/src/components/Letibot/Rooms/` holds it: the list with unread and member
+counts, one room's lines with the newest at the bottom, an answer indented under its root and a
+count that opens the thread, and the composer (Enter sends, Shift+Enter is a newline, the byte count
+appears as the cap nears). A line is text, never HTML: an `http` or `https` address in it becomes a
+link with `rel="noopener noreferrer nofollow"` and enough padding to be a tap target, and a line
+that contains a tag shows the tag. The area appears in the sidebar only for the owner of the head's
+key — a `not_owner` means the key is someone else's and there is nothing to show — but a room that
+will not answer keeps the area and says why, because a coordinator down is a thing the owner needs
+to hear about.
+
+**Phones and staging.** Below the drawer breakpoint the row, the back button, the thread count, the
+older button and the send button are at least 40x40px. `e2e/specs/staging/36-rooms.spec.ts` drives
+the panel against the mock's rooms, and `90-reflow.spec.ts` has five rows of its own: the list, a
+room with a long id holding a long line, a URL and a reply, the over-cap refusal, and no coordinator
+at all.
 
 ## MCP Apps
 
@@ -1155,32 +1402,13 @@ TRASH_RETENTION_DAYS=30         # default; 0 turns the trash off and deletes at 
 TRASH_PURGE_INTERVAL_MS=3600000 # how often the leader purges expired chats
 ```
 
-- `GET /v1/rooms` lists the rooms the seat can see as `{room, members, last_seq, unread}`. `dm` is
-  not in the list; it is opened by name, and the panel opens whatever the list names.
-- `GET /v1/rooms/{room}/messages?since=&last=&thread=` answers `{messages, last_seq}`, each message
-  `{seq, ts, author, kind, to, thread, text}`. `last` is the window (50 lines to start, the room
-  keeping it at 200), `since` is the tail a client follows from, and `thread` is one root's replies.
-- `POST /v1/rooms/{room}/messages` with `{text, to?, thread?, kind?}` answers `201 {"seq":n}`, and
-  the line is authored `operator` — the room has no other name for a person behind that key.
-- `GET /v1/rooms/events` is an SSE stream of `event: message` whose `data` is one row of the read
-  shape, with the `room` it was said in on a newer head, and `event: mark` when a pin or a
-  reaction moved.
+The purge, Delete forever and a delete with the trash off share one path
+(`destroyConversation` in `api/server/routes/convos.js`): running children are stopped,
+checkpoints, messages, tool calls and shared links are removed, a shared chat is dissolved, the
+`selections` row is dropped, and files that only this chat's messages refer to are expired so the
+file sweep deletes their storage with the record.
 
-A pushed row that names its room is filed into the windows of that room already read, in seq order
-and without a second copy, and only the room list is read again for its counts. A row with no room
-is an older head's: the open room rereads, as it always did, so a line from another room never
-lands in a list it is not part of. The stream
-is attached only while the panel is open, since seeing a line is something the seat does for every
-head it has. Neither a read nor an event moves the room's own `unread`, the operator principal's
-cursor.
-
-**Read marks are kept by the head.** The badges count `unread_since_read`, lines from others after
-the reader's mark. head-api keeps the marks per key (`GET/POST /v1/rooms/read`, relayed as
-`/api/letibot/rooms/read`), so the phone and the desktop of one account count from the same place.
-A view acks what is on screen: the room's newest line, or a dm conversation's newest line under
-`dm:<peer>`. A mark never moves back. A room seen for the first time is marked at its newest line,
-and marks a browser kept before the head kept them are sent once. An older head without the route
-answers 404 and the browser's own marks stand in.
+What the trash does not do:
 
 - A collab seat is not trashed: deleting it leaves the shared chat, as before. The owner's chat in
   the trash stays open to its members until it is purged.

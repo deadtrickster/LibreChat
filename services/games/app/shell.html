@@ -364,9 +364,9 @@
           return 'the server refused the move';
         }
 
-        // A result updates the game on screen rather than replacing it: a
-        // move's answer names no renderer, and a refusal's body is only the
-        // sentence and the live seq, with no match to refresh from.
+        // A result updates the game on screen rather than replacing it: a move's answer
+        // names no renderer, and a refusal's body is only the sentence and the live seq —
+        // either one read as the whole game would drop the renderer or the match to refresh.
         function setGame(next) {
           var merged = {};
           var k;

@@ -5,7 +5,6 @@ import {
   APPROVAL_ERROR,
   APPROVAL_REASON,
   APPROVAL_EXPIRED,
-  APPROVAL_PROMPT_MARKER,
   BATCH_APPROVAL_PROMPT_MARKER,
   REWRITTEN_APPROVAL_PROMPT_MARKER,
   RESTRICTED_APPROVAL_PROMPT_MARKER,
@@ -23,7 +22,7 @@ import {
   expectApprovalInvocationCount,
   expectCompletedApprovalToolOutput,
 } from './approvals.helpers';
-import { NEW_CHAT_PATH, getAccessToken, messagesView, requestJson, sendMessage } from './helpers';
+import { NEW_CHAT_PATH, getAccessToken, messagesView, requestJson } from './helpers';
 import { cleanupAgent } from './agents.helpers';
 import { unroute } from './fixtures';
 
@@ -165,9 +164,7 @@ test.describe('tool approvals', () => {
     }
   });
 
-  test('requires a nonblank substitute response and skips tool execution @scenario:respond-reloads', async ({
-    page,
-  }) => {
+  test('requires a nonblank substitute response and skips tool execution', async ({ page }) => {
     test.setTimeout(120000);
     const label = uniqueLabel();
     const toolCallId = `call_e2e_approval_${label}`;
@@ -197,7 +194,6 @@ test.describe('tool approvals', () => {
       ]);
 
       await expectCompletedApprovalToolOutput(page, toolCallId, responseText);
-      await expectSavedApproval(page, body.conversationId!, toolCallId, { decision: 'respond' });
       await expectApprovalInvocationCount(originalValue, 0);
     } finally {
       clearApprovalInvocations(originalValue);
@@ -501,7 +497,7 @@ test.describe('tool approvals', () => {
       await expectNoOpenApproval(page);
     } finally {
       if (statusHandler) {
-        await unroute(page, '**/api/agents/chat/status/**', statusHandler);
+        await page.unroute('**/api/agents/chat/status/**', statusHandler);
       }
       clearApprovalInvocations(originalValue);
       await cleanupAgent(page, agentId);

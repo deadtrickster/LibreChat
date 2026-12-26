@@ -356,6 +356,10 @@ interface:
   # spec or model; a response from another agent or model spec keeps them. The name stays
   # available to screen readers.
   # messageAuthor: always
+  # Show the endpoint, agent or assistant icon on each sidebar chat history row (default: true).
+  # Set to false when every chat uses the same agent and the icon is noise. A running or unread
+  # status still shows on the row.
+  # conversationIcons: true
   # What the "Set API key" dialog offers first for a user-provided key (default: never).
   # The Key collection expires rows by expiresAt, so a finite default deletes the key on its own;
   # the dropdown stays, so a user may still pick a shorter one. One of: never, 30m, 2h, 12h, 1d,
@@ -1092,6 +1096,20 @@ actions:
 #     # does not apply to it.
 #     # proxy: "${MCP_PROXY_URL}"
 #     timeout: 60000  # 1 minute timeout for this server, this is the default timeout for MCP servers.
+#     # (optional) Limit which tools this server exposes to the model to save context tokens or security.
+#     # `include` (allowlist) is applied first, then `exclude` removes matches from the result.
+#     # Each entry is an exact tool name or a regex pattern `{ regex: "..." }`. Omit to expose all.
+#     # Regexes use RE2 syntax. Unsupported constructs such as lookaround or backreferences fail closed.
+#     # toolFilter:
+#     #   include:
+#     #     - "search"
+#     #     - { regex: ".*Jira.*" }
+#     #   exclude:
+#     #     - "lookupJiraAccountId"
+#     # (optional) Omit top-level empty-string ("") arguments for optional tool parameters before
+#     # calling the server. Helps when models pad unused optional fields with "" and the server
+#     # rejects empty values. Defaults to false (pass-through).
+#     # omitEmptyOptionalArgs: false
 #     # Only these roles see the server and may call it; unset, every role.
 #     # roles: ["ADMIN", "ADULT"]
 #   coordinated-oauth:
@@ -2067,6 +2085,12 @@ endpoints:
         default: ['mistral-tiny', 'mistral-small', 'mistral-medium']
         # Fetch option: Set to true to fetch models from API.
         fetch: true # Defaults to false.
+        # Filter option: serve `default` ∩ fetched instead of replacing `default`
+        # with everything the API returns. Lets several endpoints over one gateway
+        # each offer their own slice of its catalog, in the order declared above.
+        # An endpoint left with no models is withheld from the picker and the
+        # Agent Builder. Requires `fetch: true` to do anything.
+        # filter: true # Defaults to false.
         # Skip the model-list cache for this endpoint: every model list read asks the API,
         # and a request naming a model the list lacks reloads once before it is refused.
         # Use it when the upstream list changes while the app is running.

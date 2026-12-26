@@ -267,6 +267,8 @@ type Seats = {
   tool: string;
   payload: string;
   named: string;
+  mdTool: string;
+  header: string;
   diff: string;
   line: string;
   longSeat: string;
@@ -276,6 +278,13 @@ type Seats = {
   stl: string;
   cad: string;
   mermaid: string;
+  drawio: string;
+  readme: string;
+  mcpApp: string;
+  games: string;
+  street: string;
+  svg: string;
+  mermaidEdited: string;
   mermaidTextOnly: string;
   proposal: string;
   refused: string;
@@ -288,6 +297,10 @@ type Seats = {
   mediaFiles: string;
   mediaPictures: string;
   mediaErrors: string;
+  nativeApproval: string;
+  nativeValue: string;
+  noticeError: string;
+  noticeInfo: string;
   nativeLong: string;
   webRun: string;
   diffAbs: string;
@@ -333,6 +346,187 @@ async function selectTwoNodes(page: Page, attach: boolean) {
     await page.getByRole('menuitem', { name: 'Add selection to prompt' }).click();
     await expect(page.getByTestId('selection-attached')).toBeVisible();
   }
+  await page.mouse.move(0, 0);
+}
+
+/** Clears whatever an earlier viewport's test left selected in the shared chat. */
+async function clearSelection(page: Page) {
+  const clear = page.getByTestId('selection-chip-clear');
+  while ((await clear.count()) > 0) {
+    await clear.first().click();
+    await page.waitForTimeout(200);
+  }
+}
+
+/** Postgres and Redis selected in the draw.io chat's diagram, in select mode. */
+async function selectTwoShapes(page: Page) {
+  const frame = page.frameLocator('[data-testid="drawio-frame"]').first();
+  const shape = (id: string) => frame.locator(`[data-cell-id="${id}"]`).first();
+  await expect(shape('pg')).toBeVisible({ timeout: 45_000 });
+  await clearSelection(page);
+  await page.getByTestId('drawio-select-toggle').first().click();
+  await shape('pg').click({ force: true });
+  await shape('redis').click({ force: true, modifiers: ['Shift'] });
+  await expect(page.getByTestId('selection-chip')).toContainText('2 shapes');
+  await expect(frame.locator('[data-sel-outline]')).toHaveCount(2);
+  await page.mouse.move(0, 0);
+}
+
+/** Words of the reply selected the way a person's selection leaves them, "Add to prompt" up. */
+async function selectReplyWords(page: Page) {
+  await clearSelection(page);
+  const surface = page
+    .getByTestId('text-select-surface')
+    .filter({ hasText: 'The draft keeps the install steps short' })
+    .last();
+  await surface.evaluate((root) => {
+    const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+    for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+      const at = node.textContent?.indexOf('install steps short') ?? -1;
+      if (at >= 0) {
+        (node.parentElement as Element).scrollIntoView({ block: 'center' });
+        const range = document.createRange();
+        range.setStart(node, at);
+        range.setEnd(node, at + 'install steps short'.length);
+        document.getSelection()?.removeAllRanges();
+        document.getSelection()?.addRange(range);
+        return;
+      }
+    }
+  });
+  await expect(page.getByTestId('text-selection-add')).toBeVisible();
+}
+
+/** The README artifact open in the panel with its second paragraph added to the prompt. */
+async function selectArtifactParagraph(page: Page) {
+  await clearSelection(page);
+  await page
+    .getByRole('button', { name: /README/ })
+    .first()
+    .click();
+  const preview = page.getByTestId('artifact-text-preview');
+  await expect(preview).toContainText('Atlas is a chat app', { timeout: 30_000 });
+  await preview.evaluate((root) => {
+    const p = Array.from(root.querySelectorAll('p')).find((el) =>
+      el.textContent?.startsWith('Atlas is a chat app'),
+    );
+    if (p) {
+      const range = document.createRange();
+      range.selectNodeContents(p);
+      document.getSelection()?.removeAllRanges();
+      document.getSelection()?.addRange(range);
+    }
+  });
+  await page.getByTestId('text-selection-add').click();
+  await expect(page.getByTestId('selection-chip')).toContainText('lines 3-4 - README');
+}
+
+/**
+ * The street chat's picture with its editor open, from a clean selection. `region` drags a
+ * rectangle around the car first; `wand` leaves the wand tool and its slider showing.
+ */
+async function openImageEditor(page: Page, { region, wand }: { region: boolean; wand: boolean }) {
+  const picture = page.getByRole('button', { name: /^View .* in dialog$/ }).last();
+  await picture.scrollIntoViewIfNeeded();
+  await expect
+    .poll(() =>
+      picture
+        .locator('img')
+        .first()
+        .evaluate((img: HTMLImageElement) => img.naturalWidth),
+    )
+    .toBeGreaterThan(0);
+  const clear = page.getByTestId('selection-chip-clear');
+  while ((await clear.count()) > 0) {
+    await clear.first().click();
+    await page.waitForTimeout(200);
+  }
+  await page.getByTestId('image-select-open').last().click();
+  const box = page.getByTestId('image-select-box');
+  await expect(box).toBeVisible();
+  if (region) {
+    await page.getByTestId('image-tool-rect').click();
+    const b = (await box.boundingBox())!;
+    /* The car: 200,180 120x60 on the 480x300 street. */
+    const at = (x: number, y: number): [number, number] => [
+      b.x + (x / 480) * b.width,
+      b.y + (y / 300) * b.height,
+    ];
+    await page.mouse.move(...at(190, 170));
+    await page.mouse.down();
+    await page.mouse.move(...at(330, 250), { steps: 6 });
+    await page.mouse.up();
+    await expect(page.getByTestId('image-select-label')).toContainText('region');
+  }
+  if (wand) {
+    await page.getByTestId('image-tool-wand').click();
+    await expect(page.getByTestId('image-tolerance')).toBeVisible();
+  }
+}
+
+/**
+ * A diagram the model edited past the selection: the version strip at v2 with the
+ * `also changed` note and Undo.
+ */
+async function editedDiagramChat(s: Session): Promise<string> {
+  const id = await startChat(s, 'draw the flow e2e-mermaid');
+  const { page } = s;
+  await expect(page.getByRole('img', { name: 'Mermaid diagram' }).first()).toBeVisible({
+    timeout: 45_000,
+  });
+  await page.getByTestId('mermaid-select-toggle').first().click();
+  await page.locator('[data-sel-path="node/Check"]').first().click();
+  await expect(page.getByTestId('selection-chip')).toContainText('1 node');
+  await send(page, 'make this red sel-e2e-also');
+  await waitForAnswer(s, id, 'also changed: e2e done', 60_000);
+  return id;
+}
+
+/**
+ * The street picture's edit dialog with one tool chosen. Recolour also taps the sky, so its
+ * options row carries the hint, swatches, slider, lightness and Apply: the widest it gets.
+ */
+async function openImageEdit(page: Page, tool: 'recolour' | 'pen') {
+  const picture = page.getByRole('button', { name: /^View .* in dialog$/ }).last();
+  await picture.scrollIntoViewIfNeeded();
+  await expect
+    .poll(() =>
+      picture
+        .locator('img')
+        .first()
+        .evaluate((img: HTMLImageElement) => img.naturalWidth),
+    )
+    .toBeGreaterThan(0);
+  await page.getByTestId('image-edit-open').last().click();
+  const box = page.getByTestId('image-edit-box');
+  await expect(box).toBeVisible();
+  await page.getByTestId(`image-edit-tool-${tool}`).click();
+  if (tool === 'recolour') {
+    /* The options row may wrap to a second line and shrink the stage; tap where the box settled. */
+    await page.waitForTimeout(300);
+    const b = (await box.boundingBox())!;
+    await page.mouse.click(b.x + b.width * 0.1, b.y + b.height * 0.05);
+    await expect(page.getByTestId('image-edit-recolour-apply')).toBeEnabled();
+  }
+  /* The rows move once a tool is picked; a pointer left there reads as a hover. */
+  await page.mouse.move(0, 0);
+}
+
+/**
+ * The street picture with a model edit waiting as a proposal: the car selected and a replace
+ * asked as a proposal, once; later rows find the card already there.
+ */
+async function openImageProposal(page: Page) {
+  const card = page.getByTestId('image-proposal');
+  if ((await card.count()) === 0) {
+    if ((await page.getByTestId('selection-chip').count()) === 0) {
+      await openImageEditor(page, { region: true, wand: false });
+      await page.getByTestId('image-select-done').click();
+    }
+    await send(page, 'replace the car with a bicycle sel-e2e-propose');
+    await expect(card).toBeVisible({ timeout: 60_000 });
+  }
+  await card.scrollIntoViewIfNeeded();
   await page.mouse.move(0, 0);
 }
 
@@ -400,79 +594,11 @@ async function setToolDetail(page: Page, level: 'native' | 'detailed' | 'raw') {
   await expect(button).toHaveAttribute('aria-expanded', level === 'native' ? 'false' : 'true');
 }
 
-/** Postgres and Redis selected in the draw.io chat's diagram, in select mode. */
-async function selectTwoShapes(page: Page) {
-  const frame = page.frameLocator('[data-testid="drawio-frame"]').first();
-  const shape = (id: string) => frame.locator(`[data-cell-id="${id}"]`).first();
-  await expect(shape('pg')).toBeVisible({ timeout: 45_000 });
-  await clearSelection(page);
-  await page.getByTestId('drawio-select-toggle').first().click();
-  await shape('pg').click({ force: true });
-  await shape('redis').click({ force: true, modifiers: ['Shift'] });
-  await expect(page.getByTestId('selection-chip')).toContainText('2 shapes');
-  await expect(frame.locator('[data-sel-outline]')).toHaveCount(2);
-  await page.mouse.move(0, 0);
-}
-
-/** Words of the reply selected the way a person's selection leaves them, "Add to prompt" up. */
-async function selectReplyWords(page: Page) {
-  await clearSelection(page);
-  const surface = page
-    .getByTestId('text-select-surface')
-    .filter({ hasText: 'The draft keeps the install steps short' })
-    .last();
-  await surface.evaluate((root) => {
-    const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
-    for (let node = walker.nextNode(); node; node = walker.nextNode()) {
-      const at = node.textContent?.indexOf('install steps short') ?? -1;
-      if (at >= 0) {
-        (node.parentElement as Element).scrollIntoView({ block: 'center' });
-        const range = document.createRange();
-        range.setStart(node, at);
-        range.setEnd(node, at + 'install steps short'.length);
-        document.getSelection()?.removeAllRanges();
-        document.getSelection()?.addRange(range);
-        return;
-      }
-    }
-  });
-  await expect(page.getByTestId('text-selection-add')).toBeVisible();
-}
-
-/** The README artifact open in the panel with its second paragraph added to the prompt. */
-async function selectArtifactParagraph(page: Page) {
-  await clearSelection(page);
-  await page
-    .getByRole('button', { name: /README/ })
-    .first()
-    .click();
-  const preview = page.getByTestId('artifact-text-preview');
-  await expect(preview).toContainText('Atlas is a chat app', { timeout: 30_000 });
-  await preview.evaluate((root) => {
-    const p = Array.from(root.querySelectorAll('p')).find((el) =>
-      el.textContent?.startsWith('Atlas is a chat app'),
-    );
-    if (p) {
-      const range = document.createRange();
-      range.selectNodeContents(p);
-      document.getSelection()?.removeAllRanges();
-      document.getSelection()?.addRange(range);
-    }
-  });
-  await page.getByTestId('text-selection-add').click();
-  await expect(page.getByTestId('selection-chip')).toContainText('lines 3-4 - README');
-}
-
-/** Open (or close) the one tool row's output; the row's click toggles it. */
-async function setToolExpanded(page: Page, expanded: boolean) {
-  const tool = page.getByTestId('letibot-tool').first();
-  const output = tool.locator('pre').last();
-  const isExpanded = await output.isVisible().catch(() => false);
-  if (isExpanded !== expanded) {
-    await tool.getByTestId('tool-call').click();
-  }
-  if (expanded) {
-    await expect(output).toBeVisible();
+/** The tool detail levels: the header's own menu on a wide screen, the overflow menu on a phone. */
+async function openToolDetail(page: Page) {
+  const button = page.getByTestId('tool-detail-button');
+  if (await button.isVisible().catch(() => false)) {
+    await button.click();
   } else {
     /* The phone overflow opens the levels in place, from one Tool detail row. */
     await page.getByTestId('header-overflow-menu').click();
@@ -1402,9 +1528,9 @@ const CAPABILITY_BOARDS = {
 /**
  * The session's own controls, read the way a person reads them: the native selector is the SESSION
  * picker (it says "Session" and names the seat), and the two chips show the LLM the session runs
- * and the mode it stands in, never the bare words. Below 768 the header is in drawer mode: the
- * chips are gone and the same rows live in the header's one overflow menu. The name is said once:
- * this renamed chat keeps its title, while a chat named after its seat leaves the slot empty.
+ * and the mode it stands in, never the bare words. A header with room for the chips shows them; a
+ * phone has them gone, and the same rows live in the header's one overflow menu. The name is said
+ * once: this renamed chat keeps its title, while a chat named after its seat leaves the slot empty.
  */
 /** The session's model and mode reads answered 502, as a head that cannot reach the daemon does. */
 async function readFailedChips(page: Page) {
@@ -1447,7 +1573,6 @@ async function readFailedChips(page: Page) {
 }
 
 async function readSessionControls(page: Page, named: string) {
-  const width = page.viewportSize()?.width ?? 0;
   const selector = page.getByTestId('model-selector-button');
   const title = page.getByTestId('header-conversation-title');
   await expect(selector, 'the native selector is the session picker').toHaveAttribute(
@@ -1666,6 +1791,7 @@ const FEATURES: Feature[] = [
     layers: chatLayers,
   },
   {
+    // Folded, the dock is one line: a count, the card's title and the way back.
     id: 'dock-collapsed',
     chat: 'line',
     live: true,
@@ -2227,6 +2353,70 @@ const FEATURES: Feature[] = [
     layers: chatLayers,
   },
   {
+    id: 'mcp-app-card',
+    chat: 'mcpApp',
+    // The card a tool result leaves behind: its label and one Open button, no frame yet.
+    surface: (page) => page.locator('[data-mcp-app-view]').first(),
+    layers: chatLayers,
+  },
+  {
+    id: 'mcp-app-view',
+    chat: 'mcpApp',
+    // The mounted View: a frame on the sandbox origin that sizes itself once its handshake lands.
+    arrange: async (page) => {
+      await page
+        .getByRole('button', { name: /^Open app/ })
+        .first()
+        .click();
+      await expect(page.locator('iframe[data-sandbox-url]').first()).toBeVisible({
+        timeout: 30_000,
+      });
+      await expect(
+        page
+          .frameLocator('iframe[data-sandbox-url]')
+          .frameLocator('iframe')
+          .getByTestId('counter-value'),
+      ).toHaveText('0', { timeout: 30_000 });
+    },
+    surface: (page) => page.locator('iframe[data-sandbox-url]').first(),
+    layers: chatLayers,
+    // A frame is not a Tab stop of its own: the keyboard reaches the View through the Close button
+    // beside it, and the app's controls live in a document the check cannot walk.
+    focus: false,
+  },
+  {
+    id: 'game-app-card',
+    chat: 'games',
+    // The card a `game_play` result leaves beside the turn: its label and one Open button.
+    surface: (page) => page.locator('[data-mcp-app-view]').first(),
+    layers: chatLayers,
+  },
+  {
+    id: 'game-app-view',
+    chat: 'games',
+    // The mounted board: a 10x10 sea battle in a frame on the sandbox origin. What this row walks
+    // is the card and the chat around it — the cells inside the opaque frame are measured by
+    // 43-games-app, which is also where a phone's 40px tap targets are proved.
+    arrange: async (page) => {
+      await page
+        .getByRole('button', { name: /^Open app/ })
+        .first()
+        .click();
+      await expect(page.locator('iframe[data-sandbox-url]').first()).toBeVisible({
+        timeout: 30_000,
+      });
+      await expect(
+        page
+          .frameLocator('iframe[data-sandbox-url]')
+          .frameLocator('iframe')
+          .getByTestId('game-title'),
+      ).toHaveText('Sea battle', { timeout: 30_000 });
+    },
+    surface: (page) => page.locator('iframe[data-sandbox-url]').first(),
+    layers: chatLayers,
+    focus: false,
+  },
+  {
     id: 'proposal-view',
     chat: 'proposal',
     surface: (page) => page.getByTestId('proposal-card').last(),
@@ -2289,6 +2479,118 @@ const FEATURES: Feature[] = [
     arrange: (page) => selectTwoNodes(page, true),
     surface: (page) => page.getByTestId('selection-bar'),
     layers: (page) => [header(page), island(page), composer(page)],
+  },
+  {
+    id: 'drawio-selected',
+    chat: 'drawio',
+    arrange: selectTwoShapes,
+    surface: (page) => page.getByTestId('drawio-card').last(),
+    layers: chatLayers,
+  },
+  {
+    id: 'text-add',
+    chat: 'readme',
+    arrange: selectReplyWords,
+    surface: (page) => page.getByTestId('text-selection-add'),
+    layers: (page) => [header(page), island(page), composer(page)],
+  },
+  {
+    id: 'artifact-text-selected',
+    chat: 'readme',
+    arrange: selectArtifactParagraph,
+    surface: (page) => page.getByTestId('artifact-text-preview'),
+    layers: (page) => [header(page), composer(page)],
+    /* The preview is text: nothing in it is a Tab stop. */
+    focus: false,
+  },
+  {
+    id: 'image-selected',
+    chat: 'street',
+    // A region outlined on the inline picture, the editor closed again.
+    arrange: async (page) => {
+      await openImageEditor(page, { region: true, wand: false });
+      await page.getByTestId('image-select-done').click();
+      await expect(page.getByTestId('image-selection-outline').last()).toBeVisible();
+      await page.mouse.move(0, 0);
+    },
+    // The picture with its outline, Select and version strip; the tool row above is not this row's.
+    surface: (page) => page.getByTestId('chat-image').last(),
+    layers: chatLayers,
+  },
+  {
+    id: 'image-select-toolbar',
+    chat: 'street',
+    // The editor's tools with the wand's slider and a region's label: the widest the row gets.
+    arrange: (page) => openImageEditor(page, { region: true, wand: true }),
+    surface: (page) => page.getByTestId('image-select-toolbar'),
+  },
+  {
+    id: 'image-proposal',
+    chat: 'street',
+    // The proposal card under the picture: Before and After, Accept, Edit, Reject.
+    arrange: openImageProposal,
+    surface: (page) => page.getByTestId('image-proposal'),
+    layers: chatLayers,
+  },
+  {
+    id: 'image-ask-edits',
+    chat: 'street',
+    // The selection bar with a picture region: the chip and Ask before edits.
+    arrange: openImageProposal,
+    surface: (page) => page.getByTestId('selection-bar'),
+    layers: chatLayers,
+  },
+  {
+    id: 'svg-card',
+    chat: 'svg',
+    // The drawing card in select mode with the sun picked: header, drawing, chip bar.
+    arrange: async (page) => {
+      const card = page.getByTestId('svg-card').first();
+      await card.scrollIntoViewIfNeeded();
+      if ((await card.getByTestId('svg-select').getAttribute('aria-pressed')) !== 'true') {
+        await card.getByTestId('svg-select').click();
+      }
+      if ((await page.getByTestId('selection-chip').count()) === 0) {
+        await card.locator('[data-sel-path="node/sun"]').click();
+      }
+      await page.mouse.move(0, 0);
+    },
+    surface: (page) => page.getByTestId('svg-card').first(),
+    layers: chatLayers,
+  },
+  {
+    id: 'svg-edit-tools',
+    chat: 'svg',
+    // The editor with the sun picked and Fill open: the swatch row at its widest.
+    arrange: async (page) => {
+      await page.getByTestId('svg-card').first().getByTestId('svg-edit-open').click();
+      await page.getByTestId('svg-edit-stage').locator('[data-sel-path="node/sun"]').click();
+      await page.getByTestId('svg-edit-fill').click();
+      await page.mouse.move(0, 0);
+    },
+    surface: (page) => page.getByTestId('svg-edit-dialog'),
+  },
+  {
+    id: 'image-edit-recolour',
+    chat: 'street',
+    // The edit dialog: header, tools with their names, recolour's options after a tap.
+    arrange: (page) => openImageEdit(page, 'recolour'),
+    surface: (page) => page.getByTestId('image-edit-dialog'),
+    allowScroll: (page) => [
+      page.getByTestId('image-edit-tools'),
+      page.getByTestId('image-edit-options'),
+    ],
+  },
+  {
+    id: 'image-edit-pen',
+    chat: 'street',
+    // The pen's swatches and widths: the 40px targets a phone needs in one row.
+    arrange: (page) => openImageEdit(page, 'pen'),
+    surface: (page) => page.getByTestId('image-edit-dialog'),
+    allowScroll: (page) => [
+      page.getByTestId('image-edit-tools'),
+      page.getByTestId('image-edit-options'),
+    ],
   },
   {
     id: 'refused-row',
@@ -2416,7 +2718,7 @@ const FEATURES: Feature[] = [
         await clear.first().click();
         await page.waitForTimeout(200);
       }
-      const frame = page.getByTestId('letibot-media-image-frame').first();
+      const frame = page.getByTestId('attachment-images').first().getByTestId('chat-image').first();
       await frame.hover();
       await frame.getByTestId('image-select-open').click();
       await page.getByTestId('image-tool-rect').click();
@@ -2430,7 +2732,7 @@ const FEATURES: Feature[] = [
       await expect(frame.getByTestId('image-selection-outline')).toBeVisible();
       await page.mouse.move(0, 0);
     },
-    surface: (page) => page.getByTestId('letibot-tool-media').first(),
+    surface: (page) => page.getByTestId('attachment-images').first(),
     layers: chatLayers,
   },
   {
@@ -3337,7 +3639,7 @@ const SEATS_FILE = path.join(process.env.E2E_REPORT_DIR ?? os.tmpdir(), 'reflow-
 let seats: Seats | null = null;
 
 test.beforeAll(async ({ browser }) => {
-  // Twenty-one chats, each a full turn: more than one test's budget.
+  // Thirty chats, each a full turn: more than one test's budget.
   test.setTimeout(600_000);
   const mock = await pwRequest.newContext({ baseURL: MOCK });
   const { api } = await apiAs('alex');
@@ -3368,6 +3670,29 @@ test.beforeAll(async ({ browser }) => {
     'The session continues with postgres',
   );
 
+  // The payload panel: a version 2 fence whose arguments fold past eight lines and whose output
+  // was cut. The chats made after this one take the tool row they had, without the payload.
+  await seed(mock, {});
+  await mock.post('/_mock/head/tool', { data: PAYLOAD_TOOL });
+  made.payload = await letibotChat(
+    s,
+    TOOL,
+    'tool payload e2e',
+    '1',
+    'The session continues with postgres',
+  );
+
+  // A chat named after its seat: 'tooling' beside a picker that says 'tooling@staging'. The header
+  // must not say that name twice, so the title slot stays empty on this one.
+  await seed(mock, {});
+  made.named = await letibotChat(
+    s,
+    TOOL,
+    TOOL.split('@')[0],
+    '1',
+    'The session continues with postgres',
+  );
+
   // A note read: the same reply shape on its own seat, carrying the markdown tool instead.
   await seed(mock, {});
   await mock.post('/_mock/head/tool', { data: MD_TOOL });
@@ -3375,28 +3700,6 @@ test.beforeAll(async ({ browser }) => {
     s,
     MD_NOTES,
     'markdown row e2e',
-    '1',
-    'The session continues with postgres',
-  );
-
-  // A chat named after its seat: 'tooling' beside a picker that says 'tooling@staging'. The header
-  // must not say that name twice, so the title slot stays empty on this one.
-  await seed(mock, {});
-  made.named = await letibotChat(
-    s,
-    TOOL,
-    TOOL.split('@')[0],
-    '1',
-    'The session continues with postgres',
-  );
-
-  // A chat named after its seat: 'tooling' beside a picker that says 'tooling@staging'. The header
-  // must not say that name twice, so the title slot stays empty on this one.
-  await seed(mock, {});
-  made.named = await letibotChat(
-    s,
-    TOOL,
-    TOOL.split('@')[0],
     '1',
     'The session continues with postgres',
   );
@@ -3461,6 +3764,12 @@ test.beforeAll(async ({ browser }) => {
     url: `/c/new?agent_id=${cad}`,
     until: 'Rendered bracket',
   });
+  // A native call whose output the server cut into a preview: the shared payload panel, with the
+  // one Load full control a remote fence has.
+  made.nativeLong = await startChat(s, 'e2e-long-output read the release notes', {
+    url: `/c/new?agent_id=${cad}`,
+    until: 'Tool finished',
+  });
   made.mermaid = await startChat(s, 'draw the flow e2e-mermaid');
   made.drawio = await startChat(s, 'draw the architecture e2e-drawio', {
     until: 'The API talks to both stores',
@@ -3468,6 +3777,26 @@ test.beforeAll(async ({ browser }) => {
   made.readme = await startChat(s, 'write the readme e2e-readme', {
     until: 'The draft keeps the install steps short',
   });
+  // The MCP App: one tool whose result carries a View, opened by the two rows that read this chat.
+  // The server keeps the count, and the View renders the number the tool result carried, so the
+  // count is cleared first: the row's `0` is then the number this chat was born with.
+  await mock.post('/_mock/counter');
+  const counter = await agentId(s, 'Counter demo');
+  made.mcpApp = await startChat(s, 'e2e-counter open the counter', {
+    url: `/c/new?agent_id=${counter}`,
+    until: 'Tool finished',
+  });
+  // The games App: the agent authors a 10x10 sea battle over MCP and opens the match, and the two
+  // rows above read this chat. The games service holds the state, and the cpu seat has placed its
+  // own fleet by now, so the board those rows shoot is this chat's match, in the placing phase.
+  const gameMaker = await agentId(s, 'Game maker');
+  made.games = await startChat(s, 'e2e-game a 10x10 sea battle with five ships', {
+    url: `/c/new?agent_id=${gameMaker}`,
+    until: 'Game on screen',
+  });
+  made.street = await startChat(s, 'draw e2e-street', { until: 'Tool finished' });
+  made.svg = await startChat(s, 'draw a logo e2e-svg', { until: 'Here is the logo' });
+  made.mermaidEdited = await editedDiagramChat(s);
   made.proposal = await startChat(s, 'write the commit message e2e-proposal', {
     until: 'Edit it, or press Done',
   });
@@ -3539,44 +3868,6 @@ test.beforeAll(async ({ browser }) => {
     'Back under the limit',
   );
 
-  // The line a refused turn leaves: a shared chat answers only when the bot is mentioned, so a
-  // member's edit that does not name it is refused and the chat carries the server's sentence.
-  await seed(mock, {});
-  const kid = await openAt(browser, 'kid', { width: 1280, height: 900 }, 'light');
-  made.refused = await sharedChat(s, kid, 'refused turn e2e');
-  await openChat(kid, made.refused, true);
-  await editFirstTurnAndRerun(kid.page, 'refused turn e2e, edited by kid');
-  await expect(refusalRow(kid.page)).toHaveCount(1, { timeout: 30_000 });
-  await close(kid);
-
-  // The composer's own refusal line shows only on the page that was refused, so that row is
-  // refused on every run; this chat starts clean and holds no refusal of its own.
-  await seed(mock, {});
-  const composerOwner = await openAt(browser, 'kid', { width: 1280, height: 900 }, 'light');
-  made.refusalComposer = await sharedChat(composerOwner, s, 'composer refusal e2e');
-  await close(composerOwner);
-
-  // A turn whose only output is a notice: the notice is not a reply, so the faint line says the
-  // session ended without one and the notice stays under it.
-  await seed(mock, {});
-  made.noReply = await letibotChat(
-    s,
-    DEFAULT_SEATS[0],
-    'no reply e2e',
-    'only a notice e2e-notice-only',
-    '',
-  );
-
-  // A turn that saved nothing at all: no parts, so the row itself carries the line.
-  await seed(mock, {});
-  made.silentTurn = await letibotChat(
-    s,
-    DEFAULT_SEATS[0],
-    'silent turn e2e',
-    'say nothing e2e-no-reply',
-    '',
-  );
-
   // A prompt saved with nothing after it, as a lost turn leaves one.
   made.unanswered = await startChat(s, 'unanswered e2e');
   await strandPrompt(s, made.unanswered, prose(BODY_200, 260));
@@ -3619,6 +3910,21 @@ test.beforeAll(async ({ browser }) => {
     'selection text only e2e',
     'draw the flow e2e-mermaid',
     'e2e start',
+  );
+
+  // Two native chats paused on the probe agent's calls: one approval, one that needs a value. A
+  // pause stays open until answered, so every row reloads the same waiting card.
+  const probe = await agentId(s, 'Approval Probe');
+  made.nativeApproval = await nativePause(s, probe, 'e2e-approve reflow row');
+  made.nativeValue = await nativePause(s, probe, 'e2e-approve-secret reflow row');
+  // A research run: six searches and a page read with thoughts between, on the default seat.
+  await seed(mock, {});
+  made.webRun = await letibotChat(
+    s,
+    DEFAULT_SEATS[0],
+    'web run e2e',
+    'e2e-web-run the crs520',
+    'The CRS520 takes 16 units',
   );
 
   // Diff cards with absolute paths, one in the session's worktree and one outside it.

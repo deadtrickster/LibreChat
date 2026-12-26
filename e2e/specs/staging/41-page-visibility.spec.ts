@@ -203,7 +203,7 @@ test('the session header sets the priority word and reads it back from the sessi
   await expect(chip).toHaveText('Interactive');
   await shot(page, testInfo, 'priority-chip-interactive-1440x900-light');
 
-  /* (f) The phone keeps ONE overflow: no chip, and the three words ride the session menu with the
+  /* (f) The phone keeps ONE overflow: no chip, and the three words ride the header overflow with the
         models and the modes. */
   await page.setViewportSize({ width: 390, height: 844 });
   await openChat(alex, id, true);

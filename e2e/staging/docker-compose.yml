@@ -21,8 +21,13 @@ services:
         condition: service_healthy
       mock:
         condition: service_started
+      games:
+        condition: service_healthy
       cadmcp:
         condition: service_healthy
+    networks:
+      - default
+      - games-internal
     volumes:
       - type: bind
         source: ${STAGING_STATE}/librechat.yaml
@@ -141,4 +146,10 @@ services:
 volumes:
   mongo-data:
   arango-data:
+  games-data:
   cad-data:
+
+networks:
+  # `internal: true` means no route to the host or the internet, for either direction.
+  games-internal:
+    internal: true
