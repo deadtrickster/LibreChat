@@ -1,9 +1,8 @@
 import { useEffect } from 'react';
 import { Provider } from 'jotai';
-import * as RadixToast from '@radix-ui/react-toast';
 import { render, screen, fireEvent, act } from '@testing-library/react';
 import { useToast } from '~/hooks';
-import { Toast } from '../Toast';
+import { Toaster } from '../Toast';
 
 function ShowWithAction({ onUndo }: { onUndo: () => void }): null {
   const { showToast } = useToast(0);
@@ -30,11 +29,8 @@ function ShowPlain(): null {
 const renderWith = (trigger: JSX.Element) =>
   render(
     <Provider>
-      <RadixToast.Provider>
-        {trigger}
-        <Toast />
-        <RadixToast.Viewport />
-      </RadixToast.Provider>
+      {trigger}
+      <Toaster />
     </Provider>,
   );
 
