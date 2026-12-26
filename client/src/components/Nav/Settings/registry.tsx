@@ -675,6 +675,7 @@ export const registry: SettingEntry[] = [
   },
   {
     id: 'engineSTT',
+    capability: RoleCapability.technicalDetails,
     tab: SPEECH,
     section: 'stt',
     labelKey: 'com_ui_settings_label_engine_stt',
@@ -696,6 +697,7 @@ export const registry: SettingEntry[] = [
   },
   {
     id: 'decibelValue',
+    capability: RoleCapability.technicalDetails,
     tab: SPEECH,
     section: 'stt',
     labelKey: 'com_ui_settings_label_decibel',
@@ -725,6 +727,7 @@ export const registry: SettingEntry[] = [
   },
   {
     id: 'engineTTS',
+    capability: RoleCapability.technicalDetails,
     tab: SPEECH,
     section: 'tts',
     labelKey: 'com_ui_settings_label_engine_tts',
@@ -732,6 +735,7 @@ export const registry: SettingEntry[] = [
   },
   {
     id: 'voice',
+    capability: RoleCapability.technicalDetails,
     tab: SPEECH,
     section: 'tts',
     labelKey: 'com_ui_settings_label_voice',
@@ -753,6 +757,7 @@ export const registry: SettingEntry[] = [
   },
   {
     id: 'personaAutoRead',
+    capability: RoleCapability.personas,
     tab: SPEECH,
     section: 'tts',
     labelKey: 'com_nav_persona_auto_read',
@@ -762,6 +767,7 @@ export const registry: SettingEntry[] = [
   },
   {
     id: 'cloudBrowserVoices',
+    capability: RoleCapability.technicalDetails,
     tab: SPEECH,
     section: 'tts',
     labelKey: 'com_nav_enable_cloud_browser_voice',
@@ -777,6 +783,7 @@ export const registry: SettingEntry[] = [
   },
   {
     id: 'cacheTTS',
+    capability: RoleCapability.technicalDetails,
     tab: SPEECH,
     section: 'tts',
     labelKey: 'com_nav_enable_cache_tts',
