@@ -197,6 +197,7 @@ export default function LetibotRoomsPanel() {
             }
           />
           <PanelContent
+            edgeFades={false}
             isLoading={isLoading}
             isEmpty={
               isError ||

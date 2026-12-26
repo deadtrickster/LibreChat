@@ -354,6 +354,7 @@ export default function RoomView({
       ) : (
         <>
           <PanelContent
+            edgeFades={false}
             ref={scroller}
             isLoading={isLoading}
             isEmpty={rows.length === 0}

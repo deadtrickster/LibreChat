@@ -26,8 +26,10 @@ const PanelContent = React.forwardRef<
     empty?: ReactNode;
     children?: ReactNode;
     className?: string;
+    /** Off for a panel whose rows start at the top edge: no fade inset and no edge mask. */
+    edgeFades?: boolean;
   }
->(({ isLoading, isEmpty, skeleton, empty, children, className }, ref) => {
+>(({ isLoading, isEmpty, skeleton, empty, children, className, edgeFades = true }, ref) => {
   const localize = useLocalize();
   const workspace = useWorkspace();
 
@@ -51,7 +53,7 @@ const PanelContent = React.forwardRef<
           className,
           /* After the caller's classes: a panel's own `pb-3` must not leave its last row under
              the bottom fade. */
-          fadeInset,
+          edgeFades && fadeInset,
           /* The page column already sets the inset a narrow sidebar adds per panel. */
           workspace && 'px-0',
         )}
@@ -60,7 +62,7 @@ const PanelContent = React.forwardRef<
       </div>
       {/* Skeleton rows are decorative, so a live region carries the announcement */}
       <LiveStatus message={isLoading ? localize('com_ui_loading') : ''} />
-      <EdgeFades surface={workspace ? 'page' : 'sidebar'} />
+      {edgeFades && <EdgeFades surface={workspace ? 'page' : 'sidebar'} />}
     </div>
   );
 });
