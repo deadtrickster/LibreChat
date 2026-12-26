@@ -31,6 +31,7 @@ import {
   foldOperatorEdits,
   Permissions,
   PermissionTypes,
+  RoleCapability,
   isAgentsEndpoint,
   isAssistantsEndpoint,
 } from 'librechat-data-provider';
@@ -86,6 +87,7 @@ import { chatDirectionAtom } from '~/store/chatDirection';
 import { useSocialEnabled } from '~/data-provider/Social';
 import ProjectLandingChip from '../ProjectLandingChip';
 import useHasAccess from '~/hooks/Roles/useHasAccess';
+import { useRoleCapabilities } from '~/hooks/Roles/useRoleCan';
 import useDictation from '~/hooks/Input/useDictation';
 import { useGetStartupConfig } from '~/data-provider';
 import { lazyWithRecovery } from '~/lib/assets/lazy';
@@ -531,12 +533,15 @@ const ChatForm = memo(function ChatForm({
 
   const composerItems = useComposerItems(conversationId, quotesEnabled);
   const attachTarget = useAttachTarget(conversation, disableInputs);
-  const hasPromptsAccess = useHasAccess({
-    permissionType: PermissionTypes.PROMPTS,
-    permission: Permissions.USE,
-  });
+  const can = useRoleCapabilities();
+  const hasPromptsAccess =
+    useHasAccess({
+      permissionType: PermissionTypes.PROMPTS,
+      permission: Permissions.USE,
+    }) && can(RoleCapability.prompts);
   const slashCommandEnabled = useRecoilValue(store.slashCommand);
-  const atCommandEnabled = useRecoilValue(store.atCommand);
+  /* "@" switches models: not offered, nor hinted, to a role without technical details. */
+  const atCommandEnabled = useRecoilValue(store.atCommand) && can(RoleCapability.technicalDetails);
   const idleActions = useMemo(
     () => ({
       prompts: hasPromptsAccess && slashCommandEnabled,

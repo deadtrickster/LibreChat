@@ -66,6 +66,11 @@ jest.mock('~/store', () => ({
   dollarCommand: 'dollarCommand',
 }));
 
+jest.mock('~/hooks/Roles/useRoleCan', () => ({
+  __esModule: true,
+  default: () => true,
+  useRoleCapabilities: () => () => true,
+}));
 jest.mock('~/hooks/Roles/useHasAccess', () =>
   jest.fn(({ permissionType }: { permissionType: string }) => {
     if (permissionType === 'PROMPTS') {

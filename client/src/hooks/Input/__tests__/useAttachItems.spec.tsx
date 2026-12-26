@@ -23,6 +23,7 @@ import useAttachItems from '../useAttachItems';
  */
 
 jest.mock('~/hooks', () => ({
+  useRoleCan: () => true,
   useHasAccess: jest.fn(jest.requireActual('~/hooks/Roles/useHasAccess').default),
   useAgentToolPermissions: jest.fn(),
   useAgentCapabilities: jest.fn(),

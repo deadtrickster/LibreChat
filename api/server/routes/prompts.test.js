@@ -16,6 +16,10 @@ const { SystemCapabilities, BASE_CONFIG_PRINCIPAL_ID } = require('@librechat/dat
 let mockAppConfig = {};
 
 // Mock modules before importing
+/* The role gate has its own test (prompts.role.test.js); these cover the ACL under it. */
+jest.mock('~/server/middleware/roles/roleCapability', () => ({
+  requireRoleCapability: () => (req, res, next) => next(),
+}));
 jest.mock('~/server/services/Config', () => ({
   getCachedTools: jest.fn().mockResolvedValue({}),
   getAppConfig: jest.fn().mockResolvedValue({}),

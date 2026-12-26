@@ -1,4 +1,5 @@
 const express = require('express');
+const { requireRoleCapability } = require('~/server/middleware/roles/roleCapability');
 const {
   generateCheckAccess,
   createPromptHandlers,
@@ -9,6 +10,7 @@ const {
   Permissions,
   PermissionBits,
   PermissionTypes,
+  RoleCapability,
 } = require('librechat-data-provider');
 const {
   canAccessPromptGroupResource,
@@ -48,6 +50,8 @@ const checkPromptCreate = generateCheckAccess({
 });
 
 router.use(requireJwtAuth);
+/* Prompts are an adult tool in the role table; the "/" command and the panel are hidden too. */
+router.use(requireRoleCapability(RoleCapability.prompts));
 router.use(checkPromptAccess);
 
 router.get(

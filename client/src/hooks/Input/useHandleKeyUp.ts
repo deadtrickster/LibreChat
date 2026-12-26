@@ -2,11 +2,17 @@ import { useCallback, useEffect, useMemo } from 'react';
 import { useSetAtom } from 'jotai';
 import { useSetRecoilState, useRecoilValue } from 'recoil';
 import { showSkillsPopoverFamily } from '@librechat/chat/react';
-import { PermissionTypes, Permissions, isAssistantsEndpoint } from 'librechat-data-provider';
+import {
+  PermissionTypes,
+  Permissions,
+  RoleCapability,
+  isAssistantsEndpoint,
+} from 'librechat-data-provider';
 import { useGetLatestMessage } from '~/hooks/Messages/useLatestMessage';
 import useAgentCapabilities from '~/hooks/Agents/useAgentCapabilities';
 import useGetAgentsConfig from '~/hooks/Agents/useGetAgentsConfig';
 import useHasAccess from '~/hooks/Roles/useHasAccess';
+import { useRoleCapabilities } from '~/hooks/Roles/useRoleCan';
 import store from '~/store';
 
 /** Event keys that shouldn't trigger a command */
@@ -58,18 +64,23 @@ const useHandleKeyUp = ({
   index: number;
   textAreaRef: React.RefObject<HTMLTextAreaElement>;
 }) => {
-  const hasPromptsAccess = useHasAccess({
-    permissionType: PermissionTypes.PROMPTS,
-    permission: Permissions.USE,
-  });
-  const hasMultiConvoAccess = useHasAccess({
-    permissionType: PermissionTypes.MULTI_CONVO,
-    permission: Permissions.USE,
-  });
-  const hasSkillsAccess = useHasAccess({
-    permissionType: PermissionTypes.SKILLS,
-    permission: Permissions.USE,
-  });
+  /* The role table first: "/" is prompts, "$" skills, "@" and "+" switch models, all adult tools. */
+  const can = useRoleCapabilities();
+  const hasPromptsAccess =
+    useHasAccess({
+      permissionType: PermissionTypes.PROMPTS,
+      permission: Permissions.USE,
+    }) && can(RoleCapability.prompts);
+  const hasMultiConvoAccess =
+    useHasAccess({
+      permissionType: PermissionTypes.MULTI_CONVO,
+      permission: Permissions.USE,
+    }) && can(RoleCapability.technicalDetails);
+  const hasSkillsAccess =
+    useHasAccess({
+      permissionType: PermissionTypes.SKILLS,
+      permission: Permissions.USE,
+    }) && can(RoleCapability.skills);
   const { agentsConfig } = useGetAgentsConfig();
   const { skillsEnabled } = useAgentCapabilities(agentsConfig?.capabilities);
   const getLatestMessage = useGetLatestMessage(index);
@@ -79,7 +90,7 @@ const useHandleKeyUp = ({
   const setShowPromptsPopover = useSetRecoilState(store.showPromptsPopoverFamily(index));
   const setShowSkillsPopover = useSetAtom(showSkillsPopoverFamily(index));
 
-  const atCommandEnabled = useRecoilValue(store.atCommand);
+  const atCommandEnabled = useRecoilValue(store.atCommand) && can(RoleCapability.technicalDetails);
   const plusCommandEnabled = useRecoilValue(store.plusCommand);
   const slashCommandEnabled = useRecoilValue(store.slashCommand);
   const dollarCommandEnabled = useRecoilValue(store.dollarCommand);

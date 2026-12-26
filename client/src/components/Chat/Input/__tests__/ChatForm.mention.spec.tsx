@@ -22,6 +22,11 @@ import { startupConfigKey } from '~/data-provider';
 import ChatForm from '../ChatForm';
 import store from '~/store';
 
+jest.mock('~/hooks/Roles/useRoleCan', () => ({
+  __esModule: true,
+  default: () => true,
+  useRoleCapabilities: () => () => true,
+}));
 jest.mock('../../../../../../packages/data-provider/src/data-service', () => ({
   ...jest.requireActual('../../../../../../packages/data-provider/src/data-service'),
   getSocialEnabled: jest.fn(),
