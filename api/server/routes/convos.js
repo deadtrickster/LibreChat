@@ -878,44 +878,49 @@ router.delete('/', configMiddleware, async (req, res) => {
   }
 });
 
-router.delete('/all', configMiddleware, async (req, res) => {
-  try {
-    const tenantId = requestTenantId(req);
-    const checkpointer = req.config?.endpoints?.[EModelEndpoint.agents]?.checkpointer;
-    if (Collab.enabled()) {
-      await Collab.leaveAll(req.user.id);
-    }
-    if (Trash.enabled()) {
-      const trashed = await db.trashConvos(
+router.delete(
+  '/all',
+  requireRoleCapability(RoleCapability.deleteAllChats),
+  configMiddleware,
+  async (req, res) => {
+    try {
+      const tenantId = requestTenantId(req);
+      const checkpointer = req.config?.endpoints?.[EModelEndpoint.agents]?.checkpointer;
+      if (Collab.enabled()) {
+        await Collab.leaveAll(req.user.id);
+      }
+      if (Trash.enabled()) {
+        const trashed = await db.trashConvos(
+          req.user.id,
+          { all: true },
+          { exclude: await Trash.undeletableIds(req.user.id) },
+        );
+        return res.status(201).json({
+          acknowledged: true,
+          deletedCount: trashed.trashedCount,
+          conversationIds: trashed.conversationIds,
+          trashed: true,
+        });
+      }
+      /** Fences new child admission for this owner, drains the live ones, and deletes
+       * inside that fence: a child admitted on another replica mid-deletion would
+       * otherwise keep running against conversations that no longer exist. */
+      const fencedDeletion = await withAgentOwnerDeletionFence(
         req.user.id,
-        { all: true },
-        { exclude: await Trash.undeletableIds(req.user.id) },
+        tenantId,
+        () => deleteOwnerConversationPersistence(req.user.id, {}, tenantId, checkpointer),
+        () => deleteOwnerConversationPersistence(req.user.id, {}, tenantId, checkpointer),
       );
-      return res.status(201).json({
-        acknowledged: true,
-        deletedCount: trashed.trashedCount,
-        conversationIds: trashed.conversationIds,
-        trashed: true,
-      });
+      const dbResponse = fencedDeletion.result;
+      await db.deleteToolCalls(req.user.id);
+      await deleteAllSharedLinksWithCleanup(req.user.id);
+      res.status(201).json(dbResponse);
+    } catch (error) {
+      logger.error('Error clearing conversations', error);
+      res.status(500).send('Error clearing conversations');
     }
-    /** Fences new child admission for this owner, drains the live ones, and deletes
-     * inside that fence: a child admitted on another replica mid-deletion would
-     * otherwise keep running against conversations that no longer exist. */
-    const fencedDeletion = await withAgentOwnerDeletionFence(
-      req.user.id,
-      tenantId,
-      () => deleteOwnerConversationPersistence(req.user.id, {}, tenantId, checkpointer),
-      () => deleteOwnerConversationPersistence(req.user.id, {}, tenantId, checkpointer),
-    );
-    const dbResponse = fencedDeletion.result;
-    await db.deleteToolCalls(req.user.id);
-    await deleteAllSharedLinksWithCleanup(req.user.id);
-    res.status(201).json(dbResponse);
-  } catch (error) {
-    logger.error('Error clearing conversations', error);
-    res.status(500).send('Error clearing conversations');
-  }
-});
+  },
+);
 
 /**
  * Archives or unarchives a conversation.

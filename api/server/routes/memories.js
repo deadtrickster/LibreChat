@@ -14,6 +14,7 @@ const {
   PermissionBits,
   ResourceType,
   Permissions,
+  RoleCapability,
 } = require('librechat-data-provider');
 const { checkPermission, findAccessibleResources } = require('~/server/services/PermissionService');
 const { hasCapability } = require('~/server/middleware/roles/capabilities');
@@ -31,6 +32,7 @@ const {
   getAgents,
 } = require('~/models');
 const { requireJwtAuth, configMiddleware } = require('~/server/middleware');
+const { requireRoleCapability } = require('~/server/middleware/roles/roleCapability');
 
 const router = express.Router();
 
@@ -69,6 +71,8 @@ const opaqueMemoryHandlers = createMemoryManagementHandlers({
 });
 
 router.use(requireJwtAuth);
+/* Memories are not offered to a role without the capability: the panel and the toggle alike. */
+router.use(requireRoleCapability(RoleCapability.memories));
 
 const agentPartitionDependencies = {
   getAgent,

@@ -56,7 +56,7 @@ describe('memories routes', () => {
     app = express();
     app.use(express.json());
     app.use((req, res, next) => {
-      req.user = { id: 'user-1', role: 'USER' };
+      req.user = { id: 'user-1', role: 'ADMIN' };
       next();
     });
     app.use('/api/memories', memoriesRouter);
@@ -202,6 +202,25 @@ describe('memories routes', () => {
       expect(setMemory).toHaveBeenCalledWith(
         expect.objectContaining({ userId: 'user-1', key: 'my_key' }),
       );
+    });
+  });
+
+  describe('a child role', () => {
+    const kidApp = express();
+    kidApp.use(express.json());
+    kidApp.use((req, res, next) => {
+      req.user = { id: 'kid-1', role: 'KID' };
+      next();
+    });
+    kidApp.use('/api/memories', require('../memories'));
+
+    it.each([
+      ['get', '/api/memories'],
+      ['patch', '/api/memories/preferences'],
+      ['post', '/api/memories'],
+    ])('%s %s is refused', async (method, url) => {
+      const response = await request(kidApp)[method](url).send({ memories: false });
+      expect(response.status).toBe(403);
     });
   });
 });

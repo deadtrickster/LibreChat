@@ -80,7 +80,7 @@ jest.mock('~/models', () => ({
 
 jest.mock('~/server/middleware', () => ({
   requireJwtAuth: (req, _res, next) => {
-    req.user = { id: 'user-1', role: 'USER' };
+    req.user = { id: 'user-1', role: 'ADMIN' };
     next();
   },
   configMiddleware: (req, _res, next) => {
@@ -135,7 +135,7 @@ describe('agent memory partition authorization', () => {
     expect(response.body).toEqual({ error: 'Agent access denied.' });
     expect(mockCheckPermission).toHaveBeenCalledWith({
       userId: 'user-1',
-      role: 'USER',
+      role: 'ADMIN',
       resourceType: 'agent',
       resourceId: 'agent-object-id',
       requiredPermission: 1,
@@ -345,7 +345,7 @@ describe('opaque memory management routes', () => {
         params: { id: '507f1f77bcf86cd799439011' },
         query: { agentId: 'agent-1' },
         body: { value: 'safe replacement' },
-        user: { id: 'user-1', role: 'USER' },
+        user: { id: 'user-1', role: 'ADMIN' },
         config: expect.objectContaining({ filters: mockFilters }),
       }),
     );
@@ -363,7 +363,7 @@ describe('opaque memory management routes', () => {
       expect.objectContaining({
         params: { id: '507f1f77bcf86cd799439011' },
         query: { agentId: 'agent-1' },
-        user: { id: 'user-1', role: 'USER' },
+        user: { id: 'user-1', role: 'ADMIN' },
       }),
     );
   });

@@ -766,6 +766,7 @@ export const registry: SettingEntry[] = [
   // Data controls · Memory
   {
     id: 'referenceSavedMemories',
+    capability: RoleCapability.memories,
     tab: DATA,
     section: 'memory',
     labelKey: 'com_ui_reference_saved_memories',
@@ -890,6 +891,7 @@ export const registry: SettingEntry[] = [
   },
   {
     id: 'clearChats',
+    capability: RoleCapability.deleteAllChats,
     tab: DATA,
     section: 'danger',
     labelKey: 'com_ui_settings_label_clear_chats',

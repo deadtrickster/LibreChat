@@ -23,6 +23,7 @@ export enum RoleCapability {
   providerKeys = 'providerKeys',
   importChats = 'importChats',
   archiveAllChats = 'archiveAllChats',
+  deleteAllChats = 'deleteAllChats',
   /** Enabling, disabling and backup codes of 2FA. Without it 2FA stays the guardian's. */
   twoFactor = 'twoFactor',
   /** Every library base when `letibot.library.bases` names none for the role. */

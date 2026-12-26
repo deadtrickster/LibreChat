@@ -58,6 +58,9 @@ test.describe('the server, by role', () => {
         403,
       );
       expect((await api.post('/api/convos/archive/all', { data: {} })).status()).toBe(403);
+      expect((await api.delete('/api/convos/all')).status()).toBe(403);
+      const memories = await api.patch('/api/memories/preferences', { data: { memories: false } });
+      expect(memories.status()).toBe(403);
       expect((await api.post('/api/auth/2fa/enable', { data: {} })).status()).toBe(403);
       expect((await api.delete('/api/user/delete')).status()).toBe(403);
       await api.dispose();
@@ -184,7 +187,10 @@ test.describe('the page, by role', () => {
         expect(menu, word).not.toContain(word);
       }
       for (const [tab, gone] of [
-        ['data', ['Import', 'Archive all', 'Provider API keys']],
+        [
+          'data',
+          ['Import', 'Archive all', 'Provider API keys', 'Delete all chats', 'saved memories'],
+        ],
         ['account', ['Delete account', 'Two-Factor']],
         ['about', ['Commit', 'Branch', 'Copy diagnostics']],
         ['general', ['letibot cards', 'letibot signals']],
@@ -221,7 +227,7 @@ test.describe('the page, by role', () => {
       expect(menu, word).toContain(word);
     }
     for (const [tab, kept] of [
-      ['data', ['Import', 'Archive all']],
+      ['data', ['Import', 'Archive all', 'Delete all chats']],
       ['account', ['Delete account']],
       ['about', ['Commit', 'Branch']],
     ] as const) {

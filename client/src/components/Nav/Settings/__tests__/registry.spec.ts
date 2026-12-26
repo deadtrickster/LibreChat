@@ -51,16 +51,19 @@ describe('settings registry', () => {
       'letibotSignals',
       'importConversations',
       'archiveAllChats',
+      'clearChats',
+      'referenceSavedMemories',
       'revokeKeys',
       'twoFactor',
       'deleteAccount',
     ];
-    const kid = { ...settingsContext, can: () => false };
+    const admin = { ...settingsContext, hasMemoryOptOut: true };
+    const kid = { ...admin, can: () => false };
     for (const id of gated) {
       const entry = registry.find((e) => e.id === id);
       expect(entry?.capability).toBeDefined();
       expect(entryVisible(entry!, kid)).toBe(false);
-      expect(entryVisible(entry!, settingsContext)).toBe(true);
+      expect(entryVisible(entry!, admin)).toBe(true);
     }
   });
 
