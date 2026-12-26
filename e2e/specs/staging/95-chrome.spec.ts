@@ -167,7 +167,8 @@ for (const theme of THEMES) {
     const current = s.page.getByTestId('model-selector-letibot-current');
     await expect(current).toContainText(SESSION);
     await expect(current).toHaveAttribute('aria-selected', 'true');
-    await expect(s.page.locator('#model-search')).toHaveAttribute('aria-label', /search/i);
+    // Named by its floating label rather than an aria-label.
+    await expect(s.page.locator('#model-search')).toHaveAccessibleName(/search/i);
     await shot(s.page, testInfo, `picker-session-1440-${theme}`);
     await s.page.getByTestId('model-selector-letibot-sessions').click();
     await expect(s.page.getByRole('heading', { name: 'Sessions' })).toBeVisible();
