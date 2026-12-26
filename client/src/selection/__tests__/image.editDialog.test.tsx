@@ -162,3 +162,23 @@ test('Escape closes', () => {
   fireEvent.keyDown(window, { key: 'Escape' });
   expect(onClose).toHaveBeenCalled();
 });
+
+test('Escape or Close with unsaved edits asks first; Keep editing stays, Discard closes', () => {
+  const { onClose } = setup();
+  fireEvent.click(screen.getByTestId('image-edit-tool-rotate'));
+  fireEvent.click(screen.getByTestId('image-edit-right'));
+  fireEvent.keyDown(window, { key: 'Escape' });
+  expect(onClose).not.toHaveBeenCalled();
+  expect(screen.getByTestId('image-edit-discard')).toBeInTheDocument();
+  expect(screen.getByTestId('image-edit-discard-keep')).toHaveFocus();
+  fireEvent.keyDown(window, { key: 'Escape' });
+  expect(screen.queryByTestId('image-edit-discard')).toBeNull();
+  expect(onClose).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByTestId('image-edit-close'));
+  expect(screen.getByTestId('image-edit-discard')).toBeInTheDocument();
+  fireEvent.click(screen.getByTestId('image-edit-discard-keep'));
+  expect(onClose).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByTestId('image-edit-close'));
+  fireEvent.click(screen.getByTestId('image-edit-discard-confirm'));
+  expect(onClose).toHaveBeenCalledTimes(1);
+});

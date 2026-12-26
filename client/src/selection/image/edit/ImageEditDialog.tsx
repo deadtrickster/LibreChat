@@ -259,6 +259,32 @@ function ImageEditDialog({
     }
   }, [rendered]);
 
+  /* Work that Close would lose: applied ops, or an adjust, recolour, crop or text not yet applied. */
+  const unsaved =
+    ops.length > 0 ||
+    adjustDraft.brightness !== 0 ||
+    adjustDraft.contrast !== 0 ||
+    recolouring != null ||
+    cropBox != null ||
+    textDraft.value.trim() !== '';
+  const [confirming, setConfirming] = useState(false);
+  const keepRef = useRef<HTMLButtonElement>(null);
+  const requestClose = useCallback(() => {
+    if (unsaved && !saving) {
+      setConfirming(true);
+      return;
+    }
+    onClose();
+  }, [unsaved, saving, onClose]);
+  /* Escape answers the question first (keep editing), then asks it. */
+  const escapeRef = useRef(requestClose);
+  escapeRef.current = confirming ? () => setConfirming(false) : requestClose;
+  useEffect(() => {
+    if (confirming) {
+      keepRef.current?.focus();
+    }
+  }, [confirming]);
+
   useEffect(() => {
     /* A modal: focus starts on Close, and focus that leaves the dialog is brought back. */
     closeRef.current?.focus();
@@ -272,7 +298,7 @@ function ImageEditDialog({
     const onKey = (event: KeyboardEvent) => {
       if (event.key === 'Escape') {
         event.stopPropagation();
-        onClose();
+        escapeRef.current();
       }
     };
     window.addEventListener('keydown', onKey, true);
@@ -280,7 +306,7 @@ function ImageEditDialog({
       document.removeEventListener('focusin', onFocus);
       window.removeEventListener('keydown', onKey, true);
     };
-  }, [onClose]);
+  }, []);
 
   const push = useCallback((op: EditOp) => {
     setOps((list) => [...list, op]);
@@ -966,7 +992,7 @@ function ImageEditDialog({
           className={button}
           aria-label={localize('com_ui_close')}
           title={localize('com_ui_close')}
-          onClick={onClose}
+          onClick={requestClose}
           data-testid="image-edit-close"
         >
           <X className="h-4 w-4" aria-hidden="true" />
@@ -1098,6 +1124,48 @@ function ImageEditDialog({
           </div>
         )}
       </div>
+      {confirming && (
+        <div
+          className="bg-surface-overlay/60 absolute inset-0 z-10 flex items-center justify-center p-4"
+          data-testid="image-edit-discard"
+        >
+          <div
+            role="alertdialog"
+            aria-modal="true"
+            aria-labelledby="image-edit-discard-title"
+            className="border-border-light bg-surface-primary text-text-primary w-full max-w-sm rounded-xl border p-4 shadow-xl"
+          >
+            <p id="image-edit-discard-title" className="text-sm font-medium">
+              {localize('com_ui_image_edit_discard_title')}
+            </p>
+            <p className="text-text-secondary mt-1 text-sm">
+              {localize('com_ui_image_edit_discard_info')}
+            </p>
+            <div className="mt-4 flex flex-wrap justify-end gap-2">
+              <button
+                ref={keepRef}
+                type="button"
+                className={cn(button, 'min-h-10')}
+                data-testid="image-edit-discard-keep"
+                onClick={() => setConfirming(false)}
+              >
+                {localize('com_ui_image_edit_discard_keep')}
+              </button>
+              <button
+                type="button"
+                className={cn(
+                  button,
+                  'bg-surface-destructive hover:bg-surface-destructive-hover min-h-10 border-transparent text-white',
+                )}
+                data-testid="image-edit-discard-confirm"
+                onClick={onClose}
+              >
+                {localize('com_ui_image_edit_discard')}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>,
     document.body,
   );
