@@ -40,6 +40,22 @@ jest.mock('../toolCallSlots', () => ({}));
 jest.mock('@librechat/chat/components', () => ({
   ...jest.requireActual('@librechat/chat/components'),
 }));
+/** Letibot's own parts stand in by name: which part reaches which card is what is under test. */
+jest.mock('../LetibotParts', () => ({
+  ...jest.requireActual('../LetibotParts'),
+  LetibotNoticePart: () => <div data-testid="letibot-notice" />,
+  LetibotFilesPart: () => <div data-testid="file-changes" />,
+  LetibotMediaPart: ({ media }: { media: unknown[] }) =>
+    media.length > 0 ? <div data-testid="letibot-tool-media" /> : null,
+}));
+jest.mock('../Card/CardPart', () => ({
+  ...jest.requireActual('../Card/CardPart'),
+  CardPartLine: () => <div data-testid="card-part-line" />,
+}));
+jest.mock('../QuestionCard', () => ({
+  ...jest.requireActual('../QuestionCard'),
+  QuestionCardPart: () => <div data-testid="question-card" />,
+}));
 
 const asPart = (part: Record<string, unknown>) => part as unknown as TMessageContentParts;
 
@@ -101,6 +117,64 @@ describe('the app’s part renderers, over the chat package’s', () => {
     unmount();
     draw(call(Tools.web_search, { output: '' }));
     expect(screen.queryByTestId('tool-approval')).not.toBeInTheDocument();
+  });
+
+  /** A remote turn's notice, file list and media, and the two card shapes, mapped by the api. */
+  it.each<[string, Record<string, unknown>, string | null]>([
+    [
+      'notice',
+      {
+        type: ContentTypes.NOTICE,
+        [ContentTypes.NOTICE]: { level: 'warn', text: 'The provider is slow.', kind: 'stall' },
+      },
+      'letibot-notice',
+    ],
+    ['notice without a sentence', { type: ContentTypes.NOTICE }, null],
+    [
+      'changed files',
+      {
+        type: ContentTypes.CHANGED_FILES,
+        changed_files: [{ path: 'a.ts', added: 1, removed: 0, created: true }],
+      },
+      'file-changes',
+    ],
+    ['no changed files', { type: ContentTypes.CHANGED_FILES, changed_files: [] }, null],
+    [
+      'media',
+      {
+        type: ContentTypes.MEDIA,
+        tool_media: [
+          { file_id: 'm-1', filename: 'a.png', filepath: '/m/a.png', type: 'image/png' },
+        ],
+      },
+      'letibot-tool-media',
+    ],
+    ['no media', { type: ContentTypes.MEDIA, tool_media: [] }, null],
+    ['question card', { type: 'card', card: { id: 'card_1', choices: [] } }, 'question-card'],
+    ['malformed card', { type: 'card', card: { prompt: 'no id' } }, null],
+    [
+      'shared card',
+      {
+        type: ContentTypes.CARD,
+        card: {
+          kind: 'question',
+          title: 'T',
+          body: 'B',
+          decision: { id: '', status: 'open', answer: '' },
+        },
+      },
+      'card-part-line',
+    ],
+  ])('routes a %s part to its card', (_label, part, expected) => {
+    const { container } = draw(asPart(part));
+    const testIds = Array.from(container.querySelectorAll('[data-testid]')).map((node) =>
+      node.getAttribute('data-testid'),
+    );
+    if (expected == null) {
+      expect(testIds).toEqual([]);
+    } else {
+      expect(testIds).toContain(expected);
+    }
   });
 
   it('leaves every other part to the chat package', () => {
