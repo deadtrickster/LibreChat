@@ -206,7 +206,11 @@ export default function PushNotifications() {
           {localize('com_nav_push_notifications')}
         </div>
         <div className="text-text-secondary mt-1 text-xs">
-          {localize('com_nav_push_notifications_description')}
+          {localize(
+            letibotSignals
+              ? 'com_nav_push_notifications_description'
+              : 'com_nav_push_notifications_description_plain',
+          )}
         </div>
       </div>
 

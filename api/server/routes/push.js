@@ -14,6 +14,7 @@
  */
 const express = require('express');
 const { logger } = require('@librechat/data-schemas');
+const { RoleCapability, roleCan } = require('librechat-data-provider');
 const requireJwtAuth = require('~/server/middleware/requireJwtAuth');
 const { getPush, presence } = require('~/server/services/Push');
 
@@ -84,6 +85,10 @@ router.get('/prefs', requireJwtAuth, async (req, res) => {
 
 router.post('/prefs', requireJwtAuth, async (req, res) => {
   const patch = req.body ?? {};
+  /* letibot cards are the operator's signal; a role without it has no such row to set. */
+  if ('cards' in patch && !roleCan(req.user?.role, RoleCapability.letibotSignals)) {
+    return res.status(403).json({ message: 'Not available for this account', code: 'not_offered' });
+  }
   try {
     return res.json(await getPush().setPrefs(userIdOf(req), patch));
   } catch (error) {

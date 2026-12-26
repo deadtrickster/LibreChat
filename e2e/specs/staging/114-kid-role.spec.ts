@@ -59,6 +59,7 @@ test.describe('the server, by role', () => {
       );
       expect((await api.post('/api/convos/archive/all', { data: {} })).status()).toBe(403);
       expect((await api.delete('/api/convos/all')).status()).toBe(403);
+      expect((await api.post('/api/push/prefs', { data: { cards: true } })).status()).toBe(403);
       const memories = await api.patch('/api/memories/preferences', { data: { memories: false } });
       expect(memories.status()).toBe(403);
       expect((await api.post('/api/auth/2fa/enable', { data: {} })).status()).toBe(403);
@@ -193,7 +194,7 @@ test.describe('the page, by role', () => {
         ],
         ['account', ['Delete account', 'Two-Factor']],
         ['about', ['Commit', 'Branch', 'Copy diagnostics']],
-        ['general', ['letibot cards', 'letibot signals']],
+        ['general', ['letibot']],
         ['chat', ['Toggle command', 'While generating', 'Tool detail', 'Steady streaming']],
       ] as const) {
         await page.goto(`/c/new?settings=${tab}`);

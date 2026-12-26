@@ -25,7 +25,13 @@ jest.mock('~/server/middleware/requireJwtAuth', () => (req, res, next) => {
   if (!id) {
     return res.status(401).json({ message: 'Unauthorized' });
   }
-  req.user = { id, _id: id, name: 'Test', username: 'test' };
+  req.user = {
+    id,
+    _id: id,
+    name: 'Test',
+    username: 'test',
+    role: req.headers['x-test-role'] ?? 'ADMIN',
+  };
   next();
 });
 
@@ -703,4 +709,10 @@ describe('a letibot card opened with no tab attached', () => {
       url: `/c/${CONVO}?card=q-s-1`,
     });
   });
+});
+
+test('a child role cannot switch the letibot cards kind on', async () => {
+  const kid = (r) =>
+    r.set('x-test-user', new mongoose.Types.ObjectId().toString()).set('x-test-role', 'KID');
+  await kid(request(app).post('/api/push/prefs').send({ cards: true })).expect(403);
 });
