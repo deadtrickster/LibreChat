@@ -474,6 +474,171 @@ export async function checkReflow(page: Page, opts: ReflowOptions): Promise<void
   }
 }
 
+/** Runs in the page: what the reflow pass does not see, as lines naming the element and pixels. */
+function alignmentInPage(): string[] {
+  const failures: string[] = [];
+  const px = (n: number) => Math.round(n);
+  const shown = (el: Element) => {
+    const r = el.getBoundingClientRect();
+    return r.width > 2 && r.height > 2 && r.bottom > 0 && r.top < innerHeight && r.right > 0;
+  };
+  const name = (el: Element) =>
+    el.getAttribute('data-testid') ?? el.textContent?.trim().slice(0, 30) ?? el.tagName;
+  /** The part of an element its clipping ancestors and the viewport leave visible. */
+  const visibleBox = (el: Element) => {
+    const r = el.getBoundingClientRect();
+    let [l, t, rr, b] = [r.left, r.top, r.right, r.bottom];
+    for (let a = el.parentElement; a != null && a !== document.body; a = a.parentElement) {
+      const cs = getComputedStyle(a);
+      if (cs.overflowX !== 'visible' || cs.overflowY !== 'visible') {
+        const ar = a.getBoundingClientRect();
+        [l, t, rr, b] = [Math.max(l, ar.left), Math.max(t, ar.top), Math.min(rr, ar.right), Math.min(b, ar.bottom)];
+      }
+    }
+    [l, t, rr, b] = [Math.max(l, 0), Math.max(t, 0), Math.min(rr, innerWidth), Math.min(b, innerHeight)];
+    return { l, t, r: rr, b, w: rr - l, h: b - t };
+  };
+  /** The first element inside `scope` other than `el` that hides a point of el's visible box. */
+  const coveredBy = (el: Element, scope: Element) => {
+    const box = visibleBox(el);
+    if (box.w < 6 || box.h < 6) {
+      return null;
+    }
+    for (const fx of [0.15, 0.5, 0.85]) {
+      for (const fy of [0.15, 0.5, 0.85]) {
+        const hit = document.elementFromPoint(box.l + box.w * fx, box.t + box.h * fy);
+        if (hit != null && !el.contains(hit) && !hit.contains(el) && scope.contains(hit)) {
+          return hit;
+        }
+      }
+    }
+    return null;
+  };
+
+  /* A tool row's time and chevron end where the column ends, level with card badges, unless the
+     message rail is drawn over that end. */
+  const rail = document.querySelector('[data-message-rail]:not([data-cramped])');
+  if (rail == null || getComputedStyle(rail).display === 'none') {
+    for (const row of document.querySelectorAll('[data-testid="tool-call"]')) {
+      const end = row.querySelector('.progress-text-content button > span:last-child');
+      if (!shown(row) || end == null || !shown(end)) {
+        continue;
+      }
+      const gap = row.getBoundingClientRect().right - end.getBoundingClientRect().right;
+      if (Math.abs(gap) > 4) {
+        failures.push(
+          `tool row: its end ${px(end.getBoundingClientRect().right)} is ${px(gap)}px short of the column ${px(row.getBoundingClientRect().right)}`,
+        );
+      }
+    }
+  }
+
+  /* Nothing in a card hides one of its buttons: one sticky foot at a time. */
+  const cards = [...document.querySelectorAll('[data-testid="card-dock"], [data-testid="card"]')];
+  for (const card of cards.filter((c) => !cards.some((o) => o !== c && o.contains(c)))) {
+    for (const button of card.querySelectorAll('button')) {
+      const hit = shown(button) ? coveredBy(button, card) : null;
+      if (hit != null) {
+        failures.push(`card: [${name(button)}] is under [${name(hit)}]`);
+      }
+    }
+  }
+
+  /* Every icon rail destination can be reached: the list shows them all or scrolls to them, and
+     it ends on screen. */
+  for (const list of document.querySelectorAll('[data-testid="nav-rail"] > div')) {
+    const cs = getComputedStyle(list);
+    if (!shown(list) || list.children.length < 3 || !/auto|scroll/.test(cs.overflowY)) {
+      continue;
+    }
+    const box = list.getBoundingClientRect();
+    const items = [...list.children].map((c) => c.getBoundingClientRect());
+    const hidden = items.filter((r) => r.bottom > box.bottom + 1 || r.top < box.top - 1).length;
+    if (box.bottom > innerHeight + 1) {
+      failures.push(`rail: its list ends at ${px(box.bottom)}, below the screen ${innerHeight}`);
+    }
+    if (hidden > 0 && list.scrollHeight <= list.clientHeight + 1) {
+      failures.push(`rail: ${hidden} of ${items.length} destinations hidden and the list does not scroll`);
+    }
+    if (list.scrollTop === 0 && items[0].top < box.top - 1) {
+      failures.push(`rail: the first destination starts ${px(box.top - items[0].top)}px above the list`);
+    }
+  }
+
+  /* Composer chips sit whole inside the composer, neither clipped nor under the send row. */
+  for (const chip of document.querySelectorAll(
+    '[data-composer-bar] [role="list"]:not([aria-hidden="true"]) [role="listitem"]',
+  )) {
+    if (!shown(chip)) {
+      continue;
+    }
+    const r = chip.getBoundingClientRect();
+    const box = visibleBox(chip);
+    if (box.w < r.width - 1 || box.h < r.height - 1) {
+      failures.push(
+        `composer chip [${name(chip)}]: ${px(box.w)}x${px(box.h)} of ${px(r.width)}x${px(r.height)} visible`,
+      );
+      continue;
+    }
+    const bar = chip.closest('[data-composer-bar]');
+    const hit = bar != null ? coveredBy(chip, bar) : null;
+    if (hit != null) {
+      failures.push(`composer chip [${name(chip)}] is under [${name(hit)}]`);
+    }
+  }
+  return failures;
+}
+
+/** Watches the composer for a while after a load: every frame's chips are drawn whole. */
+export async function chipFramesClipped(page: Page): Promise<string[]> {
+  return page.evaluate(async () => {
+    const seen: string[] = [];
+    const visible = (el: Element) => {
+      const r = el.getBoundingClientRect();
+      let [l, t, rr, b] = [r.left, r.top, r.right, r.bottom];
+      for (let a = el.parentElement; a != null && a !== document.body; a = a.parentElement) {
+        const cs = getComputedStyle(a);
+        if (cs.overflowX !== 'visible' || cs.overflowY !== 'visible') {
+          const ar = a.getBoundingClientRect();
+          [l, t, rr, b] = [Math.max(l, ar.left), Math.max(t, ar.top), Math.min(rr, ar.right), Math.min(b, ar.bottom)];
+        }
+      }
+      return { w: Math.min(rr, innerWidth) - l, h: b - t, rw: r.width, rh: r.height };
+    };
+    const until = performance.now() + 15_000;
+    let first = 0;
+    while (performance.now() < until && (first === 0 || performance.now() - first < 2_000)) {
+      await new Promise((done) => requestAnimationFrame(done));
+      const chips = document.querySelectorAll(
+        '[data-composer-bar] [role="list"]:not([aria-hidden="true"]) [role="listitem"]',
+      );
+      if (chips.length === 0) {
+        continue;
+      }
+      first ||= performance.now();
+      for (const chip of chips) {
+        const v = visible(chip);
+        if (v.rw > 0 && v.rh > 0 && (v.w < v.rw - 1 || v.h < v.rh - 1)) {
+          seen.push(`${chip.getAttribute('aria-label')}: ${Math.round(v.w)}x${Math.round(v.h)} of ${Math.round(v.rw)}x${Math.round(v.rh)}`);
+        }
+      }
+    }
+    return seen;
+  });
+}
+
+/** Tool rows end at the column, card buttons and composer chips are whole and uncovered. */
+export async function checkAlignment(page: Page, feature: string): Promise<void> {
+  const failures = await page.evaluate(alignmentInPage);
+  if (failures.length > 0) {
+    const { width, height } = page.viewportSize() ?? { width: 0, height: 0 };
+    throw new Error(
+      `${feature}: ${failures.length} alignment check(s) failed at ${width}x${height}:\n` +
+        failures.join('\n'),
+    );
+  }
+}
+
 /**
  * A viewport shot of the surface, `<feature>/<state>-<width>x<height>-<theme>.png`, under the
  * test's output path, and under E2E_SHOTS_DIR as well when a run passes one in.

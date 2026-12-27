@@ -169,6 +169,7 @@ type Row = {
   surface: (page: Page) => Locator;
   only?: 'phone' | 'wide';
   focus?: boolean;
+  check?: (page: Page) => Promise<void>;
 };
 
 const images = (page: Page) => page.getByRole('button', { name: /^View .* in dialog$/ });
@@ -190,7 +191,24 @@ const ROWS: Row[] = [
     focus: false,
   },
   { id: 'artifact-pane', only: 'wide', arrange: openArtifact, surface: pane },
-  { id: 'artifact-sheet', only: 'phone', arrange: openArtifact, surface: pane, focus: false },
+  {
+    id: 'artifact-sheet',
+    only: 'phone',
+    arrange: openArtifact,
+    surface: pane,
+    focus: false,
+    // The page behind the sheet is dimmed and blurred, so its header does not read through.
+    check: async (page) => {
+      const backdrop = await page.locator('[data-artifact-backdrop]').evaluate((el) => {
+        const style = getComputedStyle(el);
+        const channels = style.backgroundColor.match(/[\d.]+/g)?.map(Number) ?? [];
+        const alpha = channels.length > 3 ? channels[3] : 1;
+        return { dim: alpha * Number(style.opacity), filter: style.backdropFilter };
+      });
+      expect(backdrop.dim, 'backdrop dim').toBeGreaterThanOrEqual(0.26);
+      expect(backdrop.filter, 'backdrop blur').toContain('blur');
+    },
+  },
   {
     id: 'sidebar-pinned',
     arrange: async (page) => {
@@ -283,6 +301,7 @@ for (const [width, height] of VIEWPORTS) {
               surface: row.surface(page),
               focus: row.focus,
             });
+            await row.check?.(page);
           } finally {
             await ctx.close();
           }

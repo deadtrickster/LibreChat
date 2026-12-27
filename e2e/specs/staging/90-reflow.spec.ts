@@ -25,7 +25,7 @@ import {
   unfoldDock,
 } from './helpers';
 import type { Session, Who } from './helpers';
-import { checkReflow, settleMediaRows, shoot } from './reflow';
+import { checkAlignment, checkReflow, chipFramesClipped, settleMediaRows, shoot } from './reflow';
 
 /**
  * The reflow gate: every letibot UI surface at every viewport and in both themes, each pairing
@@ -1700,6 +1700,8 @@ type Feature = {
   unfold?: boolean;
   /** False when the surface is a line of plain text: nothing in it is a Tab stop. */
   focus?: boolean | ((page: Page) => boolean | Promise<boolean>);
+  /** Assertions of this row's own, after the shot and the reflow checks. */
+  check?: (page: Page) => Promise<void>;
 };
 
 const FEATURES: Feature[] = [
@@ -1966,6 +1968,19 @@ const FEATURES: Feature[] = [
     },
     surface: dock,
     layers: chatLayers,
+    check: async (page) => {
+      const input = page.getByTestId('card-rule-input');
+      const fontSize = (locator: Locator) =>
+        locator.evaluate((el) => parseFloat(getComputedStyle(el).fontSize));
+      // At rest the rule reads at the command's size; a touch screen's 16px floor is for typing.
+      expect(await fontSize(input), 'rule field at rest').toBe(
+        await fontSize(dock(page).getByTestId('card-body')),
+      );
+      await input.focus();
+      if (await page.evaluate(() => matchMedia('(any-pointer: coarse)').matches)) {
+        expect(await fontSize(input), 'rule field while typing on touch').toBeGreaterThanOrEqual(16);
+      }
+    },
   },
   {
     id: 'island-long-title',
@@ -3086,6 +3101,11 @@ const FEATURES: Feature[] = [
     },
     surface: dock,
     layers: chatLayers,
+    // Reloaded, the composer places its tool chips once: no frame draws a chip row half open.
+    check: async (page) => {
+      await page.reload();
+      expect(await chipFramesClipped(page), 'composer chips drawn clipped').toEqual([]);
+    },
   },
   {
     // A room with two pins folded, refs, reactions and a filed row on its lines, a line menu open.
@@ -4076,6 +4096,8 @@ for (const [width, height] of [...VIEWPORTS, ...FOLD_VIEWPORTS]) {
               focus:
                 typeof feature.focus === 'function' ? await feature.focus(s.page) : feature.focus,
             });
+            await checkAlignment(s.page, feature.id);
+            await feature.check?.(s.page);
           } finally {
             await close(s);
             await mock.dispose();
