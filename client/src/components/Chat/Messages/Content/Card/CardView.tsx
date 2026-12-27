@@ -62,10 +62,10 @@ const primaryButton =
   'bg-surface-inverted text-text-inverted hover:bg-surface-inverted-hover min-h-10 rounded-lg px-3 py-1 text-sm font-medium md:[@media(pointer:fine)]:min-h-0';
 /** A long label wraps under its own text, left-aligned, with the number hanging before it. */
 const optionButton =
-  'border-border-medium bg-surface-primary text-text-primary hover:bg-surface-tertiary flex min-h-10 max-w-full min-w-10 items-baseline gap-1 rounded-lg border px-2.5 py-1 text-start text-sm md:[@media(pointer:fine)]:min-h-0 md:[@media(pointer:fine)]:min-w-0';
+  'border-border-medium bg-surface-primary text-text-primary hover:bg-surface-tertiary flex min-h-10 max-w-full min-w-10 items-center rounded-lg border px-2.5 py-1 text-start text-sm md:[@media(pointer:fine)]:min-h-0 md:[@media(pointer:fine)]:min-w-0';
 
 /** Kept in view at the foot of a pinned card's scrolling body; the fill hides what scrolls under. */
-const stickyActions = 'bg-surface-secondary sticky bottom-0 z-10 pt-2';
+const stickyActions = 'bg-surface-secondary sticky bottom-0 z-10';
 
 const fieldInput =
   'border-border-medium bg-surface-primary text-text-primary placeholder:text-text-secondary min-h-10 min-w-0 flex-1 rounded-lg border px-2.5 py-1 text-sm md:[@media(pointer:fine)]:min-h-0';
@@ -214,10 +214,12 @@ function QuestionOptions({
           onClick={() => onToggle(option.number)}
           className={cn(optionButton, disabledInkClasses)}
         >
-          {(question.options.length > 0 || options.length > 1) && (
-            <span className="shrink-0 tabular-nums">{position + 1}.</span>
-          )}{' '}
-          <span className="min-w-0 wrap-anywhere">{option.label}</span>
+          <span className="flex min-w-0 items-baseline gap-1">
+            {(question.options.length > 0 || options.length > 1) && (
+              <span className="shrink-0 tabular-nums">{position + 1}.</span>
+            )}{' '}
+            <span className="min-w-0 wrap-anywhere">{option.label}</span>
+          </span>
         </button>
       ))}
     </div>
@@ -801,8 +803,10 @@ function PinnedCard({
                   onClick={() => sendChoice(option)}
                   className={cn(optionButton, disabledInkClasses)}
                 >
-                  <span className="shrink-0 tabular-nums">{position + 1}.</span>{' '}
-                  <span className="min-w-0 wrap-anywhere">{choiceLabelOf(option, localize)}</span>
+                  <span className="flex min-w-0 items-baseline gap-1">
+                    <span className="shrink-0 tabular-nums">{position + 1}.</span>{' '}
+                    <span className="min-w-0 wrap-anywhere">{choiceLabelOf(option, localize)}</span>
+                  </span>
                 </button>
               ))}
             </div>
