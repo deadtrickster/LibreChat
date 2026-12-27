@@ -14,6 +14,7 @@ import {
   normalizeEndpointName,
   mapModelToAzureConfig,
   resolveUseResponsesApi,
+  LETIBOT_ENDPOINT,
 } from 'librechat-data-provider';
 import type {
   SummarizationConfig as AgentSummarizationConfig,
@@ -847,6 +848,19 @@ function resolveBuiltInClientOverrides(
  * warning for one of more than this many distinct, concurrently recurring problems is logged again.
  */
 const MAX_UNRESOLVED_SUMMARIZATION_WARNINGS = 256;
+/**
+ * Whether the graph may summarize this run. A letibot session keeps and compacts its own context,
+ * and head-api forwards only the newest user message, so a summary prompt would reach the session
+ * as an operator message and shrink nothing.
+ */
+export function summarizationRuns(
+  endpoint: string | null | undefined,
+  enabled: boolean,
+  viable: boolean,
+): boolean {
+  return enabled && viable && endpoint !== LETIBOT_ENDPOINT;
+}
+
 /** Reported summarization misconfigurations per tenant, least recently seen first. */
 const unresolvedSummarizationWarnings = new Set<string>();
 
@@ -2887,7 +2901,7 @@ export async function createRun({
       useLegacyContent: agent.useLegacyContent ?? false,
       discoveredTools:
         !isSubagent && discoveredTools.size > 0 ? Array.from(discoveredTools) : undefined,
-      summarizationEnabled: summarization.enabled && summarizationViable,
+      summarizationEnabled: summarizationRuns(agent.endpoint, summarization.enabled, summarizationViable),
       summarizationConfig: summarization.config,
       ...(!isSubagent && compactionSemanticIndex != null ? { compactionSemanticIndex } : {}),
       initialSummary: isSubagent ? undefined : initialSummary,
