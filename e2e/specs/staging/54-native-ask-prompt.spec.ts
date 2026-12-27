@@ -1,5 +1,14 @@
 import { expect, test } from '@playwright/test';
-import { agentId, close, conversationId, expectAlive, open, send, waitForAnswer } from './helpers';
+import {
+  agentId,
+  close,
+  conversationId,
+  expectAlive,
+  open,
+  send,
+  unfoldDock,
+  waitForAnswer,
+} from './helpers';
 
 const PROMPT = 'queued after the question';
 
@@ -96,6 +105,7 @@ test('after a reload the paused turn still queues what the composer sends', asyn
   await page.reload();
   const dock = page.getByTestId('card-dock');
   await expect(dock).toBeVisible({ timeout: 30_000 });
+  await unfoldDock(page);
   const input = page.getByTestId('text-input');
   await input.fill(PROMPT);
   await input.press('Enter');
