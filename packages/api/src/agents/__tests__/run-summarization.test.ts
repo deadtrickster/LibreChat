@@ -729,6 +729,22 @@ describe('maxSummaryTokens passthrough', () => {
 // Suite 3: summarizationEnabled resolution
 // ---------------------------------------------------------------------------
 describe('summarizationEnabled resolution', () => {
+  it('false for a letibot session by default', async () => {
+    const agents = await callAndCapture({
+      agents: [makeAgent({ endpoint: 'letibot', provider: 'letibot' })],
+      summarizationConfig: undefined,
+    });
+    expect(agents[0].summarizationEnabled).toBe(false);
+  });
+
+  it('false for a letibot session even when the config asks for it', async () => {
+    const agents = await callAndCapture({
+      agents: [makeAgent({ endpoint: 'letibot', provider: 'letibot' })],
+      summarizationConfig: { enabled: true, provider: 'anthropic', model: 'claude-3-haiku' },
+    });
+    expect(agents[0].summarizationEnabled).toBe(false);
+  });
+
   it('true with provider + model + enabled', async () => {
     const agents = await callAndCapture({
       summarizationConfig: {
