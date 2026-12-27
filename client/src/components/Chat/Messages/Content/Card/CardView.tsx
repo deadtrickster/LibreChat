@@ -388,6 +388,9 @@ function PinnedCard({
   );
   const otherLabel = activeQuestion?.otherLabel ?? card.otherLabel;
   const offersReply = activeCall != null ? activeCall.reply : card.reply;
+  /* One sticky foot at a time: the reply holds the foot only when nothing else answers the card,
+     so it never covers the options or an open editor's actions on a short screen. */
+  const replyIsOnlyAction = editing == null && ruleFor == null && options.length === 0;
   const editArgs = editing != null ? parseArgs(editing) : null;
 
   const canResolve = !busy && !settled && onResolve != null;
@@ -933,7 +936,7 @@ function PinnedCard({
           </p>
         )}
         {!isValue && !settled && (activeQuestion != null || offersReply) && (
-          <div className={cn(stickyActions, 'mt-2 flex items-center gap-2')}>
+          <div className={cn(replyIsOnlyAction && stickyActions, 'mt-2 flex items-center gap-2')}>
             <input
               type="text"
               data-testid="card-reply-input"
