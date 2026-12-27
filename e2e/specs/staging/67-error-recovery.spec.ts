@@ -24,7 +24,8 @@ async function shot(page: Page, testInfo: TestInfo, name: string) {
 }
 
 const reply = (page: Page) => messageBodies(page).last();
-const card = (page: Page) => reply(page).locator('[data-testid="notice"]').last();
+/** A native failure is stated in the error card; letibot failures keep the Notice. */
+const card = (page: Page) => reply(page).getByRole('alert').last();
 
 test('a cut, an empty answer, an overflow and an HTML page each fail with their fix', async ({
   browser,
