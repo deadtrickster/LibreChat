@@ -58,7 +58,14 @@ async function openPanel(page: Page, width: number) {
     await page.getByTestId('panel-switcher-button').click();
     await page.locator('[role^="menuitem"]', { hasText: 'Sessions' }).click();
   } else {
-    await page.getByTestId('nav-panel-letibot-sessions').click();
+    /* The rail entry folds its own open panel away, and the panel stays open across chats. */
+    const rail = page.getByTestId('nav-panel-letibot-sessions');
+    const shown =
+      (await rail.getAttribute('aria-pressed')) === 'true' &&
+      (await page.getByTestId('close-sidebar-button').count()) > 0;
+    if (!shown) {
+      await rail.click();
+    }
   }
   const panel = page.getByTestId('letibot-sessions-panel');
   await expect(panel).toBeVisible();
