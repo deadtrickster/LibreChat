@@ -158,13 +158,15 @@ test('a board question waits in the dock, not in a message, and is answered by i
       await page.getByTestId('card-next').click();
       await expect(dock).toHaveAttribute('data-req-id', OWN.req_id);
       await expect(page.getByTestId('card-board')).toHaveCount(0);
-      await expect(page.getByTestId('card-title')).toHaveText(OWN.title);
+      /* A session question is headed by the question itself; only a board card keeps a title. */
+      await expect(page.getByTestId('card-title')).toHaveText(OWN.body);
       await expect(dock).toContainText(OWN.body);
       await shot(page, testInfo, `dock-own-card-${viewport.width}x${viewport.height}-${theme}`);
     }
   }
   await page.setViewportSize({ width: 1400, height: 900 });
   await openChat(alex, id, true);
+  await unfoldDock(page);
   await expect(dock).toHaveAttribute('data-req-id', BOARD.req_id);
 
   // (b) A typed message while cards wait is a prompt: a new completion, no answer recorded.
