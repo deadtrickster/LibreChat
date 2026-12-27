@@ -475,7 +475,7 @@ async function expectGoldenCards(page: Page, entry: Golden) {
 
 test('a diff card shows what the golden says, and its summary jumps back to it', async ({
   browser,
-}) => {
+}, testInfo) => {
   const mock = await pwRequest.newContext({ baseURL: MOCK });
   await reset(mock);
   const s = await open(browser, 'alex', { permissions: ['clipboard-read', 'clipboard-write'] });
@@ -504,6 +504,33 @@ test('a diff card shows what the golden says, and its summary jumps back to it',
     await s.page.getByTestId('file-change-row').first().click();
     await expect(target).toHaveAttribute('data-open', 'true');
     await expect(target.getByTestId('file-diff-header')).toBeFocused();
+    // The card's own header lands just under the chat header, on a phone and on a desktop; a chat
+    // too short to scroll that far ends with the card as high as the scroll area lets it go.
+    const landed = () =>
+      target.evaluate((el) => {
+        const chat = document.querySelector('[data-testid="chat-header"]');
+        const bottom = chat?.getBoundingClientRect().bottom ?? 0;
+        const gap = Math.round(el.getBoundingClientRect().top - bottom);
+        let scroller = el.parentElement;
+        while (scroller != null && !/(auto|scroll)/.test(getComputedStyle(scroller).overflowY)) {
+          scroller = scroller.parentElement;
+        }
+        const atEnd =
+          scroller != null &&
+          scroller.scrollTop + scroller.clientHeight >= scroller.scrollHeight - 2;
+        return gap >= 0 && (gap <= 16 || atEnd);
+      });
+    await expect.poll(landed, { timeout: 5_000 }).toBe(true);
+    for (const viewport of [
+      { width: 390, height: 844 },
+      { width: 1024, height: 768 },
+    ]) {
+      await s.page.setViewportSize(viewport);
+      await s.page.getByTestId('file-changes').scrollIntoViewIfNeeded();
+      await s.page.getByTestId('file-change-row').first().click();
+      await expect.poll(landed, { timeout: 5_000 }).toBe(true);
+      await shoot(s.page, 'diff-jump', 'after-jump', testInfo);
+    }
     await expectAlive(s);
   } finally {
     await mock.dispose();
