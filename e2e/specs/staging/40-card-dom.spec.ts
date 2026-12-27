@@ -10,6 +10,7 @@ import {
   open,
   openChat,
   send,
+  unfoldDock,
   waitForAnswer,
 } from './helpers';
 
@@ -80,6 +81,7 @@ test('a native ask and a letibot question draw one card, inline and pinned, and 
 
   const remoteDock = page.getByTestId('card-dock');
   await expect(remoteDock).toBeVisible();
+  await unfoldDock(page);
   const remoteLine = page.getByTestId('card').last();
   await expect(remoteLine).toBeVisible();
   await expect(remoteLine).toHaveAttribute('data-card-kind', 'question');
@@ -107,6 +109,7 @@ test('a native ask and a letibot question draw one card, inline and pinned, and 
 
   const nativeDock = page.getByTestId('card-dock');
   await expect(nativeDock).toBeVisible({ timeout: 60_000 });
+  await unfoldDock(page);
   const nativeLine = page.getByTestId('card').last();
   await expect(nativeLine).toBeVisible({ timeout: 30_000 });
   await expect(nativeLine).toHaveAttribute('data-card-kind', 'question');
