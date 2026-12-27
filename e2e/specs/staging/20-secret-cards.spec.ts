@@ -259,6 +259,7 @@ test('the eye reveals a value only when asked, and a plain-text card hides nothi
   }
   await page.setViewportSize({ width: 1400, height: 900 });
   await openChat(alex, id, true);
+  await unfoldDock(page);
 
   // A text card is the same field with nothing hidden and no eye to ask for.
   await page.getByTestId('card-next').click();
