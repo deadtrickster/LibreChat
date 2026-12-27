@@ -885,7 +885,8 @@ function PinnedCard({
             <label className="text-text-secondary flex flex-col gap-1 text-xs">
               {localize('com_ui_card_rule_label')}
               {/* Wraps instead of clipping a long rule. Enter still sends, so it stays one line of
-                  text. Touch devices keep the global 16px field floor against iOS focus zoom. */}
+                  text. At rest it reads at the command's size; the 16px touch floor against iOS
+                  focus zoom applies only while focused. */}
               <textarea
                 rows={2}
                 data-testid="card-rule-input"
@@ -904,7 +905,7 @@ function PinnedCard({
                 }}
                 className={cn(
                   fieldInput,
-                  '[field-sizing:content] max-h-32 resize-none font-mono text-xs wrap-anywhere',
+                  '[field-sizing:content] max-h-32 resize-none font-mono text-xs wrap-anywhere not-focus:text-xs!',
                 )}
               />
             </label>
