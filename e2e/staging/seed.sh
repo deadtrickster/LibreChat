@@ -40,6 +40,9 @@ docker exec "$MONGO" mongosh --quiet LibreChat --eval '
 # A letibot chat stored the way rc-31 stored it, for the read path that maps old fences.
 "$STAGING_DIR/seed-old-letibot.sh"
 
+# A reply that opens with a long markdown summary, for the summary row's rendering.
+"$STAGING_DIR/seed-summary.sh"
+
 # Agents go in through the REST API, as an admin would create them; prints the model spec block.
 specs="$(docker exec -i -e E2E_PASSWORD="$E2E_PASSWORD" "$API" node - <"$STAGING_DIR/seed-agents.mjs")"
 printf '\n%s\n' "$specs" >>"$STAGING_STATE/librechat.yaml"

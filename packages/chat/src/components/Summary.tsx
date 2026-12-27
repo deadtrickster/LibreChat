@@ -62,7 +62,10 @@ const SummaryContent = memo(
     return (
       <div className="border-border-medium bg-surface-tertiary text-text-secondary relative rounded-3xl border p-4 pb-10">
         {meta && <span className="text-text-secondary mb-1 block text-xs">{meta}</span>}
-        <div className="markdown prose message-content light w-full break-words">
+        <div
+          data-testid="summary-markdown"
+          className="markdown prose message-content light w-full break-words"
+        >
           {/* The card renderer: no artifacts register from a summary, and its code never runs. */}
           {renderMarkdown({
             content: shown,
