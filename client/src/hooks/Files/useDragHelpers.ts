@@ -109,9 +109,9 @@ export default function useDragHelpers() {
        * has its own, inside the page's. The page's target neither takes such a drop nor lights
        * up for it.
        */
-      drop: (item: { files: File[] }, monitor: DropTargetMonitor) => {
+      drop: (item: { files: File[]; dataTransfer?: DataTransfer }, monitor: DropTargetMonitor) => {
         if (!readOnly && !monitor.didDrop()) {
-          handleDrop(item);
+          handleDrop(item, monitor);
         }
       },
       canDrop: () => !readOnly,
