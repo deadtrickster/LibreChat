@@ -1,7 +1,7 @@
 import React from 'react';
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import FileChangesSummary from '../FileChangesSummary';
-import FileDiff, { FileDiffRevealProvider } from '../FileDiff';
+import FileDiff, { FileDiffRevealProvider, scrollUnderHeader } from '../FileDiff';
 import type { FileChangeRow } from '../FileChangesSummary';
 import type { FileDiffEdit } from '../FileDiff';
 
@@ -126,6 +126,49 @@ describe('a summary row jumping to its diff', () => {
     expect(within(cards[2]).getAllByTestId('file-diff-line')).toHaveLength(30);
     expect(within(cards[2]).getByTestId('file-diff-header')).toHaveFocus();
     expect(within(cards[1]).getByTestId('file-diff-header')).not.toHaveFocus();
+  });
+
+  it("brings the card's own top under the chat header, not to the middle", () => {
+    jest.useFakeTimers();
+    const scrolled: ScrollIntoViewOptions[] = [];
+    const original = HTMLElement.prototype.scrollIntoView;
+    HTMLElement.prototype.scrollIntoView = function (
+      this: HTMLElement,
+      options?: boolean | ScrollIntoViewOptions,
+    ) {
+      if (this.dataset.testid === 'file-diff') {
+        scrolled.push(options as ScrollIntoViewOptions);
+      }
+    };
+    try {
+      render(
+        <FileDiffRevealProvider>
+          <FileDiff edit={edit()} />
+          <FileChangesSummary rows={rows} />
+        </FileDiffRevealProvider>,
+      );
+      fireEvent.click(screen.getAllByTestId('file-change-row')[0]);
+      jest.runAllTimers();
+      expect(scrolled).toEqual([{ block: 'start', behavior: 'smooth' }]);
+    } finally {
+      HTMLElement.prototype.scrollIntoView = original;
+      jest.useRealTimers();
+    }
+  });
+
+  it('leaves room for the header that floats over the scroll area', () => {
+    const header = document.createElement('div');
+    header.dataset.testid = 'chat-header';
+    header.getBoundingClientRect = () => ({ bottom: 52 }) as DOMRect;
+    document.body.appendChild(header);
+    const card = document.createElement('div');
+    card.scrollIntoView = jest.fn();
+    document.body.appendChild(card);
+    scrollUnderHeader(card);
+    expect(card.style.scrollMarginTop).toBe('60px');
+    expect(card.scrollIntoView).toHaveBeenCalledWith({ block: 'start', behavior: 'smooth' });
+    header.remove();
+    card.remove();
   });
 
   it('leaves a file with no diff card in the message a plain row, not a button that does nothing', () => {
