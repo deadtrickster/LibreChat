@@ -88,6 +88,34 @@ const writtenAt = (message: TMessage): number => {
 };
 
 /**
+ * The run end a reopened pane reads for follow-ups it restored with no record of the run (a
+ * reload lost the in-memory detached marker): the newest reply, when it is complete, ends the
+ * run as `completed` so the queue drains once. A stopped, failed or missing reply returns `null`
+ * and leaves the rows for a manual send.
+ */
+export function resolveReloadedRunEnd(
+  conversationId: string,
+  messages: TMessage[] | undefined,
+): RunEnd | null {
+  const list = messages ?? [];
+  const last = list[list.length - 1];
+  if (last == null || last.isCreatedByUser !== false) {
+    return null;
+  }
+  if (last.error === true || last.unfinished === true || endedWithoutSummary(last)) {
+    return null;
+  }
+  const epoch = writtenAt(last);
+  return {
+    conversationId,
+    outcome: 'completed',
+    endedAt: Date.now(),
+    ...(Number.isFinite(epoch) && { generationCreatedAt: epoch }),
+    responseMessageId: last.messageId,
+  };
+}
+
+/**
  * The run end a detached run implies, read from persisted history: `completed` lets the queue
  * drain, while a stopped (`unfinished`) or failed response leaves the queue for a manual send, as
  * it would had the stream been attached. Only a response the server wrote at or after the run's

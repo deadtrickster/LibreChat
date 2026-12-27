@@ -8,7 +8,12 @@ import {
   detachedRunByConvoId,
   pendingRunEndByConvoId,
 } from '../../steer/queue';
-import { dedupeSteersById, resolveDetachedRunEnd, isQueuedTurnSuccessorOwed } from '../../../core';
+import {
+  dedupeSteersById,
+  resolveDetachedRunEnd,
+  resolveReloadedRunEnd,
+  isQueuedTurnSuccessorOwed,
+} from '../../../core';
 import { revealedQueuedTurnFamily } from '../../steer/atoms';
 
 /** The steer chips a finished run settles. */
@@ -83,6 +88,24 @@ export function settleFinishedRun({
     steers.convertSteersToQueued(conversationId, leftoverSteers, {
       generationProtocolVersion,
     });
+  }
+  /** With no detached marker (a reload), the rows just restored still belong to a run that
+   *  ended: read its saved reply and park a `completed` end, so they send once, not never. */
+  const restoredWithoutRun =
+    leftoverSteers.length > 0 && jotaiStore.get(detachedRunByConvoId(conversationId)) == null;
+  if (restoredWithoutRun) {
+    cache.reloadMessages(conversationId).then(
+      () => {
+        if (jotaiStore.get(pendingRunEndByConvoId(conversationId)) != null) {
+          return;
+        }
+        const end = resolveReloadedRunEnd(conversationId, getMessages());
+        if (end != null) {
+          jotaiStore.set(pendingRunEndByConvoId(conversationId), end);
+        }
+      },
+      () => undefined,
+    );
   }
   // The run is terminal, so any remaining local pending chip is stale:
   // its steer either applied (inline part in the saved message) or rode

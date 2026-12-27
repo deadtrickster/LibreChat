@@ -1,5 +1,11 @@
 import type { QueuedMessage, RunEnd } from '../types';
-import { isSameRunEpoch, insertQueuedMessage, mergeQueuedMessages } from '../queue';
+import type { TMessage } from 'librechat-data-provider';
+import {
+  isSameRunEpoch,
+  insertQueuedMessage,
+  mergeQueuedMessages,
+  resolveReloadedRunEnd,
+} from '../queue';
 
 const item = (id: string, createdAt: number, priority?: boolean): QueuedMessage => ({
   id,
@@ -45,5 +51,33 @@ describe('isSameRunEpoch', () => {
     expect(isSameRunEpoch(end({}), end({ endedAt: 2 }))).toBe(false);
     expect(isSameRunEpoch(end({ conversationId: 'd' }), end({}))).toBe(false);
     expect(isSameRunEpoch(null, end({}))).toBe(false);
+  });
+});
+
+describe('resolveReloadedRunEnd', () => {
+  const ask = { messageId: 'u1', isCreatedByUser: true } as TMessage;
+  const reply = (over: Partial<TMessage> = {}) =>
+    ({
+      messageId: 'r1',
+      parentMessageId: 'u1',
+      isCreatedByUser: false,
+      updatedAt: '2026-12-28T00:46:14.000Z',
+      ...over,
+    }) as TMessage;
+
+  it('ends a reloaded run as completed when its saved reply is whole, so the queue sends once', () => {
+    expect(resolveReloadedRunEnd('c1', [ask, reply()])).toMatchObject({
+      conversationId: 'c1',
+      outcome: 'completed',
+      responseMessageId: 'r1',
+      generationCreatedAt: Date.parse('2026-12-28T00:46:14.000Z'),
+    });
+  });
+
+  it('leaves the rows manual after a stop, an error, or with no reply saved', () => {
+    expect(resolveReloadedRunEnd('c1', [ask, reply({ unfinished: true })])).toBeNull();
+    expect(resolveReloadedRunEnd('c1', [ask, reply({ error: true })])).toBeNull();
+    expect(resolveReloadedRunEnd('c1', [ask])).toBeNull();
+    expect(resolveReloadedRunEnd('c1', undefined)).toBeNull();
   });
 });
