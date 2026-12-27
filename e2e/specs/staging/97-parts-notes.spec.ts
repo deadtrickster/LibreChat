@@ -80,7 +80,11 @@ async function partGaps(body: Locator) {
       ['[data-testid="tool-call"]', 'tool'],
       ['[data-fold-root] > div:first-child', 'group'],
       ['[data-testid="file-diff"]', 'diff'],
-      ['[data-testid="attachment-images"], [data-testid="tool-attachments"] > div', 'media'],
+      /* A native call's files follow its row as the turn's file rows, outside the row's box. */
+      [
+        '[data-testid="attachment-images"], [data-testid="tool-attachments"] > div, [data-testid="artifact-row-group"], [data-testid="stl-card"]',
+        'media',
+      ],
       ['[data-note="true"]', 'note'],
       ['[data-testid="letibot-no-reply"]', 'noreply'],
     ];
