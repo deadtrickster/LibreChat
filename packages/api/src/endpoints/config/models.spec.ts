@@ -859,3 +859,54 @@ describe('createLoadConfigModels – scoped discovery', () => {
     expect(getUserKeyValues).not.toHaveBeenCalled();
   });
 });
+
+describe('createLoadConfigModels – letibot endpoints', () => {
+  const fetchModels = jest.fn().mockResolvedValue([]);
+
+  beforeEach(() => {
+    fetchModels.mockReset().mockResolvedValue([]);
+  });
+
+  it('asks for session rows only on a letibot endpoint, and never shares its fetch', async () => {
+    const loadConfigModels = createLoadConfigModels({
+      getAppConfig: jest.fn().mockResolvedValue({
+        endpoints: {
+          [EModelEndpoint.custom]: [
+            {
+              name: 'letibot',
+              baseURL: 'https://head-api.example.com/v1',
+              apiKey: 'sk-shared',
+              models: { fetch: true },
+            },
+            {
+              name: 'Paired',
+              baseURL: 'https://head-api.example.com/v1',
+              apiKey: 'sk-shared',
+              models: { fetch: true },
+              letibotPairing: true,
+            },
+            {
+              name: 'Plain',
+              baseURL: 'https://head-api.example.com/v1',
+              apiKey: 'sk-shared',
+              models: { fetch: true },
+            },
+          ],
+        },
+      }),
+      getUserKeyValues: jest.fn(),
+      fetchModels,
+    });
+
+    await loadConfigModels({
+      user: { id: 'user-1' },
+      config: undefined,
+    } as unknown as ServerRequest);
+
+    expect(fetchModels).toHaveBeenCalledTimes(2);
+    const letibotCalls = fetchModels.mock.calls.filter((call) => call[0].letibot === true);
+    const plainCalls = fetchModels.mock.calls.filter((call) => call[0].letibot === undefined);
+    expect(letibotCalls).toHaveLength(1);
+    expect(plainCalls.map((call) => call[0].name)).toEqual(['Plain']);
+  });
+});

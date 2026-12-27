@@ -4,6 +4,7 @@ import {
   ErrorTypes,
   EModelEndpoint,
   extractEnvVariable,
+  isLetibotEndpoint,
   normalizeEndpointName,
 } from 'librechat-data-provider';
 import type { TModelsConfig, TEndpoint } from 'librechat-data-provider';
@@ -236,6 +237,7 @@ export function createLoadConfigModels(deps: LoadConfigModelsDeps) {
       // Include the provider, header fingerprint, and effective fetch timeout so two
       // admin-trusted endpoints that share the same baseURL+apiKey do not reuse each
       // other's filtered list or starve a longer timeout budget within the same request.
+      const letibot = isLetibotEndpoint({ name, letibotPairing: endpoint.letibotPairing });
       const uniqueKey = crypto
         .createHash('sha256')
         .update(
@@ -247,6 +249,7 @@ export function createLoadConfigModels(deps: LoadConfigModelsDeps) {
             headersFingerprint(endpointHeaders),
             fetchTimeout,
             baseURLIsStored,
+            letibot,
           ]),
         )
         .digest('hex');
@@ -259,6 +262,7 @@ export function createLoadConfigModels(deps: LoadConfigModelsDeps) {
           uniqueKeyToTokenKey[uniqueKey] = tokenKey;
           fetchPromisesMap[uniqueKey] = fetchModels({
             name,
+            ...(letibot && { letibot: true }),
             provider: endpoint.provider,
             bearerAuth: endpoint.bearerAuth === true,
             apiKey: API_KEY,
@@ -303,6 +307,7 @@ export function createLoadConfigModels(deps: LoadConfigModelsDeps) {
               }
               return fetchModels({
                 name,
+                ...(letibot && { letibot: true }),
                 provider: endpoint.provider,
                 bearerAuth: endpoint.bearerAuth === true,
                 apiKey: resolvedApiKey,

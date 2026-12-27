@@ -21,6 +21,7 @@ import {
   getBedrockModels,
   getAnthropicModels,
   resolveModelFetchTimeout,
+  letibotSessionModelIds,
 } from './models';
 import { createSavedSpecTargetResolver } from '~/conversations/target';
 import { createLoadConfigModels } from './config/models';
@@ -2325,5 +2326,110 @@ describe('fetchModels in-flight sharing', () => {
 
     await expect(Promise.all(calls)).resolves.toEqual([['model-a'], ['model-a']]);
     expect(mockedAxios.get).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('letibot endpoint: only session rows are models', () => {
+  /** head-api `GET /v1/models`: two sessions, then Claude Code rows a session may start on. */
+  const HEAD_API_MODELS = {
+    object: 'list',
+    data: [
+      {
+        id: 'fix the parser@box1',
+        object: 'model',
+        created: 1766800000,
+        owned_by: 'letibot',
+        session_id: 's-0123456789abcdef',
+        state: 'running',
+        project: 'letibot',
+      },
+      {
+        id: 'review@box2',
+        object: 'model',
+        created: 1766700000,
+        owned_by: 'letibot',
+        session_id: 's-fedcba9876543210',
+        state: 'stopped',
+        project: null,
+        box: 'box2',
+      },
+      {
+        id: 'claude',
+        object: 'model',
+        created: 0,
+        owned_by: 'letibot',
+        engine: 'claude-code',
+        label: 'Claude Code',
+        facts: '',
+      },
+      {
+        id: 'claude/opus5.5',
+        object: 'model',
+        created: 0,
+        owned_by: 'letibot',
+        engine: 'claude-code',
+        label: 'Claude Code · opus5.5',
+        facts: '',
+      },
+    ],
+  };
+
+  const headApiAnswers = () => mockedAxios.get.mockResolvedValueOnce({ data: HEAD_API_MODELS });
+
+  it('lists the sessions and skips the rows without session_id', async () => {
+    headApiAnswers();
+    const models = await fetchModels({
+      apiKey: 'letibot-key',
+      baseURL: 'https://head-api.test/v1',
+      name: 'letibot',
+      letibot: true,
+    });
+    expect(models).toEqual(['fix the parser@box1', 'review@box2']);
+  });
+
+  it('caches the filtered list under its own key', async () => {
+    headApiAnswers();
+    await fetchModels({
+      apiKey: 'letibot-key',
+      baseURL: 'https://head-api.test/v1',
+      name: 'letibot',
+      letibot: true,
+    });
+    headApiAnswers();
+    await fetchModels({
+      apiKey: 'letibot-key',
+      baseURL: 'https://head-api.test/v1',
+      name: 'plain',
+    });
+    expect(mockCacheSet).toHaveBeenCalledTimes(2);
+    const [[letibotKey, letibotList], [plainKey, plainList]] = mockCacheSet.mock.calls;
+    expect(letibotKey).not.toEqual(plainKey);
+    expect(letibotList).toEqual(['fix the parser@box1', 'review@box2']);
+    expect(plainList).toHaveLength(4);
+  });
+
+  it('keeps every row for an endpoint that is not letibot', async () => {
+    headApiAnswers();
+    const models = await fetchModels({
+      apiKey: 'other-key',
+      baseURL: 'https://gateway.test/v1',
+      name: 'Gateway',
+    });
+    expect(models).toEqual(['fix the parser@box1', 'review@box2', 'claude', 'claude/opus5.5']);
+  });
+
+  it('skips malformed rows without throwing', () => {
+    expect(
+      letibotSessionModelIds([
+        null,
+        'claude',
+        { id: 'blank@box', session_id: '  ' },
+        { id: 7, session_id: 's-1' },
+        { id: 'claude/sonnet', session_id: null },
+        { id: 'ok@box', session_id: 's-2' },
+      ]),
+    ).toEqual(['ok@box']);
+    expect(letibotSessionModelIds(undefined)).toEqual([]);
+    expect(letibotSessionModelIds({ id: 'x', session_id: 's' })).toEqual([]);
   });
 });

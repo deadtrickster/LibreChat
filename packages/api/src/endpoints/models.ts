@@ -108,6 +108,8 @@ export interface FetchModelsParams extends CatalogDiscoveryOptions {
   timeout?: number;
   /** Stops this caller waiting; a request shared with other callers keeps running. */
   signal?: AbortSignal;
+  /** A letibot endpoint: only rows naming a session are its models. */
+  letibot?: boolean;
 }
 
 /**
@@ -125,6 +127,22 @@ export function resolveModelFetchTimeout(timeout?: number): number {
     return DEFAULT_MODEL_FETCH_TIMEOUT_MS;
   }
   return Math.min(ms, MAX_MODEL_FETCH_TIMEOUT_MS);
+}
+
+/**
+ * The model ids of a letibot head-api `/v1/models` body. A row without `session_id` is a model a
+ * session may be started on, not a session a chat can talk to, so it is not listed.
+ */
+export function letibotSessionModelIds(data: unknown): string[] {
+  if (!Array.isArray(data)) {
+    return [];
+  }
+  return data.flatMap((row: unknown) => {
+    const { id, session_id } = (row ?? {}) as { id?: unknown; session_id?: unknown };
+    return typeof id === 'string' && typeof session_id === 'string' && session_id.trim() !== ''
+      ? [id]
+      : [];
+  });
 }
 
 function applyUserProvidedBaseURLProtection(
@@ -264,6 +282,7 @@ export async function fetchModels({
   strictDiscovery = false,
   timeout,
   signal,
+  letibot = false,
 }: FetchModelsParams): Promise<string[]> {
   let models: string[] = [];
   const isCustomAnthropic = provider === EModelEndpoint.anthropic;
@@ -306,7 +325,7 @@ export async function fetchModels({
   const hasUserScopedHeaders = !!headers && Object.keys(headers).length > 0 && !!userObject;
   const shouldCache = !skipCache && !(userIdQuery && user) && !hasUserScopedHeaders;
   const cacheKey = shouldCache
-    ? modelsCacheKey(baseURL ?? '', apiKey, provider, bearerAuth, guard != null)
+    ? modelsCacheKey(baseURL ?? '', apiKey, provider, bearerAuth, guard != null, letibot)
     : '';
   const requestTimeout = resolveModelFetchTimeout(timeout);
   /** Include effective timeout so concurrent callers with different budgets do not starve each other. */
@@ -447,7 +466,9 @@ export async function fetchModels({
         logger.warn('[fetchModels] Failed to cache token config:', getSafeErrorMetadata(error));
       }
     }
-    models = input.data.map((item: { id: string }) => item.id);
+    models = letibot
+      ? letibotSessionModelIds(input?.data)
+      : input.data.map((item: { id: string }) => item.id);
     if (strictDiscovery && !isModelList(models)) {
       throw new Error('Invalid model discovery response');
     }
@@ -471,6 +492,7 @@ function modelsCacheKey(
   provider?: TEndpoint['provider'],
   bearerAuth = false,
   guarded = false,
+  letibot = false,
 ): string {
   const key = JSON.stringify([
     baseURL,
@@ -478,6 +500,7 @@ function modelsCacheKey(
     provider ?? null,
     bearerAuth === true,
     ...(guarded ? ['stored'] : []),
+    ...(letibot ? ['letibot'] : []),
   ]);
   return crypto.createHash('sha256').update(key).digest('hex').slice(0, 32);
 }

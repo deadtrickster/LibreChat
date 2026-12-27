@@ -60,6 +60,14 @@ NOTICE_SESSION = "notices@staging"
 HEAD_MODELS = [HEAD_SESSION, "artifacts@staging", "notes@staging", "boardcards@staging", NOTICE_SESSION, "secrets@staging", "modelmode@staging", "follow@staging", "switcher@staging", "verbs@staging", "chips2@staging", "drawers@staging", "visibility@staging"]
 # A wake adds the session it made live to that list; the control reset puts it back to this.
 HEAD_MODELS_SEEDED = list(HEAD_MODELS)
+# head-api's Claude Code rows: models a session may be started on, listed after the sessions
+# with no `session_id`. A chat must not offer them as sessions.
+HEAD_CLAUDE_ROWS = [
+    {"id": "claude", "object": "model", "created": 0, "owned_by": "letibot",
+     "engine": "claude-code", "label": "Claude Code", "facts": ""},
+    {"id": "claude/opus5.5", "object": "model", "created": 0, "owned_by": "letibot",
+     "engine": "claude-code", "label": "Claude Code · opus5.5", "facts": ""},
+]
 # `e2e-slow` streams one piece at this pace, so Stop can be pressed while it runs.
 SLOW_CHUNK_DELAY = float(os.environ.get("MOCK_SLOW_CHUNK_DELAY", "0.5"))
 LOG = deque(maxlen=200)
@@ -2748,6 +2756,22 @@ def tool_payload(tool):
     if isinstance(tool.get("spill"), str) and tool["spill"]:
         row["spill"] = tool["spill"]
     return row
+
+
+def head_model_rows():
+    """`GET /v1/models` as head-api answers it: one row per session, each naming its session, then
+    the Claude Code rows, which name none."""
+    by_model = {row["model_id"]: sid for sid, row in list(HEAD_SESSIONS.items())}
+    rows = [
+        {
+            "id": m,
+            "object": "model",
+            "owned_by": "letibot",
+            "session_id": by_model.get(m) or "s-" + hashlib.sha1(m.encode()).hexdigest()[:16],
+        }
+        for m in HEAD_MODELS
+    ]
+    return rows + [dict(row) for row in HEAD_CLAUDE_ROWS]
 
 
 def head_session(
@@ -5822,9 +5846,7 @@ class Handler(BaseHTTPRequestHandler):
         if path == "/head/v1/models":
             if not (self.headers.get("Authorization") or "").startswith("Bearer "):
                 return self.send_json({"error": {"message": "no token"}}, 401)
-            return self.send_json(
-                {"object": "list", "data": [{"id": i, "object": "model", "owned_by": "letibot"} for i in HEAD_MODELS]}
-            )
+            return self.send_json({"object": "list", "data": head_model_rows()})
         if path == "/head/v1/cards":
             if not (self.headers.get("Authorization") or "").startswith("Bearer "):
                 return self.send_json({"error": {"message": "no token"}}, 401)

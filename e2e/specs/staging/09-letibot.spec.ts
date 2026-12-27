@@ -31,6 +31,9 @@ test('letibot endpoint: session model listed, card and tool rows render natively
   expect(key.ok(), `store key: ${key.status()}`).toBeTruthy();
   const models = await (await alex.api.get('/api/models?endpoint=letibot')).json();
   expect(models.letibot, 'models for letibot').toContain(SESSION);
+  // head-api lists Claude Code models after the sessions, with no session_id: not sessions.
+  expect(models.letibot, 'no Claude Code row is a session').not.toContain('claude');
+  expect(models.letibot).not.toContain('claude/opus5.5');
 
   await page.goto(`/c/new?endpoint=letibot&model=${encodeURIComponent(SESSION)}`);
   /* On a letibot chat the selector picks the session and says so: "Session", not "Select a model",
