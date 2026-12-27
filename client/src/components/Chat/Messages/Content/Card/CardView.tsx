@@ -60,6 +60,10 @@ const fieldButton =
   'border-border-medium bg-surface-primary text-text-primary hover:bg-surface-tertiary min-h-10 rounded-lg border px-2.5 py-1 text-sm md:[@media(pointer:fine)]:min-h-0';
 const primaryButton =
   'bg-surface-inverted text-text-inverted hover:bg-surface-inverted-hover min-h-10 rounded-lg px-3 py-1 text-sm font-medium md:[@media(pointer:fine)]:min-h-0';
+/** A long label wraps under its own text, left-aligned, with the number hanging before it. */
+const optionButton =
+  'border-border-medium bg-surface-primary text-text-primary hover:bg-surface-tertiary flex min-h-10 max-w-full min-w-10 items-baseline gap-1 rounded-lg border px-2.5 py-1 text-start text-sm md:[@media(pointer:fine)]:min-h-0 md:[@media(pointer:fine)]:min-w-0';
+
 const fieldInput =
   'border-border-medium bg-surface-primary text-text-primary placeholder:text-text-secondary min-h-10 min-w-0 flex-1 rounded-lg border px-2.5 py-1 text-sm md:[@media(pointer:fine)]:min-h-0';
 
@@ -125,7 +129,8 @@ export function CardLine({ card, streaming = false, onOpen }: CardLineProps) {
     'data-req-id': card.decision.id || undefined,
     'data-streaming': isStreaming ? 'true' : undefined,
     title: lineTooltipOf(card),
-    className: 'not-prose my-1 flex min-h-10 w-full items-center gap-2 text-sm md:[@media(pointer:fine)]:min-h-0',
+    className:
+      'not-prose my-1 flex min-h-10 w-full items-center gap-2 text-sm md:[@media(pointer:fine)]:min-h-0',
   };
 
   if (settled || isStreaming || !onOpen) {
@@ -204,13 +209,12 @@ function QuestionOptions({
           aria-pressed={multiSelect ? selected.includes(option.number) : undefined}
           disabled={busy || option.disabled}
           onClick={() => onToggle(option.number)}
-          className={cn(
-            'border-border-medium bg-surface-primary text-text-primary hover:bg-surface-tertiary min-h-10 min-w-10 rounded-lg border px-2.5 py-1 text-sm md:[@media(pointer:fine)]:min-h-0 md:[@media(pointer:fine)]:min-w-0',
-            disabledInkClasses,
-          )}
+          className={cn(optionButton, disabledInkClasses)}
         >
-          {question.options.length > 0 || options.length > 1 ? `${position + 1}. ` : ''}
-          {option.label}
+          {(question.options.length > 0 || options.length > 1) && (
+            <span className="shrink-0 tabular-nums">{position + 1}.</span>
+          )}{' '}
+          <span className="min-w-0 wrap-anywhere">{option.label}</span>
         </button>
       ))}
     </div>
@@ -717,7 +721,7 @@ function PinnedCard({
           <p
             data-testid="card-body"
             className={cn(
-              'text-text-primary mt-1.5 text-sm whitespace-pre-wrap',
+              'text-text-primary mt-1.5 text-sm wrap-anywhere whitespace-pre-wrap',
               /* A command waiting for a password or a permission reads as a command, not prose. */
               (isValue || card.kind === 'permission') && 'font-mono text-xs',
             )}
@@ -731,7 +735,10 @@ function PinnedCard({
           </p>
         )}
         {activeQuestion == null && target.length > 0 && (
-          <p data-testid="card-target" className="text-text-secondary mt-1 font-mono text-xs">
+          <p
+            data-testid="card-target"
+            className="text-text-secondary mt-1 font-mono text-xs wrap-anywhere"
+          >
             {target}
           </p>
         )}
@@ -753,12 +760,10 @@ function PinnedCard({
                 }
                 disabled={busy || settled || option.disabled}
                 onClick={() => sendChoice(option)}
-                className={cn(
-                  'border-border-medium bg-surface-primary text-text-primary hover:bg-surface-tertiary min-h-10 min-w-10 rounded-lg border px-2.5 py-1 text-sm md:[@media(pointer:fine)]:min-h-0 md:[@media(pointer:fine)]:min-w-0',
-                  disabledInkClasses,
-                )}
+                className={cn(optionButton, disabledInkClasses)}
               >
-                {position + 1}. {choiceLabelOf(option, localize)}
+                <span className="shrink-0 tabular-nums">{position + 1}.</span>{' '}
+                <span className="min-w-0 wrap-anywhere">{choiceLabelOf(option, localize)}</span>
               </button>
             ))}
           </div>
@@ -833,8 +838,10 @@ function PinnedCard({
           <div data-testid="card-rule" className="mt-2 flex flex-col gap-2">
             <label className="text-text-secondary flex flex-col gap-1 text-xs">
               {localize('com_ui_card_rule_label')}
-              <input
-                type="text"
+              {/* Wraps instead of clipping a long rule. Enter still sends, so it stays one line of
+                  text. Touch devices keep the global 16px field floor against iOS focus zoom. */}
+              <textarea
+                rows={2}
                 data-testid="card-rule-input"
                 value={ruleFor.text}
                 spellCheck={false}
@@ -849,7 +856,10 @@ function PinnedCard({
                     sendRule();
                   }
                 }}
-                className={cn(fieldInput, 'font-mono text-xs')}
+                className={cn(
+                  fieldInput,
+                  '[field-sizing:content] max-h-32 resize-none font-mono text-xs wrap-anywhere',
+                )}
               />
             </label>
             <div className="flex flex-wrap items-center gap-2">
