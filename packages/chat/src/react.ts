@@ -19,6 +19,7 @@ export type {
   MessagePartsToast,
   MessagePartsShare,
   ContentPartsSlotProps,
+  StreamStatusSlotProps,
   MessagePartMessage,
   MessagePartsMarkdownProps,
   MessagePartsImageProps,

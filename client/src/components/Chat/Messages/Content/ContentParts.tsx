@@ -32,7 +32,6 @@ import type {
 import type { ReasoningDisclosures, ToolDisclosures, NestedCall } from '@librechat/chat/react';
 import type { ActivityPhaseSegment } from '@librechat/chat';
 import type { ReactNode, ReactElement } from 'react';
-import StreamWaitLine from './StreamWaitLine';
 import type { ToolCallGroupExpansionState } from './ToolCallGroup';
 import type { MCPAppResourceOccurrence } from '~/utils/mcpApps';
 import {
@@ -1709,9 +1708,6 @@ const ContentParts = memo(function ContentParts(props: ContentPartsProps) {
       </MediaContext.Provider>
       {/* A picture edit lands on the picture, often far up the chat: the reply shows it too. */}
       {!props.edit && <ImageEditCards content={props.content} conversationId={conversationId} />}
-      {!props.edit && !isCreatedByUser && isSubmitting && isLatestMessage === true && (
-        <StreamWaitLine content={props.content} />
-      )}
     </MessageContext.Provider>
   );
 });

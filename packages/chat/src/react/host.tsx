@@ -47,6 +47,12 @@ export type MessagePartsToast = (toast: TShowToast) => void;
 /** What a caller asks the host's content-parts renderer to draw: a message's parts, and the row
  *  state around them. Omitted row fields take an assistant reply's defaults: not the user's,
  *  the last row, and latest while it is submitting. */
+/** The live reply a footer status reads: its pane, for the turn's start, and its parts. */
+export type StreamStatusSlotProps = {
+  index: number;
+  content: Array<TMessageContentParts | undefined>;
+};
+
 export type ContentPartsSlotProps = {
   /** Holes stay where a streaming or parallel index has no part yet; positions are part indexes. */
   content: Array<TMessageContentParts | undefined>;
@@ -241,6 +247,11 @@ export interface MessagePartsHost {
   useAgent: (agentId: string) => Agent | undefined;
   /** Draws a message's content parts with the app's renderer. */
   renderContentParts: (props: ContentPartsSlotProps) => ReactNode;
+  /**
+   * What a live reply waits on, drawn in the footer row beside its elapsed time, so the status
+   * never adds or removes a row mid-turn. Absent, the footer shows the time alone.
+   */
+  renderStreamStatus?: (props: StreamStatusSlotProps) => ReactNode;
   /** Renders an agent's avatar; `undefined` when the agent is unknown. */
   renderAgentIcon: (agent: Agent | undefined) => ReactNode;
   /** Renders an agent's bare inline avatar, without the message icon around it. */

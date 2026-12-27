@@ -244,14 +244,54 @@ for (const theme of ['light', 'dark'] as const) {
       /* The footer counts the turn; the line has no clock of its own until a phase starts one. */
       await expect(s.page.getByTestId('stream-wait-elapsed')).toHaveCount(0);
 
+      /* The status shares the footer row with the turn's clock: the reply's height holds. */
+      const bottom = async () => {
+        const box = await line.locator('xpath=..').boundingBox();
+        return box == null ? null : Math.round(box.height);
+      };
+      const heights = [await bottom()];
+      await s.page.setViewportSize({ width: 390, height: 844 });
+      await shoot(s.page, 'stream-wait-seq', '0-model', testInfo);
+      let step = 1;
       for (const [name, progress] of Object.entries(PHASES)) {
-        /* A tool that started twelve seconds ago says so. */
-        const shaped = name === 'tool' ? { ...progress, since_ms: Date.now() - 12_000 } : progress;
+        /* A tool that started during this turn counts its own time. */
+        const shaped = name === 'tool' ? { ...progress, since_ms: Date.now() - 2_000 } : progress;
         await mock.post('/_mock/head/status', { data: { [SESSION]: { progress: shaped } } });
         await expect(line).toHaveAttribute('data-phase', name, { timeout: 10_000 });
+        heights.push(await bottom());
+        await shoot(s.page, 'stream-wait-seq', `${step++}-${name}`, testInfo);
       }
       await expect(line).toContainText('Running Bash');
-      await expect(s.page.getByTestId('stream-wait-elapsed')).toHaveText(/^1[2-9] s$/);
+      await expect(s.page.getByTestId('stream-wait-elapsed')).toHaveText(/^[2-9] s$/);
+
+      /* A start before this turn (a long session's first round) is not this wait's clock. */
+      await mock.post('/_mock/head/status', {
+        data: {
+          [SESSION]: { progress: { ...PHASES.prefill, since_ms: Date.now() - 375 * 60_000 } },
+        },
+      });
+      await expect(line).toHaveAttribute('data-phase', 'prefill', { timeout: 10_000 });
+      await expect(s.page.getByTestId('stream-wait-elapsed')).toHaveCount(0);
+      heights.push(await bottom());
+      await shoot(s.page, 'stream-wait-seq', `${step++}-prefill-stale-start`, testInfo);
+      /* Nothing measured yet: no time left is guessed. */
+      await mock.post('/_mock/head/status', {
+        data: {
+          [SESSION]: {
+            progress: {
+              ...PHASES.prefill,
+              prefill: { total: 32768, cache: 0, processed: 0, time_ms: 0, estimated: true },
+            },
+          },
+        },
+      });
+      await expect(line).toContainText('Reading the prompt 0%');
+      await expect(line).not.toContainText('left');
+      heights.push(await bottom());
+      await shoot(s.page, 'stream-wait-seq', `${step++}-prefill-unmeasured`, testInfo);
+      keep(testInfo, 'stream-wait-heights', heights);
+      expect(new Set(heights).size).toBe(1);
+      await s.page.setViewportSize({ width: 1280, height: 900 });
 
       await mock.post('/_mock/head/status', { data: { [SESSION]: { progress: PHASES.prefill } } });
       await expect(line).toContainText('Reading the prompt 43%');

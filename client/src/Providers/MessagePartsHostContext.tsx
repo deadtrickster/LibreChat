@@ -45,6 +45,7 @@ import ToolIcon, { getToolIconType } from '~/components/Chat/Messages/Content/To
 import { getToolCallAttachments } from '~/components/Chat/Messages/Content/toolCallAttachment';
 import { useMediaSrc } from '~/hooks/useMediaSrc';
 import ProgressText from '~/components/Chat/Messages/Content/ProgressText';
+import StreamWaitLine from '~/components/Chat/Messages/Content/StreamWaitLine';
 import ToolCallInfo from '~/components/Chat/Messages/Content/ToolCallInfo';
 import useSmoothStreaming from '~/hooks/Messages/useSmoothStreaming';
 import { ptcTraceByToolCallId, ptcTraceKey } from '~/hooks/SSE/ptc';
@@ -192,6 +193,7 @@ export const appMessagePartsHost: MessagePartsHost = {
   useAgent: useAppAgent,
   renderAgentIcon: (agent) => getAppPartRenderers().renderAgentIcon(agent),
   renderContentParts: (props) => getAppContentParts()(props),
+  renderStreamStatus: ({ index, content }) => <StreamWaitLine index={index} content={content} />,
   renderAgentAvatar: (agent) => renderAgentAvatar(agent, { size: 'icon', showBorder: false }),
   useFontSize: () => useAtomValue(fontSizeAtom),
   useShowThinking: () => useAtomValue(showThinkingAtom),

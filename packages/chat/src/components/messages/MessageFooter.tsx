@@ -24,6 +24,8 @@ export type MessageFooterProps = {
   toolbar: ReactNode;
   /** What the streaming reply holds so far, for the wait and stall hints. */
   progress?: StreamProgress;
+  /** What the live reply waits on, kept in this row beside the elapsed time. */
+  status?: ReactNode;
 };
 
 /** A message row's footer: elapsed time while it streams, sibling navigation and the toolbar. */
@@ -39,6 +41,7 @@ export default function MessageFooter({
   setSiblingIdx,
   toolbar,
   progress,
+  status,
 }: MessageFooterProps): ReactNode {
   return (
     <SubRow classes={cn(messageFooterClasses, isUserSide && 'justify-end')}>
@@ -52,7 +55,12 @@ export default function MessageFooter({
         isCreatedByUser,
         siblingIdx,
         siblingCount,
-      }) && <Elapsed index={index} progress={progress} />}
+      }) && (
+        <>
+          <Elapsed index={index} progress={progress} />
+          {status}
+        </>
+      )}
       {/* A user turn is right-aligned, so its retry navigation can belong at the
           outer edge under the bubble rather than inboard of the actions.
 
