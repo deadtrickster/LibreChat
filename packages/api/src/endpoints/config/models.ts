@@ -4,6 +4,7 @@ import {
   ErrorTypes,
   EModelEndpoint,
   extractEnvVariable,
+  isLetibotEndpoint,
   normalizeEndpointName,
 } from 'librechat-data-provider';
 import type { TModelsConfig, TEndpoint } from 'librechat-data-provider';
@@ -228,7 +229,8 @@ export function createLoadConfigModels(deps: LoadConfigModelsDeps) {
       // endpoints that happen to share the same baseURL+apiKey but configure
       // different (potentially user-bound) headers don't reuse each other's
       // fetched model list within the same request.
-      const uniqueKey = `${BASE_URL}__${API_KEY}__${endpoint.provider ?? ''}__${headersFingerprint(endpointHeaders)}`;
+      const letibot = isLetibotEndpoint({ name, letibotPairing: endpoint.letibotPairing });
+      const uniqueKey = `${BASE_URL}__${API_KEY}__${endpoint.provider ?? ''}__${headersFingerprint(endpointHeaders)}${letibot ? '__letibot' : ''}`;
 
       if (models?.fetch && !apiKeyIsUserProvided && !baseURLIsUserProvided) {
         if (!fetchPromisesMap[uniqueKey]) {
@@ -238,6 +240,7 @@ export function createLoadConfigModels(deps: LoadConfigModelsDeps) {
           uniqueKeyToTokenKey[uniqueKey] = tokenKey;
           fetchPromisesMap[uniqueKey] = fetchModels({
             name,
+            ...(letibot && { letibot: true }),
             provider: endpoint.provider,
             apiKey: API_KEY,
             baseURL: BASE_URL,
@@ -278,6 +281,7 @@ export function createLoadConfigModels(deps: LoadConfigModelsDeps) {
               }
               return fetchModels({
                 name,
+                ...(letibot && { letibot: true }),
                 provider: endpoint.provider,
                 apiKey: resolvedApiKey,
                 baseURL: resolvedBaseURL,

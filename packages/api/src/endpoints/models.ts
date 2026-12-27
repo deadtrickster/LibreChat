@@ -88,6 +88,24 @@ export interface FetchModelsParams {
   userObject?: Partial<IUser>;
   /** Skip MODEL_QUERIES cache (e.g., for user-provided keys) */
   skipCache?: boolean;
+  /** A letibot endpoint: only rows naming a session are its models. */
+  letibot?: boolean;
+}
+
+/**
+ * The model ids of a letibot head-api `/v1/models` body. A row without `session_id` is a model a
+ * session may be started on, not a session a chat can talk to, so it is not listed.
+ */
+export function letibotSessionModelIds(data: unknown): string[] {
+  if (!Array.isArray(data)) {
+    return [];
+  }
+  return data.flatMap((row: unknown) => {
+    const { id, session_id } = (row ?? {}) as { id?: unknown; session_id?: unknown };
+    return typeof id === 'string' && typeof session_id === 'string' && session_id.trim() !== ''
+      ? [id]
+      : [];
+  });
 }
 
 function applyUserProvidedBaseURLProtection(
@@ -200,6 +218,7 @@ export async function fetchModels({
   headers,
   userObject,
   skipCache = false,
+  letibot = false,
 }: FetchModelsParams): Promise<string[]> {
   let models: string[] = [];
   const isCustomAnthropic = provider === EModelEndpoint.anthropic;
@@ -235,7 +254,7 @@ export async function fetchModels({
   // resolving headers against a specific user's identity.
   const hasUserScopedHeaders = !!headers && Object.keys(headers).length > 0 && !!userObject;
   const shouldCache = !skipCache && !(userIdQuery && user) && !hasUserScopedHeaders;
-  const cacheKey = shouldCache ? modelsCacheKey(baseURL ?? '', apiKey, provider) : '';
+  const cacheKey = shouldCache ? modelsCacheKey(baseURL ?? '', apiKey, provider, letibot) : '';
   const modelsCache = shouldCache ? standardCache(CacheKeys.MODEL_QUERIES) : null;
   if (modelsCache && cacheKey) {
     const cachedModels = await modelsCache.get(cacheKey);
@@ -345,7 +364,9 @@ export async function fetchModels({
         await cache.set(getModelCacheTokenConfigKey(cacheKey), endpointTokenConfig);
       }
     }
-    models = input.data.map((item: { id: string }) => item.id);
+    models = letibot
+      ? letibotSessionModelIds(input?.data)
+      : input.data.map((item: { id: string }) => item.id);
   } catch (error) {
     const logMessage = `Failed to fetch models from ${azure ? 'Azure ' : ''}${name} API`;
     logAxiosError({ message: logMessage, error: error as Error });
@@ -358,8 +379,15 @@ export async function fetchModels({
   return models;
 }
 
-function modelsCacheKey(baseURL: string, apiKey: string, provider?: TEndpoint['provider']): string {
-  const key = JSON.stringify([baseURL, apiKey, provider ?? null]);
+function modelsCacheKey(
+  baseURL: string,
+  apiKey: string,
+  provider?: TEndpoint['provider'],
+  letibot = false,
+): string {
+  // A letibot list is filtered, so it never shares a cached list with an unfiltered one.
+  const parts: unknown[] = [baseURL, apiKey, provider ?? null];
+  const key = JSON.stringify(letibot ? [...parts, 'letibot'] : parts);
   return crypto.createHash('sha256').update(key).digest('hex').slice(0, 32);
 }
 
