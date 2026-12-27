@@ -172,7 +172,8 @@ test('S10: a long-press on a phone opens the menu and attaches the selection', a
     clientY: y,
     isPrimary: true,
   });
-  await expect(page.getByTestId('selection-menu')).toBeVisible();
+  /* Upstream's hidden text-selection toolbar shares the test id; ours is the Selection menu. */
+  await expect(page.getByRole('menu', { name: 'Selection' })).toBeVisible();
   await expect(target).toHaveAttribute('data-sel-on', '');
   await page.getByRole('menuitem', { name: 'Add selection to prompt' }).click();
   await expect(page.getByTestId('selection-attached')).toContainText('1 node');

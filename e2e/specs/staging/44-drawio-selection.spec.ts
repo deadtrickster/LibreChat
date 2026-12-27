@@ -162,7 +162,8 @@ test('S3, S10: a long-press on a phone selects the shape and opens the menu', as
   await target.dispatchEvent('pointerdown', at);
   await page.waitForTimeout(800);
   await target.dispatchEvent('pointerup', at);
-  await expect(page.getByTestId('selection-menu')).toBeVisible();
+  /* Upstream's hidden text-selection toolbar shares the test id; ours is the Selection menu. */
+  await expect(page.getByRole('menu', { name: 'Selection' })).toBeVisible();
   await expect(page.getByTestId('selection-chip')).toContainText('1 shape - architecture');
   await page.getByRole('menuitem', { name: 'Add selection to prompt' }).click();
   await expect(page.getByTestId('selection-attached')).toContainText('1 node');
