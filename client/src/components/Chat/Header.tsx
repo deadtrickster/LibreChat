@@ -16,6 +16,8 @@ import {
 import { OpenSidebar, PresetsMenu, NewChat, HeaderMenu } from './Menus';
 import { TemporaryChat, TemporaryChatIndicator } from './TemporaryChat';
 import LetibotSessionChips from '~/components/Letibot/SessionChips';
+import LetibotStatusBar from '~/components/Letibot/StatusBar';
+import LetibotBreadcrumb from '~/components/Letibot/Projects/Breadcrumb';
 import useDrawerViewport from '~/hooks/Nav/useDrawerViewport';
 import useElementWidth from '~/hooks/Generic/useElementWidth';
 import MembersStrip from '~/components/Social/MembersStrip';
@@ -75,10 +77,6 @@ const SELECTOR_WIDTH = {
   compactNew: 'min-w-0 flex-1',
   wide: 'max-w-[11rem] @4xl:max-w-[13rem] @5xl:max-w-[16rem] @7xl:max-w-xs',
 } as const;
-
-/** In a letibot session the chips take the row's spare width, and the title keeps a bounded share:
- *  what does not fit goes into the chips' more menu instead of every chip cut to a letter. */
-const SESSION_TITLE = 'flex-none max-w-[12rem] @5xl:max-w-[16rem]';
 
 /** Keep one DOM order while sharing the sidebar's scaled drawer breakpoint. */
 function Header({
@@ -245,16 +243,37 @@ function Header({
           <SubagentThreadLink threadId={parentConversationId} labelClassName="hidden lg:inline" />
         )}
         {!readOnly && (
-          <div data-testid="header-model-selector" className={cn('min-w-0', selectorWidth)}>
+          <LetibotBreadcrumb
+            endpoint={isLetibotSession ? endpoint : null}
+            model={conversation?.model}
+            className={cn('min-w-0', selectorWidth)}
+          >
             <ModelSelector startupConfig={startupConfig} />
-          </div>
+          </LetibotBreadcrumb>
         )}
-        {!isNewChat && parentConversationId == null && routeConversationId && (
-          <ConversationTitle
-            conversationId={routeConversationId}
-            twoLines={compact}
-            className={isLetibotSession && !compact ? SESSION_TITLE : undefined}
+        {/* A letibot session's facts share the title's row and fit by deletion; the title is one
+            of the pieces that gives way. */}
+        {isLetibotSession ? (
+          <LetibotStatusBar
+            endpoint={endpoint}
+            model={conversation?.model}
+            withModel={compact}
+            title={
+              !isNewChat && parentConversationId == null && routeConversationId ? (
+                <ConversationTitle
+                  conversationId={routeConversationId}
+                  twoLines={compact}
+                  className="flex-1"
+                />
+              ) : undefined
+            }
           />
+        ) : (
+          !isNewChat &&
+          parentConversationId == null &&
+          routeConversationId && (
+            <ConversationTitle conversationId={routeConversationId} twoLines={compact} />
+          )
         )}
         {/* What the letibot session actually runs. Its own control, because LibreChat's model
             picker beside it names the session, not the LLM or the mode behind it. */}
@@ -263,7 +282,9 @@ function Header({
             data-testid="header-session-chips"
             className={cn(
               'flex min-w-0 items-center gap-2',
-              isLetibotSession && !compact ? 'flex-[1_1_0%]' : 'shrink-0',
+              /* The chips are controls and come first: at their natural width they take what the
+                 row has, and the facts line has what is left, deleting its pieces to fit. */
+              isLetibotSession && !compact ? 'flex-[1_1_auto]' : 'shrink-0',
             )}
           >
             <LetibotSessionChips

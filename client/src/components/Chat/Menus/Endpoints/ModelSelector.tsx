@@ -135,7 +135,10 @@ export function ModelSelectorContent({
   /** The placeholder is the session's own word on a letibot chat: "Session", not "Select a model". */
   let displayValue =
     selectedDisplayValue === localize('com_ui_select_model') ? selectorLabel : selectedDisplayValue;
+  /* A header picker names the session handle, `name@box`: its project is the breadcrumb before
+     it. A form field has no crumb, so it keeps the project in front. */
   if (
+    field &&
     letibotProjects != null &&
     selectedValues.model &&
     displayValue === selectedValues.model &&

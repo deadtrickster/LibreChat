@@ -119,10 +119,9 @@ test('the header chips and the status bar tell the truth about a letibot session
   await expect(chip).toHaveText('GLM 5.4');
   await expect.poll(() => runState(mock)).toMatchObject({ llm: 'glm-5.4' });
 
-  // (d) The status bar reads the session: its LLM, and how full its window is.
+  // (d) The header's facts read the session: how full its window is, beside the model chip.
   const bar = page.getByTestId('letibot-status-bar');
   await expect(bar).toBeVisible();
-  await expect(page.getByTestId('letibot-status-llm')).toHaveText('glm-5.4');
   await expect(page.getByTestId('letibot-status-context')).toHaveText('41k / 262k ctx');
   await shot(page, testInfo, 'status-bar-1440x900-light');
 

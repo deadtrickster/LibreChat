@@ -3717,6 +3717,8 @@
   "com_ui_letibot_commands": "Commands",
   "com_ui_letibot_copy_output": "Copy output",
   "com_ui_letibot_ctx": "ctx",
+  "com_ui_letibot_open_project": "Open project {{0}}",
+  "com_ui_breadcrumb": "Breadcrumb",
   "com_ui_letibot_media_failed": "it could not be loaded",
   "com_ui_letibot_media_no_media": "it is no longer available",
   "com_ui_letibot_media_not_shown": "not shown",

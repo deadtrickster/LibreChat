@@ -15,6 +15,18 @@ const mockConversation = {
 const mockUser = { current: { id: 'me' } };
 const mockHasAccess = { current: true as boolean };
 
+jest.mock('~/components/Letibot/Projects/Breadcrumb', () => ({
+  __esModule: true,
+  default: ({ children, className }: { children: React.ReactNode; className?: string }) => (
+    <div data-testid="header-model-selector" className={className}>
+      {children}
+    </div>
+  ),
+}));
+jest.mock('~/components/Letibot/StatusBar', () => ({
+  __esModule: true,
+  default: ({ title }: { title?: React.ReactNode }) => <>{title}</>,
+}));
 jest.mock('../../../../../packages/data-provider/src/data-service');
 jest.mock('~/hooks', () => ({
   useLocalize: () => (key: string, values?: Record<string, string>) =>
@@ -23,7 +35,12 @@ jest.mock('~/hooks', () => ({
   useHasAccess: () => mockHasAccess.current,
   useNewConvo: () => ({ newConversation: jest.fn() }),
   useNavigateToConvo: () => ({ navigateToConvo: jest.fn() }),
-  useProjectsAccess: () => ({ loaded: true, canUse: false, canCreate: false, canShareChats: false }),
+  useProjectsAccess: () => ({
+    loaded: true,
+    canUse: false,
+    canCreate: false,
+    canShareChats: false,
+  }),
 }));
 jest.mock('~/Providers', () => ({
   useChatContext: () => ({ setConversation: jest.fn(), conversation: mockConversation }),

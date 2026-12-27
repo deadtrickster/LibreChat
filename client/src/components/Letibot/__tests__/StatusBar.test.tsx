@@ -19,7 +19,7 @@ jest.mock('~/hooks/Nav/useDrawerViewport', () => ({
   default: () => mockSmallScreen(),
 }));
 
-import LetibotStatusBar from '../StatusBar';
+import LetibotStatusBar, { LetibotStatusNotice, fitFacts } from '../StatusBar';
 
 const ctx = (over: Partial<LetibotContext> = {}): LetibotContext => ({
   resident: 0,
@@ -41,6 +41,15 @@ const status = (over: Partial<LetibotStatusResponse> = {}): LetibotStatusRespons
 });
 
 type BarProps = React.ComponentProps<typeof LetibotStatusBar>;
+
+function renderNotice() {
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  return render(
+    <QueryClientProvider client={client}>
+      <LetibotStatusNotice endpoint="letibot" model="artifacts@box1" />
+    </QueryClientProvider>,
+  );
+}
 
 function renderBar(props: Partial<BarProps> = {}) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
@@ -174,8 +183,8 @@ test('a notice is shown when head-api has one to say', async () => {
   mockGet.mockImplementation(() =>
     Promise.resolve(status({ notice: 'Context compacted at the last turn end' })),
   );
-  renderBar();
-  await screen.findByTestId('letibot-status-bar');
+  renderNotice();
+  await screen.findByTestId('letibot-status-notice-row');
   expect(screen.getByTestId('letibot-status-notice')).toHaveTextContent(
     'Context compacted at the last turn end',
   );
@@ -185,8 +194,8 @@ test('a notice that arrives as a row is read from its sentence', async () => {
   mockGet.mockImplementation(() =>
     Promise.resolve(status({ notice: { text: 'The model asked to run a command', kind: 'card' } })),
   );
-  renderBar();
-  await screen.findByTestId('letibot-status-bar');
+  renderNotice();
+  await screen.findByTestId('letibot-status-notice-row');
   expect(screen.getByTestId('letibot-status-notice')).toHaveTextContent(
     'The model asked to run a command',
   );
@@ -205,4 +214,37 @@ test('a session with no reported window shows no bar of progress', async () => {
   await screen.findByTestId('letibot-status-bar');
   expect(screen.queryByTestId('letibot-status-progress')).toBeNull();
   expect(screen.getByTestId('letibot-status-context')).toHaveTextContent('41k');
+});
+
+test('the line gives way in order: cache share, bar, the unit, the context, then the title', () => {
+  const widths = { model: 150, ctx: 70, ctxLong: 30, cached: 80, bar: 64, title: 120 };
+  const all = 150 + 70 + 30 + 80 + 64 + 120 + 8 * 4;
+  expect([...fitFacts(widths, all, 8)].sort()).toEqual([
+    'bar',
+    'cached',
+    'ctx',
+    'ctxLong',
+    'title',
+  ]);
+  expect([...fitFacts(widths, all - 1, 8)].sort()).toEqual(['bar', 'ctx', 'ctxLong', 'title']);
+  expect([...fitFacts(widths, 150 + 70 + 30 + 120 + 24, 8)].sort()).toEqual([
+    'ctx',
+    'ctxLong',
+    'title',
+  ]);
+  expect([...fitFacts(widths, 150 + 70 + 120 + 16, 8)].sort()).toEqual(['ctx', 'title']);
+  expect([...fitFacts(widths, 150 + 120 + 8, 8)]).toEqual(['title']);
+  expect([...fitFacts(widths, 100, 8)]).toEqual([]);
+});
+
+test('a title that gives way leaves its room to the context it outranked', () => {
+  /* The context alone fits; the title beside it does not. */
+  const widths = { model: 8, ctx: 55, ctxLong: 30, cached: 80, bar: 64, title: 120 };
+  expect([...fitFacts(widths, 130, 8)].sort()).toEqual(['ctx', 'ctxLong']);
+});
+
+test('an unmeasured line keeps every piece, and a chat with no title has no title piece', () => {
+  const shown = fitFacts({ model: 150, ctx: 100 }, 0, 8);
+  expect(shown.has('ctx')).toBe(true);
+  expect(shown.has('title')).toBe(false);
 });

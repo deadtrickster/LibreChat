@@ -16,6 +16,18 @@ const mockConversation: { current: Record<string, unknown> | null } = {
 const chipArgs: Array<Record<string, unknown>> = [];
 const headerMenuArgs: Array<Record<string, unknown>> = [];
 
+jest.mock('~/components/Letibot/Projects/Breadcrumb', () => ({
+  __esModule: true,
+  default: ({ children, className }: { children: React.ReactNode; className?: string }) => (
+    <div data-testid="header-model-selector" className={className}>
+      {children}
+    </div>
+  ),
+}));
+jest.mock('~/components/Letibot/StatusBar', () => ({
+  __esModule: true,
+  default: ({ title }: { title?: React.ReactNode }) => <>{title}</>,
+}));
 jest.mock('react-router-dom', () => ({
   useParams: () => ({ conversationId: 'convo-1' }),
 }));
@@ -177,7 +189,7 @@ describe('header at a narrow pane', () => {
     expect(screen.getByTestId('header-conversation-title')).toHaveClass('flex-1');
   });
 
-  it("gives a letibot session's chips the spare width on a wide pane and bounds the title", () => {
+  it("shares a letibot session's row between its facts line and its chips on a wide pane", () => {
     mockHeaderWidth.current = 900;
     mockConversation.current = {
       ...mockConversation.current,
@@ -186,10 +198,9 @@ describe('header at a narrow pane', () => {
     };
     try {
       renderHeader();
-      expect(screen.getByTestId('header-session-chips')).toHaveClass('flex-[1_1_0%]');
-      const title = screen.getByTestId('header-conversation-title');
-      expect(title).toHaveClass('flex-none', 'max-w-[12rem]');
-      expect(title).not.toHaveClass('flex-1');
+      expect(screen.getByTestId('header-session-chips')).toHaveClass('flex-[1_1_auto]');
+      /* The title rides the facts line, which decides when it gives way. */
+      expect(screen.getByTestId('header-conversation-title')).toHaveClass('flex-1');
     } finally {
       delete mockConversation.current?.endpoint;
       delete mockConversation.current?.model;

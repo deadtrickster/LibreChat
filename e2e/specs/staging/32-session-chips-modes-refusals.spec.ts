@@ -212,11 +212,13 @@ test('the bar reads the cache figure, colours the share, and says nothing it did
 }, testInfo) => {
   const chat = await openedChat(browser, 'how full is this');
   const { page, mock, id } = chat;
+  /* The facts share the header row with the session chips; a wide window has room for all. */
+  await page.setViewportSize({ width: 1920, height: 1080 });
 
   /* The default reading: 41234 of 262144, 92% of the prompt served from cache. */
   await expect(page.getByTestId('letibot-status-context')).toHaveText('41k / 262k ctx');
   await expect(page.getByTestId('letibot-status-cached')).toHaveText('92% cached');
-  await shot(page, testInfo, 'status-cached-1440x900-light');
+  await shot(page, testInfo, 'status-cached-1920x1080-light');
 
   await mock.post('/_mock/head/status', { data: { [SESSION]: { resident: 210_000 } } });
   await openChat(chat, id);
@@ -224,7 +226,7 @@ test('the bar reads the cache figure, colours the share, and says nothing it did
   await expect(
     page.getByTestId('letibot-status-progress').locator('.bg-status-warning'),
   ).toHaveCount(1);
-  await shot(page, testInfo, 'status-amber-1440x900-light');
+  await shot(page, testInfo, 'status-amber-1920x1080-light');
 
   /* Zero is head-api for "never measured", so the bar says nothing rather than `0 / 0` or `0%`. */
   await mock.post('/_mock/head/status', {
@@ -234,30 +236,30 @@ test('the bar reads the cache figure, colours the share, and says nothing it did
   await expect(page.getByTestId('letibot-status-context')).toHaveCount(0);
   await expect(page.getByTestId('letibot-status-cached')).toHaveCount(0);
   await expect(page.getByTestId('letibot-status-progress')).toHaveCount(0);
-  await expect(page.getByTestId('letibot-status-llm')).toHaveText('deepseek-v4.1-flash');
-  await shot(page, testInfo, 'status-unmeasured-1440x900-light');
+  await expect(page.getByTestId('letibot-state-dot')).toBeVisible();
+  await shot(page, testInfo, 'status-unmeasured-1920x1080-light');
 
-  /* The dark bar sits in the composer's dock, where the header's ink does not reach: the model's
-   * name carries its own token, so it does not read as dark ink on a dark bar. */
+  /* The facts sit in the header row, beside the chips that name the model: each piece carries
+   * its own ink, so none reads as dark ink on a dark bar. */
   await mock.post('/_mock/head/status', {
     data: { [SESSION]: { resident: 41234, window: 262144, cached_pct: 92 } },
   });
   await themed(chat, id, 'dark');
   const bar = page.getByTestId('letibot-status-bar');
-  const llm = page.getByTestId('letibot-status-llm');
-  await expect(llm).toHaveText('deepseek-v4.1-flash');
+  const llm = page.getByTestId('letibot-status-context');
+  await expect(llm).toHaveText('41k / 262k ctx');
   const barLuma = luminance(await shownBackground(bar));
   const textLuma = luminance(await llm.evaluate((node) => getComputedStyle(node).color));
   expect(barLuma).toBeLessThan(0.35);
   expect(textLuma - barLuma).toBeGreaterThan(0.4);
-  await shot(page, testInfo, 'status-dark-contrast-1440x900-dark');
+  await shot(page, testInfo, 'status-dark-contrast-1920x1080-dark');
 
   await themed(chat, id, 'light');
   const lightBar = luminance(await shownBackground(bar));
   const lightText = luminance(await llm.evaluate((node) => getComputedStyle(node).color));
   expect(lightBar).toBeGreaterThan(0.55);
   expect(lightBar - lightText).toBeGreaterThan(0.4);
-  await shot(page, testInfo, 'status-light-contrast-1440x900-light');
+  await shot(page, testInfo, 'status-light-contrast-1920x1080-light');
 });
 
 /** The colour behind an element: its own fill, else the nearest ancestor's. The status line is a

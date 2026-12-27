@@ -23,6 +23,18 @@ const mockConversation: { current: Record<string, unknown> | null } = {
   current: codeConversation,
 };
 
+jest.mock('~/components/Letibot/Projects/Breadcrumb', () => ({
+  __esModule: true,
+  default: ({ children, className }: { children: React.ReactNode; className?: string }) => (
+    <div data-testid="header-model-selector" className={className}>
+      {children}
+    </div>
+  ),
+}));
+jest.mock('~/components/Letibot/StatusBar', () => ({
+  __esModule: true,
+  default: ({ title }: { title?: React.ReactNode }) => <>{title}</>,
+}));
 jest.mock('react-router-dom', () => ({
   useParams: () => ({ conversationId: mockRoute.current }),
 }));

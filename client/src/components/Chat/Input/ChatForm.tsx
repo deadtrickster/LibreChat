@@ -95,7 +95,7 @@ import useDictation from '~/hooks/Input/useDictation';
 import useHandsFree from '~/hooks/Input/useHandsFree';
 import { lazyWithRecovery } from '~/lib/assets/lazy';
 import PlaygroundChip from '../Playground/Bar';
-import LetibotStatusBar from '~/components/Letibot/StatusBar';
+import { LetibotStatusNotice } from '~/components/Letibot/StatusBar';
 import { isLetibotChat } from '~/components/Letibot/Verbs';
 import MessageColumn from '~/components/Letibot/MessageColumn';
 import OfflineNotice from './OfflineNotice';
@@ -946,7 +946,7 @@ const ChatForm = memo(function ChatForm({
               </div>
             </MessageColumn>
             <MessageColumn>
-              <LetibotStatusBar endpoint={conversation?.endpoint} model={conversation?.model} />
+              <LetibotStatusNotice endpoint={conversation?.endpoint} model={conversation?.model} />
             </MessageColumn>
             <SelectionBar conversationId={conversationId} />
           </>

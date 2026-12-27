@@ -492,10 +492,20 @@ function alignmentInPage(): string[] {
       const cs = getComputedStyle(a);
       if (cs.overflowX !== 'visible' || cs.overflowY !== 'visible') {
         const ar = a.getBoundingClientRect();
-        [l, t, rr, b] = [Math.max(l, ar.left), Math.max(t, ar.top), Math.min(rr, ar.right), Math.min(b, ar.bottom)];
+        [l, t, rr, b] = [
+          Math.max(l, ar.left),
+          Math.max(t, ar.top),
+          Math.min(rr, ar.right),
+          Math.min(b, ar.bottom),
+        ];
       }
     }
-    [l, t, rr, b] = [Math.max(l, 0), Math.max(t, 0), Math.min(rr, innerWidth), Math.min(b, innerHeight)];
+    [l, t, rr, b] = [
+      Math.max(l, 0),
+      Math.max(t, 0),
+      Math.min(rr, innerWidth),
+      Math.min(b, innerHeight),
+    ];
     return { l, t, r: rr, b, w: rr - l, h: b - t };
   };
   /** The first element inside `scope` other than `el` that hides a point of el's visible box. */
@@ -558,10 +568,43 @@ function alignmentInPage(): string[] {
       failures.push(`rail: its list ends at ${px(box.bottom)}, below the screen ${innerHeight}`);
     }
     if (hidden > 0 && list.scrollHeight <= list.clientHeight + 1) {
-      failures.push(`rail: ${hidden} of ${items.length} destinations hidden and the list does not scroll`);
+      failures.push(
+        `rail: ${hidden} of ${items.length} destinations hidden and the list does not scroll`,
+      );
     }
     if (list.scrollTop === 0 && items[0].top < box.top - 1) {
-      failures.push(`rail: the first destination starts ${px(box.top - items[0].top)}px above the list`);
+      failures.push(
+        `rail: the first destination starts ${px(box.top - items[0].top)}px above the list`,
+      );
+    }
+  }
+
+  /* A letibot session's facts ride the header row: inside it, at one height, and the project
+     crumb keeps a 40px target under a finger. */
+  const header = document.querySelector('[data-testid="chat-header"]');
+  const facts = document.querySelector('[data-testid="letibot-status-bar"]');
+  if (header != null && facts != null && shown(header)) {
+    const h = header.getBoundingClientRect();
+    const f = facts.getBoundingClientRect();
+    if (!header.contains(facts)) {
+      failures.push('header facts: drawn outside the header row');
+    } else if (
+      f.width > 0 &&
+      (f.right > h.right + 1 || f.top < h.top - 1 || f.bottom > h.bottom + 1)
+    ) {
+      failures.push(
+        `header facts: ${px(f.left)}-${px(f.right)} x ${px(f.top)}-${px(f.bottom)} outside the header ${px(h.right)} x ${px(h.bottom)}`,
+      );
+    }
+    if (Math.abs(h.height - 52) > 1) {
+      failures.push(`header: ${px(h.height)}px tall, not its fixed 52px`);
+    }
+  }
+  const crumb = document.querySelector('[data-testid="header-project-crumb"]');
+  if (crumb != null && shown(crumb) && matchMedia('(pointer: coarse)').matches) {
+    const r = crumb.getBoundingClientRect();
+    if (r.width < 39.5 || r.height < 39.5) {
+      failures.push(`project crumb: ${px(r.width)}x${px(r.height)}, under a 40px target`);
     }
   }
 
@@ -600,7 +643,12 @@ export async function chipFramesClipped(page: Page): Promise<string[]> {
         const cs = getComputedStyle(a);
         if (cs.overflowX !== 'visible' || cs.overflowY !== 'visible') {
           const ar = a.getBoundingClientRect();
-          [l, t, rr, b] = [Math.max(l, ar.left), Math.max(t, ar.top), Math.min(rr, ar.right), Math.min(b, ar.bottom)];
+          [l, t, rr, b] = [
+            Math.max(l, ar.left),
+            Math.max(t, ar.top),
+            Math.min(rr, ar.right),
+            Math.min(b, ar.bottom),
+          ];
         }
       }
       return { w: Math.min(rr, innerWidth) - l, h: b - t, rw: r.width, rh: r.height };
@@ -619,7 +667,9 @@ export async function chipFramesClipped(page: Page): Promise<string[]> {
       for (const chip of chips) {
         const v = visible(chip);
         if (v.rw > 0 && v.rh > 0 && (v.w < v.rw - 1 || v.h < v.rh - 1)) {
-          seen.push(`${chip.getAttribute('aria-label')}: ${Math.round(v.w)}x${Math.round(v.h)} of ${Math.round(v.rw)}x${Math.round(v.rh)}`);
+          seen.push(
+            `${chip.getAttribute('aria-label')}: ${Math.round(v.w)}x${Math.round(v.h)} of ${Math.round(v.rw)}x${Math.round(v.rh)}`,
+          );
         }
       }
     }

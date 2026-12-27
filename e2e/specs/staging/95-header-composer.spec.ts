@@ -191,20 +191,21 @@ async function checkChips(page: Page, width: number) {
   }
 }
 
-/** The pill and the status line stand on one column, and the status line is a caption, not a box. */
+/** The session's facts ride the header row, inside it, and the composer stack keeps no line of
+ *  its own for them: the pill sits on the composer. */
 async function checkComposerStack(page: Page) {
   const pill = page.getByTestId('card-expand');
-  const bar = page.getByTestId('letibot-status-bar');
+  const header = page.getByTestId('chat-header');
+  const bar = header.getByTestId('letibot-status-bar');
   await expect(pill).toBeVisible();
   await expect(bar).toBeVisible();
-  const [a, b] = await Promise.all([pill.boundingBox(), bar.boundingBox()]);
-  expect(a && b, 'both boxes measured').toBeTruthy();
-  expect(Math.abs(a!.x - b!.x), 'left edges line up').toBeLessThanOrEqual(1);
-  expect(Math.abs(a!.x + a!.width - (b!.x + b!.width)), 'right edges line up').toBeLessThanOrEqual(
-    1,
+  const [h, b] = await Promise.all([header.boundingBox(), bar.boundingBox()]);
+  expect(h && b, 'both boxes measured').toBeTruthy();
+  expect(b!.y >= h!.y && b!.y + b!.height <= h!.y + h!.height, 'facts inside the header row').toBe(
+    true,
   );
   const border = await bar.evaluate((el) => getComputedStyle(el).borderTopWidth);
-  expect(border, 'the status line draws no box of its own').toBe('0px');
+  expect(border, 'the facts draw no box of their own').toBe('0px');
 }
 
 /** The opener's paths break inside the message instead of running past it; code keeps its rule. */
@@ -239,7 +240,8 @@ async function arrange(page: Page) {
     await collapse.click();
   }
   await expect(page.getByTestId('card-expand')).toBeVisible();
-  await expect(page.getByTestId('letibot-status-bar')).toContainText('424');
+  /* Narrow headers delete the context first; the state dot says the facts arrived. */
+  await expect(page.getByTestId('letibot-state-dot')).toBeVisible();
 }
 
 for (const [width, height] of VIEWPORTS) {

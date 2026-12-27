@@ -411,11 +411,13 @@ test.describe('projects', () => {
           prompt: 'rerun the sweep at 64 warehouses',
         },
       ]);
-    // The new session's chat opens, named project/title@box in the picker.
-    await expect(alex.page.getByTestId('model-selector-button')).toContainText(
-      'stroppy/stroppy-1@box1',
-      { timeout: 20_000 },
-    );
+    // The new session's chat opens: its project is the crumb, the picker names title@box.
+    await expect(alex.page.getByTestId('model-selector-button')).toContainText('stroppy-1@box1', {
+      timeout: 20_000,
+    });
+    const crumb = alex.page.getByTestId('header-project-crumb');
+    await expect(crumb).toHaveText('stroppy');
+    await expect(alex.page.getByRole('navigation', { name: 'Breadcrumb' })).toBeVisible();
     await shoot(alex.page, 'projects', 'started', testInfo);
     await close(alex);
   });

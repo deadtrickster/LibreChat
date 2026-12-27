@@ -105,7 +105,8 @@ test("the ring reads head-api's context and Compact runs the session's /compact"
     const before = await messageBodies(page).count();
 
     // The strip and the ring say the same numbers: both are head-api's.
-    await expect(page.getByTestId('letibot-status-context')).toHaveText('424k / 524k ctx');
+    // The header's line drops the unit before the number when its row is short.
+    await expect(page.getByTestId('letibot-status-context')).toHaveText(/^424k ?\/ ?524k( ctx)?$/);
     const ring = page.getByTestId('letibot-context-ring');
     await expect(ring).toHaveAttribute('aria-valuenow', '424000');
     await expect(ring).toHaveAttribute('aria-valuemax', '524288');

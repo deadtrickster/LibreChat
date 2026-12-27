@@ -92,10 +92,9 @@ for (const theme of THEMES) {
     await openSession(s);
     const page = s.page;
 
-    /* The header: the title keeps a readable measure beside the picker, on two lines. */
-    const title = page.getByTestId('header-conversation-title');
-    await expect(title).toBeVisible();
-    expect((await title.boundingBox())!.width).toBeGreaterThanOrEqual(70);
+    /* The header: the model stays ahead of the title, which gives way on a phone this narrow. */
+    await expect(page.getByTestId('letibot-status-llm')).toBeVisible();
+    await expect(page.getByTestId('header-conversation-title')).toBeHidden();
     await expect(page.getByTestId('header-new-chat-button')).toBeHidden();
     await shot(page, testInfo, `phone-header-344-${theme}`);
 
