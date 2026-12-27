@@ -183,18 +183,23 @@ test('delete-all trashes every chat and one restore brings them all back', async
       .map((c) => c.conversationId);
     expect(mine).toHaveLength(2);
 
+    /* The pinned Assistant chat cannot be deleted, so delete-all leaves it in the list. */
+    const me = await (await api.get('/api/assistant/me')).json();
+    const others = async () =>
+      (await listChats(api)).filter((c) => c.conversationId !== me.profile?.conversationId);
+
     const res = await api.delete('/api/convos/all');
     expect(res.status()).toBe(201);
     const body = await res.json();
     expect(body.trashed).toBe(true);
-    expect(await listChats(api)).toEqual([]);
+    expect(await others()).toEqual([]);
     expect(body.conversationIds).toEqual(expect.arrayContaining(mine));
     expect(await trashIds(api)).toEqual(expect.arrayContaining(body.conversationIds));
 
     await api.post('/api/convos/trash/restore', {
       data: { conversationIds: body.conversationIds },
     });
-    expect((await listChats(api)).map((c) => c.conversationId).sort()).toEqual(
+    expect((await others()).map((c) => c.conversationId).sort()).toEqual(
       [...body.conversationIds].sort(),
     );
   } finally {
