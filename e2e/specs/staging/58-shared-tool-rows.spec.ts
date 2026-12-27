@@ -75,13 +75,17 @@ async function resetMock() {
 
 test.afterAll(resetMock);
 
+/** A measured time on a row: the command clock, or the call's duration beside the chevron. A
+ *  native call shows its duration once it ran 50 ms or more, so it comes and goes with load. */
+const TIMER = '[data-testid="command-time"], .tabular-nums';
+
 /** The row's skeleton: every element's tag and testid in order, without the measured timer. */
 const skeleton = (row: Locator) =>
-  row.evaluate((root) => {
+  row.evaluate((root, timer) => {
     const out: string[] = [];
     const walk = (node: Element, depth: number) => {
       const testid = node.getAttribute('data-testid');
-      if (testid === 'command-time') {
+      if (node.matches(timer)) {
         return;
       }
       out.push(`${'  '.repeat(depth)}${node.tagName.toLowerCase()}${testid ? `[${testid}]` : ''}`);
@@ -91,15 +95,15 @@ const skeleton = (row: Locator) =>
     };
     walk(root, 0);
     return out;
-  });
+  }, TIMER);
 
 /** The row's words with the timer cut out: a remote call reports no duration to measure. */
 const words = (row: Locator) =>
-  row.evaluate((root) => {
+  row.evaluate((root, timer) => {
     const clone = root.cloneNode(true) as HTMLElement;
-    clone.querySelectorAll('[data-testid="command-time"]').forEach((el) => el.remove());
+    clone.querySelectorAll(timer).forEach((el) => el.remove());
     return (clone.textContent ?? '').replace(/\s+/g, ' ').trim();
-  });
+  }, TIMER);
 
 /** A letibot seat with the stored key, sent one opener; resolves the chat it made. */
 async function letibotTurn(browser: Browser, fence: Record<string, unknown>) {
