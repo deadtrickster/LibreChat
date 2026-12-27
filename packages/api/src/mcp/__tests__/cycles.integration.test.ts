@@ -213,6 +213,33 @@ describe('reconnect limit with several people on one server', () => {
     await expect(connect('looping')).rejects.toThrow(BLOCKED);
   });
 
+  it("reads an app-wide server's tools past the limit, and still limits a person's own server", async () => {
+    const { access_token } = await signIn('reader');
+    const read = async (source: t.MCPServerSource) => {
+      config = {
+        type: 'streamable-http',
+        url: server.url,
+        source,
+        requiresOAuth: false,
+        headers: { Authorization: `Bearer ${access_token}` },
+      };
+      const names: Array<string[] | null> = [];
+      for (let count = 0; count < mcpConfig.CB_MAX_CYCLES * 2; count++) {
+        const { tools } = await manager.discoverServerTools({
+          serverName: SERVER,
+          user: caller('reader'),
+        });
+        names.push(tools?.map((tool) => tool.name) ?? null);
+      }
+      return names;
+    };
+
+    expect(await read('yaml')).toEqual(
+      Array.from({ length: mcpConfig.CB_MAX_CYCLES * 2 }, () => ['echo']),
+    );
+    expect(await read('user')).toContain(null);
+  });
+
   it('still stops everyone while the server fails', async () => {
     people.push('first', 'second');
     config = { ...config, url: 'http://127.0.0.1:1/mcp', requiresOAuth: false };

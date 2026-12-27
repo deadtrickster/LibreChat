@@ -819,7 +819,11 @@ export class MCPManager extends UserConnectionManager {
       useSSRFProtection,
       allowedDomains,
       allowedAddresses,
-      ...(user && { cycles: this.cycles.for(user.id, serverName) }),
+      /** A user's reconnect limit guards only that user's own servers. Reading an app-wide
+       *  server's catalog is a one-shot connection, so it neither counts nor is blocked there. */
+      ...(dbSourced
+        ? user && { cycles: this.cycles.for(user.id, serverName) }
+        : { ephemeralConnection: true }),
       capabilityProfile,
       ...(capabilityProfile === MCP_APPS_CAPABILITY_PROFILE && {
         operationLimits: mcpApps.operationLimits,
