@@ -1,4 +1,4 @@
-import React, { memo, useRef, useMemo, useState, useCallback } from 'react';
+import React, { memo, useRef, useMemo, useState, useEffect, useCallback } from 'react';
 import * as Ariakit from '@ariakit/react';
 import { Check, ChevronDown } from 'lucide-react';
 import { ComposerTool as Tool } from '@librechat/chat/components';
@@ -362,6 +362,18 @@ function Bar({
     setRestingInline(inlineChips);
   }
   const chipsInline = dictating ? restingInline : inlineChips;
+  /* The rows move with a transition only around a recording. A width change that moves the chips,
+     the first measure after load among them, jumps, so a row is never drawn half open. */
+  const [settlingMotion, setSettlingMotion] = useState(false);
+  useEffect(() => {
+    if (dictating) {
+      setSettlingMotion(true);
+      return;
+    }
+    const timer = setTimeout(() => setSettlingMotion(false), 500);
+    return () => clearTimeout(timer);
+  }, [dictating]);
+  const rowsMotion = dictating || settlingMotion;
   const above = chipsInline ? EMPTY_ENTRIES : barEntries;
   const inline = chipsInline ? barEntries : EMPTY_ENTRIES;
 
@@ -411,13 +423,15 @@ function Bar({
         aria-hidden={above.length === 0 || dictating}
         {...(above.length === 0 || dictating ? { inert: '' } : {})}
         className={cn(
-          'duration-theme-normal transition-grid-rows grid ease-out motion-reduce:transition-none',
+          'grid motion-reduce:transition-none',
+          rowsMotion ? 'transition-grid-rows duration-theme-normal ease-out' : 'transition-none',
           above.length > 0 && !dictating ? 'grid-rows-[1fr]' : 'grid-rows-[0fr]',
         )}
       >
         <div
           className={cn(
-            'duration-theme-normal overflow-hidden transition-opacity ease-out motion-reduce:transition-none',
+            'overflow-hidden motion-reduce:transition-none',
+            rowsMotion ? 'duration-theme-normal transition-opacity ease-out' : 'transition-none',
             above.length > 0 && !dictating ? 'opacity-100' : 'opacity-0',
           )}
         >
@@ -428,7 +442,8 @@ function Bar({
             aria-label={localize('com_ui_composer_tools')}
             className={cn(
               rowClass,
-              'duration-theme-normal pb-1.5 transition-transform ease-out motion-reduce:transition-none',
+              'pb-1.5 motion-reduce:transition-none',
+              rowsMotion ? 'duration-theme-normal transition-transform ease-out' : 'transition-none',
               dictating ? 'translate-y-3' : 'translate-y-0',
             )}
           >
