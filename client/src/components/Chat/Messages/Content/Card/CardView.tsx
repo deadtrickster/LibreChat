@@ -4,7 +4,7 @@
  * native ask/approval draw the same structure; the answer leaves as a `CardResolution` and the one
  * answer function (`useAnswerDecision`) decides where it goes.
  */
-import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Eye, EyeOff, KeyRound, Lock } from 'lucide-react';
 import { cn, disabledInkClasses } from '@librechat/client';
 import { ASK_USER_DECLINED_ANSWER } from '@librechat/chat';
@@ -63,6 +63,9 @@ const primaryButton =
 /** A long label wraps under its own text, left-aligned, with the number hanging before it. */
 const optionButton =
   'border-border-medium bg-surface-primary text-text-primary hover:bg-surface-tertiary flex min-h-10 max-w-full min-w-10 items-baseline gap-1 rounded-lg border px-2.5 py-1 text-start text-sm md:[@media(pointer:fine)]:min-h-0 md:[@media(pointer:fine)]:min-w-0';
+
+/** Kept in view at the foot of a pinned card's scrolling body; the fill hides what scrolls under. */
+const stickyActions = 'bg-surface-secondary sticky bottom-0 z-10 pt-2';
 
 const fieldInput =
   'border-border-medium bg-surface-primary text-text-primary placeholder:text-text-secondary min-h-10 min-w-0 flex-1 rounded-lg border px-2.5 py-1 text-sm md:[@media(pointer:fine)]:min-h-0';
@@ -358,6 +361,24 @@ function PinnedCard({
       ? activeCall.title || cardTitleOf({ ...card, title: '' }, localize)
       : cardTitleOf(card, localize);
   const body = activeCall?.body ?? activeQuestion?.body ?? card.body;
+  /* A permission's command shows once: three lines until opened, one line while the rule
+     editor holds the full copy. */
+  const clampsBody = card.kind === 'permission' && activeQuestion == null;
+  const [bodyOpen, setBodyOpen] = useState(false);
+  const [bodyClipped, setBodyClipped] = useState(false);
+  const bodyRef = useRef<HTMLParagraphElement | null>(null);
+  const ruleOpen = ruleFor != null && !settled;
+  useLayoutEffect(() => {
+    const node = bodyRef.current;
+    if (!clampsBody || bodyOpen || node == null) {
+      setBodyClipped(false);
+      return;
+    }
+    setBodyClipped(
+      node.scrollHeight > node.clientHeight + 1 || node.scrollWidth > node.clientWidth + 1,
+    );
+  }, [body, clampsBody, bodyOpen, ruleOpen]);
+  useEffect(() => setBodyOpen(false), [ruleOpen, body]);
   const because = activeQuestion?.because ?? card.because;
   const target = activeCall?.target ?? card.target;
   const options = (activeCall?.options ?? activeQuestion?.options ?? card.options).filter(
@@ -718,16 +739,31 @@ function PinnedCard({
           </p>
         )}
         {!isAsk && body.length > 0 && (
-          <p
-            data-testid="card-body"
-            className={cn(
-              'text-text-primary mt-1.5 text-sm wrap-anywhere whitespace-pre-wrap',
-              /* A command waiting for a password or a permission reads as a command, not prose. */
-              (isValue || card.kind === 'permission') && 'font-mono text-xs',
+          <>
+            <p
+              ref={bodyRef}
+              data-testid="card-body"
+              className={cn(
+                'text-text-primary mt-1.5 text-sm wrap-anywhere whitespace-pre-wrap',
+                /* A command waiting for a password or a permission reads as a command, not prose. */
+                (isValue || card.kind === 'permission') && 'font-mono text-xs',
+                clampsBody && !bodyOpen && (ruleOpen ? 'truncate whitespace-pre' : 'line-clamp-3'),
+              )}
+            >
+              {body}
+            </p>
+            {clampsBody && (bodyClipped || bodyOpen) && (
+              <button
+                type="button"
+                data-testid="card-body-toggle"
+                aria-expanded={bodyOpen}
+                onClick={() => setBodyOpen((open) => !open)}
+                className="text-text-secondary hover:text-text-primary min-h-10 text-xs underline-offset-2 hover:underline md:[@media(pointer:fine)]:min-h-0"
+              >
+                {localize(bodyOpen ? 'com_ui_show_less' : 'com_ui_show_more')}
+              </button>
             )}
-          >
-            {body}
-          </p>
+          </>
         )}
         {!isAsk && because.length > 0 && (
           <p data-testid="card-because" className="text-text-secondary mt-1 text-xs italic">
@@ -746,28 +782,31 @@ function PinnedCard({
           <AdviceBlock advice={card.advice} />
         )}
         {isValue && valueInput}
-        {(!isValue || activeCall != null) && activeQuestion == null && options.length > 0 && (
-          <div data-testid="card-options" className="mt-2 flex flex-wrap gap-2">
-            {options.map((option, position) => (
-              <button
-                key={option.number}
-                type="button"
-                data-testid={`card-choice-${option.number}`}
-                aria-pressed={
-                  activeCall != null
-                    ? decisionOptionId(callDecisions[activeCall.id]) === option.optionId
-                    : undefined
-                }
-                disabled={busy || settled || option.disabled}
-                onClick={() => sendChoice(option)}
-                className={cn(optionButton, disabledInkClasses)}
-              >
-                <span className="shrink-0 tabular-nums">{position + 1}.</span>{' '}
-                <span className="min-w-0 wrap-anywhere">{choiceLabelOf(option, localize)}</span>
-              </button>
-            ))}
-          </div>
-        )}
+        {(!isValue || activeCall != null) &&
+          activeQuestion == null &&
+          !ruleOpen &&
+          options.length > 0 && (
+            <div data-testid="card-options" className="mt-2 flex flex-wrap gap-2">
+              {options.map((option, position) => (
+                <button
+                  key={option.number}
+                  type="button"
+                  data-testid={`card-choice-${option.number}`}
+                  aria-pressed={
+                    activeCall != null
+                      ? decisionOptionId(callDecisions[activeCall.id]) === option.optionId
+                      : undefined
+                  }
+                  disabled={busy || settled || option.disabled}
+                  onClick={() => sendChoice(option)}
+                  className={cn(optionButton, disabledInkClasses)}
+                >
+                  <span className="shrink-0 tabular-nums">{position + 1}.</span>{' '}
+                  <span className="min-w-0 wrap-anywhere">{choiceLabelOf(option, localize)}</span>
+                </button>
+              ))}
+            </div>
+          )}
         {!isValue && activeQuestion != null && (
           <QuestionOptions
             question={activeQuestion}
@@ -812,7 +851,7 @@ function PinnedCard({
                 {localize('com_ui_invalid_json')}
               </p>
             )}
-            <div className="flex flex-wrap items-center gap-2">
+            <div className={cn(stickyActions, 'flex flex-wrap items-center gap-2')}>
               <button
                 type="button"
                 data-testid="card-edit-send"
@@ -862,7 +901,7 @@ function PinnedCard({
                 )}
               />
             </label>
-            <div className="flex flex-wrap items-center gap-2">
+            <div className={cn(stickyActions, 'flex flex-wrap items-center gap-2')}>
               <button
                 type="button"
                 data-testid="card-rule-send"
@@ -890,7 +929,7 @@ function PinnedCard({
           </p>
         )}
         {!isValue && !settled && (activeQuestion != null || offersReply) && (
-          <div className="mt-2 flex items-center gap-2">
+          <div className={cn(stickyActions, 'mt-2 flex items-center gap-2')}>
             <input
               type="text"
               data-testid="card-reply-input"

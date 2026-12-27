@@ -198,7 +198,8 @@ describe('the approval card, remote', () => {
     expect(rule).toHaveValue('bash:git push *');
     fireEvent.click(screen.getByTestId('card-rule-send'));
     expect(onResolve).toHaveBeenLastCalledWith({ kind: 'choice', number: 2 });
-    fireEvent.click(screen.getByTestId('card-choice-2'));
+    /* The rule editor replaces the numbered row until it is cancelled. */
+    expect(screen.queryByTestId('card-options')).toBeNull();
     fireEvent.change(screen.getByTestId('card-rule-input'), {
       target: { value: 'bash:git push origin *' },
     });
