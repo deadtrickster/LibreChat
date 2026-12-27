@@ -3,7 +3,7 @@ import { act, renderHook, waitFor } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { QueryKeys } from 'librechat-data-provider';
 import type { TMessage } from 'librechat-data-provider';
-import { useLetibotWakeTurns, withWakes } from '../useLetibotWakeTurns';
+import { useLetibotWakeTurns, withWakes, WAKE_POLL_MS } from '../useLetibotWakeTurns';
 
 const mockRead = jest.fn();
 
@@ -71,4 +71,43 @@ describe('useLetibotWakeTurns', () => {
     });
     expect(mockRead).not.toHaveBeenCalled();
   });
+
+  test('keeps asking while the chat is on screen, so a wake arrives without a reload', async () => {
+    jest.useFakeTimers();
+    try {
+      const client = new QueryClient();
+      client.setQueryData([QueryKeys.messages, CONVO], [message('a')]);
+      mockRead.mockResolvedValue({ messages: [] });
+      draw(client);
+      await act(async () => {
+        await Promise.resolve();
+      });
+      expect(mockRead).toHaveBeenCalledTimes(1);
+      mockRead.mockResolvedValue({ messages: [message('w1')] });
+      await act(async () => {
+        jest.advanceTimersByTime(WAKE_POLL_MS);
+        await Promise.resolve();
+      });
+      expect(mockRead).toHaveBeenCalledTimes(2);
+      await act(async () => {
+        await Promise.resolve();
+      });
+      expect(
+        client.getQueryData<TMessage[]>([QueryKeys.messages, CONVO])?.map((m) => m.messageId),
+      ).toEqual(['a', 'w1']);
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
+  test('looks once a streamed turn ends, for the wake that ran behind it', async () => {
+    const client = new QueryClient();
+    client.setQueryData([QueryKeys.messages, CONVO], [message('a')]);
+    mockRead.mockResolvedValue({ messages: [] });
+    const view = draw(client, 'letibot', true);
+    expect(mockRead).not.toHaveBeenCalled();
+    view.rerender({ busy: false });
+    await waitFor(() => expect(mockRead).toHaveBeenCalledTimes(1));
+  });
 });
+
