@@ -241,8 +241,10 @@ test('the Undo toast works on a phone', async ({ browser }) => {
     const toast = alex.page.locator('.toast-root').filter({ hasText: 'Moved to Trash' });
     await expect(toast).toBeInViewport();
     const undo = toast.getByTestId('toast-action');
-    const box = await undo.boundingBox();
-    expect(box?.height ?? 0).toBeGreaterThanOrEqual(40);
+    /* The toast scales in, so its target is measured once it has landed. */
+    await expect
+      .poll(async () => (await undo.boundingBox())?.height ?? 0)
+      .toBeGreaterThanOrEqual(40);
     await undo.tap();
     await expect.poll(async () => (await trashIds(alex.api)).includes(id)).toBe(false);
     await expectAlive(alex);
