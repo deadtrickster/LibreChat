@@ -214,6 +214,10 @@ for (const viewport of [
       );
     }
     await expect(page.getByTestId('model-selector-button')).toContainText(/\S/);
+    /* The chat's title reaches the header when the turn ends; settling starts after it. */
+    await expect
+      .poll(async () => (await readHeader(page)).header ?? '', { timeout: 60_000 })
+      .toContain('hello from the visibility spec');
     /* Settled: two readings a second apart agree. */
     await expect
       .poll(async () => {
