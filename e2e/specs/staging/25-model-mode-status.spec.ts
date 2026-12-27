@@ -204,6 +204,7 @@ test('the header chips and the status bar tell the truth about a letibot session
 
   await mock.post('/_mock/head/status', { data: { [SESSION]: { context_tokens: 250_000 } } });
   await openChat(alex, id, true);
+  await unfoldDock(page);
   await expect(page.getByTestId('letibot-status-progress').locator('.bg-status-error')).toHaveCount(
     1,
   );
