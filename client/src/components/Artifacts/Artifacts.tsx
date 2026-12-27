@@ -8,7 +8,6 @@ import { apiBaseUrl, request } from 'librechat-data-provider';
 import { useSetRecoilState, useResetRecoilState } from 'recoil';
 import { Code, PanelRight, PictureInPicture2, Play, RefreshCw, Share2, X } from 'lucide-react';
 import {
-  DIALOG_SCRIM_CLASS,
   Radio,
   Button,
   Spinner,
@@ -600,9 +599,10 @@ export default function Artifacts() {
           <div
             ref={backdropRef}
             data-artifact-backdrop=""
+            /* Opaque overlay and a blur: the dialog scrim's own alpha under the height ramp left
+               the page header readable behind the sheet. */
             className={cn(
-              DIALOG_SCRIM_CLASS,
-              'fixed inset-0 z-[99] motion-reduce:transition-none',
+              'bg-surface-overlay fixed inset-0 z-[99] backdrop-blur-2xl motion-reduce:transition-none',
               isVisible && !isClosing
                 ? 'opacity-(--backdrop-opacity) duration-200'
                 : 'pointer-events-none opacity-0 duration-150',
