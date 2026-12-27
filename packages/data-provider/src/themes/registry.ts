@@ -342,7 +342,7 @@ export const defaultAppearance: IThemeAppearance = Object.freeze({
   menuPanelRadius: '0.75rem',
   compactPanelRadius: '0.5rem',
   composerActionRadius: '9999px',
-  inlineCodeWeight: '600',
+  inlineCodeWeight: '400',
   tooltipRadius: '0.275rem',
   tooltipPaddingX: '0.5rem',
   tooltipPaddingY: '0.25rem',

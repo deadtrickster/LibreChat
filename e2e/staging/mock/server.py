@@ -745,6 +745,16 @@ def after_tool_result(messages):
     return bool(messages) and messages[-1].get("role") == "tool"
 
 
+# Inline code spans inside plain, bold and list text, one long enough to wrap on a phone.
+INLINE_CODE_REPLY = (
+    "Implemented tag editing.\n\n"
+    "- **In the viewer:** the subbar now shows a `+ tag` chip for the operator.\n"
+    "- **API:** `POST /api/artifact/{id}/tags` accepts `{tags: [...]}` to replace or "
+    "`{add: [...], remove: [...]}` to change; changes emit an SSE `artifact` `updated` event.\n"
+    "- **Deployed:** artifactd `ik/tag-edit` `3deac6a`; backups `.bak-tagedit-*`.\n"
+)
+
+
 def mermaid_reply():
     return "Here is the flow:\n\n```mermaid\ngraph TD\n  Start[e2e start] --> Check{ok?}\n  Check -->|yes| Done[e2e done]\n  Check -->|no| Start\n```\n"
 
@@ -1612,6 +1622,9 @@ def reply_plan(body):
 
     if "e2e-mermaid" in low:
         return None, mermaid_reply(), None
+
+    if "e2e-inline-code" in low:
+        return None, INLINE_CODE_REPLY, None
 
     if "e2e-svg" in low:
         return None, svg_reply(), None
