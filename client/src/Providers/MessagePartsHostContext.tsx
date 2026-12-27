@@ -3,6 +3,7 @@ import { useAtomValue, useSetAtom } from 'jotai';
 import { useToastContext } from '@librechat/client';
 import { AnimatedText, Notice } from '@librechat/chat/components';
 import { dataService, normalizeServerName } from 'librechat-data-provider';
+import type { TMessageContentParts } from 'librechat-data-provider';
 import { setDefaultMessagePartsHost, pendingSteersByConvoId } from '@librechat/chat/react';
 import { useRecoilCallback, useRecoilValue, useResetRecoilState, useSetRecoilState } from 'recoil';
 import {
@@ -76,6 +77,7 @@ import { logger, openInNewTab } from '~/utils';
 import { renderAgentAvatar } from '~/utils';
 import { useLocalize } from '~/hooks';
 import store from '~/store';
+import StreamWaitLine from '~/components/Chat/Messages/Content/StreamWaitLine';
 
 function useAppMessage(): MessagePartMessage {
   const { messageId, isSubmitting, isLatestMessage, nextType, conversationId, partIndex } =
@@ -241,6 +243,9 @@ export const appMessagePartsHost: MessagePartsHost = {
   useAgent: useTranscriptAgent,
   renderAgentIcon: (agent) => getAppPartRenderers().renderAgentIcon(agent),
   renderContentParts: (props) => getAppContentParts()(props),
+  renderStreamStatus: ({ index, content }) => (
+    <StreamWaitLine index={index} content={content as Array<TMessageContentParts | undefined>} />
+  ),
   renderAgentAvatar: (agent) => renderAgentAvatar(agent, { size: 'icon', showBorder: false }),
   useFontSize: () => useAtomValue(fontSizeAtom),
   useShowThinking: () => useAtomValue(showThinkingAtom),

@@ -280,6 +280,11 @@ export default function ContentRow({
             ? streamProgress(message)
             : undefined
         }
+        status={
+          isSubmitting && isLatestMessage && !isCreatedByUser && !edit
+            ? host.renderStreamStatus?.({ index, content: message.content ?? [] })
+            : undefined
+        }
       />
     ),
   };

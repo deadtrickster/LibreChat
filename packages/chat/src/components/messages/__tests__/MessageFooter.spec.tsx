@@ -45,6 +45,22 @@ function renderFooter(
 }
 
 describe('MessageFooter', () => {
+  it('draws the stream status in the elapsed row, and only while the reply streams', () => {
+    renderFooter({
+      isSubmitting: true,
+      isLatestMessage: true,
+      siblingCount: 1,
+      status: <span data-testid="status">Reading the prompt</span>,
+    });
+    const status = screen.getByTestId('status');
+    expect(status.previousElementSibling).toContainElement(screen.getByTestId('stream-elapsed'));
+  });
+
+  it('drops the stream status once the reply is done', () => {
+    renderFooter({ status: <span data-testid="status">Reading the prompt</span> });
+    expect(screen.queryByTestId('status')).toBeNull();
+  });
+
   it('keeps the editor on its selected branch until editing ends', () => {
     const control = <SiblingSwitch siblingIdx={1} siblingCount={3} setSiblingIdx={jest.fn()} />;
     const { rerender } = render(

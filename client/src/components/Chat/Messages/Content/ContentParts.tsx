@@ -23,7 +23,6 @@ import { SelectionEditEchoes } from '~/selection/SelectionEditEcho';
 import { letibotAnnouncementsAtom } from '~/components/Letibot/state';
 import { FileDiffRevealProvider } from './Parts/FileDiff';
 import BackgroundGroup from './BackgroundGroup';
-import StreamWaitLine from './StreamWaitLine';
 
 type Folding = NonNullable<ReturnType<NonNullable<ContentPartsSlots['useFolding']>>>;
 type Parts = Array<TMessageContentParts | undefined> | undefined;
@@ -77,10 +76,6 @@ export const contentSlots: ContentPartsSlots = {
       {!props.edit && (
         <ImageEditCards content={props.content as Parts} conversationId={props.conversationId} />
       )}
-      {!props.edit &&
-        !props.isCreatedByUser &&
-        props.isSubmitting &&
-        props.isLatestMessage === true && <StreamWaitLine content={props.content as Parts} />}
     </>
   ),
 };

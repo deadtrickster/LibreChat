@@ -1,7 +1,8 @@
 import { useContext, useEffect, useRef, useState } from 'react';
 import { defaultContext } from '@tanstack/react-query';
 import { Progress } from '@librechat/client';
-import { ChatContext } from '@librechat/chat/react';
+import { useAtomValue } from 'jotai';
+import { ChatContext, submissionStartFamily } from '@librechat/chat/react';
 import { LETIBOT_ENDPOINT } from 'librechat-data-provider';
 import type {
   LetibotProgress,
@@ -9,7 +10,7 @@ import type {
   TMessageContentParts,
 } from 'librechat-data-provider';
 import type { WaitPhase } from './waitLine';
-import { contentPhase, formatElapsed, serverPhase } from './waitLine';
+import { contentPhase, contentSignature, formatElapsed, phaseSince, serverPhase } from './waitLine';
 import { fetchLetibotStatus, letibotStatusKey } from '~/data-provider/Letibot/session';
 import { useLocalize } from '~/hooks';
 
@@ -18,39 +19,20 @@ export const WAIT_LINE_AFTER_MS = 1000;
 /** How often a waiting letibot chat asks its session where the turn is. */
 const WAIT_STATUS_POLL_MS = 1000;
 
-/** Time since the message last changed on screen, null while it changes. */
-function useQuietSince(line: HTMLElement | null): number | null {
+/** Time since the reply last changed, null while it changes. */
+function useQuietSince(signature: string): number | null {
   const [since, setSince] = useState<number | null>(null);
   const last = useRef(Date.now());
   useEffect(() => {
-    const host = line?.parentElement;
-    if (host == null) {
-      return;
-    }
     last.current = Date.now();
-    /* Set only on a change of state, so a streaming reply costs no render here. */
-    let quiet = false;
-    const observer = new MutationObserver((records) => {
-      if (records.some((record) => !line?.contains(record.target))) {
-        last.current = Date.now();
-        if (quiet) {
-          quiet = false;
-          setSince(null);
-        }
-      }
-    });
-    observer.observe(host, { childList: true, subtree: true, characterData: true });
+    setSince(null);
     const timer = setInterval(() => {
-      if (!quiet && Date.now() - last.current >= WAIT_LINE_AFTER_MS) {
-        quiet = true;
-        setSince(last.current);
+      if (Date.now() - last.current >= WAIT_LINE_AFTER_MS) {
+        setSince((current) => current ?? last.current);
       }
     }, 250);
-    return () => {
-      observer.disconnect();
-      clearInterval(timer);
-    };
-  }, [line]);
+    return () => clearInterval(timer);
+  }, [signature]);
   return since;
 }
 
@@ -138,18 +120,21 @@ function usePhaseLabel(phase: WaitPhase): string {
 }
 
 /**
- * One quiet line under a live reply that has not changed for a second: what the turn waits on
- * and for how long, so a pause never reads as a hang. A letibot session's own report wins over
- * what the reply's parts suggest; a card waiting on the person needs no line.
+ * What a live reply quiet for a second waits on, drawn in the footer row beside the turn's
+ * elapsed time: the row is there for the whole turn, so this never adds or drops a line. A letibot
+ * session's own report wins over what the reply's parts suggest; a card waiting on the person
+ * needs no status.
  */
 export default function StreamWaitLine({
+  index,
   content,
 }: {
+  index: number;
   content: Array<TMessageContentParts | undefined> | undefined;
 }) {
   const localize = useLocalize();
-  const [line, setLine] = useState<HTMLDivElement | null>(null);
-  const quietSince = useQuietSince(line);
+  const turnStart = useAtomValue(submissionStartFamily(index));
+  const quietSince = useQuietSince(contentSignature(content));
   const waiting = quietSince != null;
   const progress = useServerProgress(waiting);
   const now = useTicker(waiting);
@@ -158,32 +143,30 @@ export default function StreamWaitLine({
   /* A native chat's footer already says it is waiting on the model; a letibot chat's does not. */
   const { letibot } = useSession();
   const show = waiting && phase.kind !== 'card' && (letibot || phase.kind !== 'model');
-  /* The footer counts the whole turn; the line counts only a phase with a start of its own: one
-   * head-api names, or a pause after the reply has started. */
-  let since: number | null = phase.kind !== 'model' ? quietSince : null;
+  /* The footer's clock counts the turn; this one only a phase that began later in it. */
+  let since: number | null = null;
   if (progress != null) {
-    since = progress.since_ms != null && progress.since_ms <= now ? progress.since_ms : null;
+    since = phaseSince(progress.since_ms, turnStart, now);
+  } else if (phase.kind !== 'model') {
+    since = phaseSince(quietSince, turnStart, now);
   }
   const elapsed = since != null ? formatElapsed(now - since) : '';
   const left =
     phase.kind === 'prefill' && phase.leftS != null
       ? localize(phase.estimated ? 'com_ui_wait_left_about' : 'com_ui_wait_left', {
-          seconds: phase.leftS,
+          time: formatElapsed(phase.leftS * 1000),
         })
       : '';
 
   return (
-    <div
-      ref={setLine}
+    <span
       data-testid="stream-wait-line"
       data-phase={show ? phase.kind : undefined}
-      className={`text-text-secondary flex max-w-full min-w-0 flex-wrap items-center gap-x-2 gap-y-1 ps-1.5 text-xs ${
-        show ? 'mt-2' : 'hidden'
-      }`}
+      className="text-text-secondary flex min-w-0 items-center gap-x-2 overflow-hidden text-xs whitespace-nowrap"
     >
       {show && (
         <>
-          <span role="status" className="min-w-0 break-words">
+          <span role="status" className="min-w-0 truncate">
             {label}
           </span>
           {phase.kind === 'prefill' && (
@@ -206,6 +189,6 @@ export default function StreamWaitLine({
           )}
         </>
       )}
-    </div>
+    </span>
   );
 }

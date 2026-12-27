@@ -1,6 +1,10 @@
 import { ContentTypes } from 'librechat-data-provider';
 import { hasPendingApprovalInPart } from '@librechat/chat';
-import type { LetibotProgress, TMessageContentParts } from 'librechat-data-provider';
+import type {
+  LetibotPrefill,
+  LetibotProgress,
+  TMessageContentParts,
+} from 'librechat-data-provider';
 
 /** What a quiet live reply is doing, as the wait line words it. */
 export type WaitPhase =
@@ -39,6 +43,60 @@ function toolName(part: TMessageContentParts): string | null {
   return call.name ?? call.function?.name ?? '';
 }
 
+/** A rate needs this much measured reading before it predicts anything. */
+export const MIN_RATE_MS = 1000;
+/** A phase this close to the turn's start reads the same as the turn's clock. */
+const PHASE_AFTER_TURN_MS = 1000;
+/** A prediction past this is noise, not a time anybody should plan by. */
+export const MAX_LEFT_S = 3600;
+
+/** Seconds of prompt left at the measured rate; null until a rate is measured or when absurd. */
+export function prefillLeftS(prefill: LetibotPrefill): number | null {
+  const done = prefill.processed - prefill.cache;
+  if (prefill.time_ms < MIN_RATE_MS || done <= 0 || prefill.processed >= prefill.total) {
+    return null;
+  }
+  const left = Math.max(1, Math.round((prefill.total - prefill.processed) / (done / prefill.time_ms) / 1000));
+  return left > MAX_LEFT_S ? null : left;
+}
+
+/**
+ * When the shown phase began, or null when it adds nothing beside the turn's own clock: head-api
+ * may name a start before this turn (a long session's first round), which is not this wait.
+ */
+export function phaseSince(
+  sinceMs: number | null | undefined,
+  turnStart: number | null | undefined,
+  now: number,
+): number | null {
+  if (sinceMs == null || turnStart == null || sinceMs > now) {
+    return null;
+  }
+  return sinceMs >= turnStart + PHASE_AFTER_TURN_MS ? sinceMs : null;
+}
+
+/** Changes whenever the reply on screen does: text grows, a part lands, a tool call ends. */
+export function contentSignature(
+  content: Array<TMessageContentParts | undefined> | undefined,
+): string {
+  let size = 0;
+  let parts = 0;
+  let ended = 0;
+  for (const part of content ?? []) {
+    if (part == null) {
+      continue;
+    }
+    parts += 1;
+    const value = (part as { text?: unknown; think?: unknown }).text ?? (part as { think?: unknown }).think;
+    const text = typeof value === 'string' ? value : (value as { value?: unknown } | undefined)?.value;
+    size += typeof text === 'string' ? text.length : 0;
+    if (part.type === ContentTypes.TOOL_CALL && toolName(part) == null) {
+      ended += 1;
+    }
+  }
+  return `${parts}:${size}:${ended}`;
+}
+
 /** The phase head-api reports, worded; null when it reports none. */
 export function serverPhase(progress: LetibotProgress | null | undefined): WaitPhase | null {
   if (progress == null) {
@@ -55,13 +113,7 @@ export function serverPhase(progress: LetibotProgress | null | undefined): WaitP
         return { kind: 'prefill', percent: 0, leftS: null, estimated: true };
       }
       const percent = Math.min(99, Math.floor((prefill.processed / prefill.total) * 100));
-      const done = prefill.processed - prefill.cache;
-      const rate = prefill.time_ms > 0 && done > 0 ? done / prefill.time_ms : 0;
-      const leftS =
-        rate > 0
-          ? Math.max(1, Math.round((prefill.total - prefill.processed) / rate / 1000))
-          : null;
-      return { kind: 'prefill', percent, leftS, estimated: prefill.estimated };
+      return { kind: 'prefill', percent, leftS: prefillLeftS(prefill), estimated: prefill.estimated };
     }
     case 'thinking':
       return { kind: 'thinking' };
