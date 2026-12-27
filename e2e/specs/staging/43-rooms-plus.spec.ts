@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { expect, request as pwRequest, test } from '@playwright/test';
 import type { APIRequestContext, Locator, Page, TestInfo } from '@playwright/test';
-import { close, conversationId, open, openChat, send, waitForAnswer } from './helpers';
+import { close, conversationId, open, openChat, send, unfoldDock, waitForAnswer } from './helpers';
 
 /**
  * The gaps the flowy and oracle review named, on the operator's side of letichat: the guard's
@@ -231,6 +231,7 @@ test('an approval card shows the guard verdict collapsed, and opens to what it c
   await waitForAnswer(alex, id, 'One question before I go on');
   await mock.post('/_mock/head/cards', { data: { [SESSION]: [OPEN_PERMISSION] } });
   await openChat(alex, id, true);
+  await unfoldDock(page);
 
   const dock = page.getByTestId('card-dock');
   const advice = dock.getByTestId('card-advice');
