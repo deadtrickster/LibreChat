@@ -274,6 +274,26 @@ const NoReveal: DiffReveal = {
 
 const DiffRevealContext = React.createContext<DiffReveal>(NoReveal);
 
+function scrollParent(element: HTMLElement): HTMLElement | null {
+  for (let node = element.parentElement; node != null; node = node.parentElement) {
+    const { overflowY } = getComputedStyle(node);
+    if ((overflowY === 'auto' || overflowY === 'scroll') && node.scrollHeight > node.clientHeight) {
+      return node;
+    }
+  }
+  return null;
+}
+
+/** Puts a diff card's own header just under the chat header, which floats over the scroll area. */
+export function scrollUnderHeader(element: HTMLElement, gap = 8): void {
+  const header = document.querySelector('[data-testid="chat-header"]');
+  const scroller = scrollParent(element);
+  const top = scroller?.getBoundingClientRect().top ?? 0;
+  const covered = header != null ? Math.max(0, header.getBoundingClientRect().bottom - top) : 0;
+  element.style.scrollMarginTop = `${covered + gap}px`;
+  element.scrollIntoView?.({ block: 'start', behavior: 'smooth' });
+}
+
 /** One message's diff cards, by path, so its files-changed rows can jump to them. */
 export function FileDiffRevealProvider({
   children,
@@ -320,8 +340,18 @@ export function FileDiffRevealProvider({
     }
     // The latest change to a file is the one a reader wants.
     const last = list[list.length - 1];
-    last?.element?.scrollIntoView?.({ block: 'center', behavior: 'smooth' });
-    last?.focus();
+    if (last == null) {
+      return;
+    }
+    last.focus();
+    // Scroll once the opened cards have their height, or the target moves under the reader.
+    requestAnimationFrame(() =>
+      requestAnimationFrame(() => {
+        if (last.element != null) {
+          scrollUnderHeader(last.element);
+        }
+      }),
+    );
   }, []);
   const value = useMemo(() => ({ register, has, reveal }), [register, has, reveal]);
   return <DiffRevealContext.Provider value={value}>{children}</DiffRevealContext.Provider>;
@@ -459,7 +489,7 @@ export default function FileDiff({
         setOpen(true);
         setAllLines(true);
       },
-      focus: () => headerRef.current?.focus(),
+      focus: () => headerRef.current?.focus({ preventScroll: true }),
     });
   }, [path, lineCount, register]);
 

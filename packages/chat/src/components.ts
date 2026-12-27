@@ -321,6 +321,7 @@ export {
   hunkHeader,
   splitPath,
   useFileDiffReveal,
+  scrollUnderHeader,
 } from './components/parts/FileDiff';
 export type { FileDiffEdit, FileDiffHunk, FileDiffLine } from './components/parts/FileDiff';
 export {

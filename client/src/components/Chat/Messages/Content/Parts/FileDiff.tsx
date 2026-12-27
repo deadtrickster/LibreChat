@@ -13,5 +13,6 @@ export {
   hunkHeader,
   splitPath,
   useFileDiffReveal,
+  scrollUnderHeader,
 } from '@librechat/chat/components';
 export type { FileDiffEdit, FileDiffHunk, FileDiffLine } from '@librechat/chat/components';
