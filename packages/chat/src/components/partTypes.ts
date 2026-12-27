@@ -112,6 +112,8 @@ export type PartRenderers = {
   toolInfoBody?: (toolCall: AgentToolCall) => ReactNode;
   /** The lines a file-writing call changed, where the host can read them from the call. */
   fileEdits?: (toolCall: AgentToolCall) => FileDiffEdit[] | undefined;
+  /** A call whose own card draws its files: they stay in that card, not in a row after it. */
+  ownsAttachments?: (toolCall: AgentToolCall) => boolean;
 };
 
 export type PartProps = Omit<PartRenderProps, 'part' | 'partIndex'> & {

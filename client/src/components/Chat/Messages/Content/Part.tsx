@@ -98,6 +98,8 @@ export const renderers: PartRenderers = extendPartRenderers({
   matchTool: (toolCall) =>
     base.matchTool?.(toolCall) ??
     (cadRenderLocation(toolCall.name, toolCall.output) ? renderCad : undefined),
+  /** The CAD card draws the model, so the render keeps its files in its own row. */
+  ownsAttachments: (toolCall) => cadRenderLocation(toolCall.name, toolCall.output) != null,
   wrapTool,
   claim: ({ part }) => {
     /** `card` is a letibot part type outside the upstream content union. */

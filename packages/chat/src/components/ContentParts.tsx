@@ -13,6 +13,7 @@ import type { MCPAppResourceOccurrence } from '../core/apps';
 import type { RenderIdentity } from '../core/parts/identity';
 import type { NestedContentRenderer } from './nested';
 import type { PartWithIndex } from '../core/content';
+import type { AgentToolCall } from './partTypes';
 import {
   isFileOutput,
   partAgentId,
@@ -519,6 +520,9 @@ const ContentPartsBody = memo(function ContentPartsBody({
       if (imageGenTools.has(name) || AGENT_STYLE_TOOLS.has(name)) {
         continue;
       }
+      if (call != null && 'name' in call && renderers?.ownsAttachments?.(call as AgentToolCall)) {
+        continue;
+      }
       const files = collectPartAttachments([part], attachmentsForPart)?.filter(
         (file) => isFileOutput(file) && !inheritedHiddenFiles?.has(file),
       );
@@ -565,6 +569,7 @@ const ContentPartsBody = memo(function ContentPartsBody({
     inheritedHiddenFiles,
     mediaScope,
     absoluteIndexAt,
+    renderers,
   ]);
   const hiddenFilesRef = useRef<ReadonlySet<TAttachment> | null>(null);
   const nextHiddenFiles = new Set(inheritedHiddenFiles);
