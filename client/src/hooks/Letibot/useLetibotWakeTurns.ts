@@ -11,10 +11,14 @@ export function withWakes(cached: TMessage[] | undefined, wakes: readonly TMessa
   return fresh.length === 0 ? (cached ?? []) : [...(cached ?? []), ...fresh];
 }
 
+/** How often an open, visible chat asks for turns the session ran on its own. */
+export const WAKE_POLL_MS = 15_000;
+
 /**
  * Brings in the turns a letibot session ran on its own (a room message, a restart woke it) while
- * no stream was open: on open, and when the page is looked at again. Never while a turn streams;
- * that stream owns the newest reply.
+ * no stream was open: on open, when the page is looked at again, when a streamed turn ends, and
+ * every few seconds while the chat is on screen, so a wake shows up without a reload. Never while
+ * a turn streams; that stream owns the newest reply.
  */
 export function useLetibotWakeTurns(
   conversationId: string | null | undefined,
@@ -25,6 +29,7 @@ export function useLetibotWakeTurns(
   const busy = useRef(false);
   const submitting = useRef(isSubmitting);
   submitting.current = isSubmitting;
+  const readRef = useRef<(() => void) | null>(null);
   const active =
     endpoint === LETIBOT_ENDPOINT && !!conversationId && conversationId !== Constants.NEW_CONVO;
 
@@ -64,14 +69,27 @@ export function useLetibotWakeTurns(
       }
     };
     read();
+    readRef.current = read;
+    const timer = setInterval(read, WAKE_POLL_MS);
     window.addEventListener('focus', read);
     document.addEventListener('visibilitychange', onVisible);
     return () => {
       live = false;
+      readRef.current = null;
+      clearInterval(timer);
       window.removeEventListener('focus', read);
       document.removeEventListener('visibilitychange', onVisible);
     };
   }, [active, conversationId, queryClient]);
+
+  /* A wake queued behind a streamed turn runs right after it: look once the stream ends. */
+  const wasSubmitting = useRef(isSubmitting);
+  useEffect(() => {
+    if (wasSubmitting.current && !isSubmitting) {
+      readRef.current?.();
+    }
+    wasSubmitting.current = isSubmitting;
+  }, [isSubmitting]);
 }
 
 export default useLetibotWakeTurns;
