@@ -5,6 +5,7 @@ import { useAtomValue, useSetAtom, useStore } from 'jotai';
 import { LangIcon, hasLangIcon } from '@librechat/chat/components';
 import { ArrowUpRight, CircleAlert, FileCode2, LoaderCircle } from 'lucide-react';
 import type { Artifact } from '~/common';
+import ArtifactRow from '~/components/Chat/Messages/Content/Parts/ArtifactRow';
 import { useOptionalMessagesOperations } from '~/Providers/MessagesViewContext';
 import { useMessagePartsHost } from '~/Providers/MessagePartsHostContext';
 import { artifactRowKind, isCodeOnlyArtifact } from '~/utils/artifacts';
@@ -176,6 +177,29 @@ const ArtifactButton = memo(function ArtifactButton({
       indicator = <CircleAlert className="size-3 shrink-0" aria-hidden="true" />;
     }
   }
+  const toggle = (shown: Artifact) => {
+    if (isSelected) {
+      close();
+      return;
+    }
+    register(shown);
+    open(shown.id);
+  };
+
+  /* A written artifact is the fork's card; only creating and stopped keep this status card. */
+  if (canOpen && artifact != null) {
+    return (
+      <ArtifactRow
+        title={artifact.title ?? displayTitle}
+        kind={artifactRowKind(artifact)}
+        isSelected={isSelected}
+        onOpen={() => toggle(artifact)}
+        artifactId={artifact.id}
+        variant="card"
+      />
+    );
+  }
+
   const openAction = artifact == null ? 'com_ui_artifact_open_previous' : 'com_ui_artifact_open';
   const action = localize(isSelected ? 'com_ui_artifact_close' : openAction);
 
@@ -224,14 +248,7 @@ const ArtifactButton = memo(function ArtifactButton({
               : 'com_ui_artifact_source',
           )}`}
           data-artifact-trigger={artifact?.id}
-          onClick={() => {
-            if (isSelected) {
-              close();
-              return;
-            }
-            register(target);
-            open(target.id);
-          }}
+          onClick={() => toggle(target)}
         >
           {action}
           {!isSelected && <ArrowUpRight className="size-3 rtl:-scale-x-100" aria-hidden="true" />}

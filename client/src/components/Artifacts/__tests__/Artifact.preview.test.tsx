@@ -77,8 +77,14 @@ const page = (ui: React.ReactNode, operations?: MessagesOperations) => (
 const savedVersion = `${header}\n\`\`\`markdown\nOld content\n\`\`\`\n:::`;
 const newVersion = `${header}\n\`\`\`markdown\nNew content\n\`\`\``;
 const artifactId = (messageId: string) => `chart_text/markdown_chart_${messageId}`;
+/** A written artifact is drawn as the fork's card, a button the panel toggles. */
+const card = () => document.querySelector<HTMLElement>('[data-artifact-card]');
+const toggleCard = (expanded: boolean) => {
+  expect(card()).toHaveAttribute('aria-expanded', String(expanded));
+  fireEvent.click(card() as HTMLElement);
+};
 
-it('shows progress from the header and opens the closed artifact of the live reply, in the same card', () => {
+it('shows progress from the header and opens the closed artifact of the live reply', () => {
   startRun('current');
   const view = (content: string) => page(reply('current', content, true));
   const { rerender } = render(view('Here is the latest.'));
@@ -96,18 +102,17 @@ it('shows progress from the header and opens the closed artifact of the live rep
   expect(selected).toBeNull();
 
   rerender(view(`Here is the latest.\n${newVersion}\n:::\n`));
-  expect(status).toBe(screen.getByRole('status'));
-  expect(status).toHaveTextContent('Ready');
+  expect(card()).toBeInTheDocument();
   expect(selected).toBe(artifactId('current'));
   expect(visible).toBe(true);
   expect(registered?.[artifactId('current')]?.content).toBe('New content\n');
 
-  fireEvent.click(screen.getByRole('button', { name: /^Close artifact: Chart/ }));
+  toggleCard(true);
   expect(selected).toBeNull();
   rerender(view(`Here is the latest.\n${newVersion}\n:::\nThat is all.`));
   expect(selected).toBeNull();
   expect(visible).toBe(false);
-  fireEvent.click(screen.getByRole('button', { name: /^Open artifact: Chart/ }));
+  toggleCard(false);
   expect(selected).toBe(artifactId('current'));
 });
 
@@ -116,7 +121,7 @@ it('keeps a dismissed artifact closed when a new chat takes its saved URL', () =
   const view = (content: string, submitting = true) => page(reply('current', content, submitting));
   const { rerender } = render(view(`${newVersion}\n:::\n`));
   expect(selected).toBe(artifactId('current'));
-  fireEvent.click(screen.getByRole('button', { name: /^Close artifact: Chart/ }));
+  toggleCard(true);
   expect(selected).toBeNull();
 
   /* Leaving /c/new for the saved URL resets the archive while the reply finishes. */
@@ -132,7 +137,7 @@ it('keeps the pane where the reader left it when an edit is saved to the artifac
   const { rerender } = render(view(`${newVersion}\n:::\n`, true));
   expect(selected).toBe(artifactId('current'));
   rerender(view(`${newVersion}\n:::\n`));
-  fireEvent.click(screen.getByRole('button', { name: /^Close artifact: Chart/ }));
+  toggleCard(true);
   expect(selected).toBeNull();
 
   rerender(view(`${header}\n\`\`\`markdown\nEdited content\n\`\`\`\n:::\n`));
@@ -143,12 +148,12 @@ it('keeps the pane where the reader left it when an edit is saved to the artifac
 
 it('leaves a completed artifact closed when its response loads or continues', () => {
   const { rerender } = render(page(reply('saved', savedVersion)));
-  expect(screen.getByRole('status')).toHaveTextContent('Ready');
+  expect(card()).toBeInTheDocument();
   expect(registered?.[artifactId('saved')]?.content).toBe('Old content\n');
 
   startRun('saved');
   rerender(page(reply('saved', `${savedVersion}\n\nContinuing`, true)));
-  expect(screen.getByRole('status')).toHaveTextContent('Ready');
+  expect(card()).toBeInTheDocument();
   expect(selected).toBeNull();
   expect(visible).toBe(false);
 });
@@ -164,7 +169,7 @@ it('keeps a source-code artifact click-to-open while its response generates', ()
   ].join('\n');
   startRun('current');
   render(page(reply('current', script, true)));
-  expect(screen.getByRole('status')).toHaveTextContent('Ready');
+  expect(card()).toBeInTheDocument();
   expect(selected).toBeNull();
   expect(visible).toBe(false);
 });
@@ -172,7 +177,7 @@ it('keeps a source-code artifact click-to-open while its response generates', ()
 it('opens an artifact whose card only mounts after the live reply ended', () => {
   startRun('current');
   render(page(reply('current', `${newVersion}\n:::`)));
-  expect(screen.getByRole('status')).toHaveTextContent('Ready');
+  expect(card()).toBeInTheDocument();
   expect(selected).toBe(artifactId('current'));
   expect(visible).toBe(true);
 });
@@ -180,7 +185,7 @@ it('opens an artifact whose card only mounts after the live reply ended', () => 
 it('opens an artifact whose reply becomes the tail only as the run ends', () => {
   startRun('prompt');
   render(page(reply('current', `${newVersion}\n:::`)));
-  expect(screen.getByRole('status')).toHaveTextContent('Ready');
+  expect(card()).toBeInTheDocument();
   expect(selected).toBeNull();
   followTail('current');
   expect(selected).toBe(artifactId('current'));
@@ -191,11 +196,11 @@ it('leaves an artifact the reply had before it was continued closed', () => {
   startRun('other');
   const { rerender } = render(page(reply('saved', `${savedVersion}\n`, true)));
   rerender(page(reply('saved', `${savedVersion}\n`)));
-  expect(screen.getByRole('status')).toHaveTextContent('Ready');
+  expect(card()).toBeInTheDocument();
 
   startRun('saved');
   rerender(page(reply('saved', `${savedVersion}\n\nContinuing`, true)));
-  expect(screen.getByRole('status')).toHaveTextContent('Ready');
+  expect(card()).toBeInTheDocument();
   expect(selected).toBeNull();
   expect(visible).toBe(false);
 });
@@ -203,7 +208,7 @@ it('leaves an artifact the reply had before it was continued closed', () => {
 it('opens nothing for a reply that is not the main pane live reply', () => {
   startRun('current');
   render(page(reply('side', `${newVersion}\n:::\n`, true)));
-  expect(screen.getByRole('status')).toHaveTextContent('Ready');
+  expect(card()).toBeInTheDocument();
   expect(selected).toBeNull();
   expect(visible).toBe(false);
 });
@@ -232,7 +237,7 @@ it('accepts a closing delimiter at EOF when the stream ends, and opens the artif
   expect(registered).toBeNull();
   expect(selected).toBeNull();
   rerender(page(reply('current', content)));
-  expect(screen.getByRole('status')).toHaveTextContent('Ready');
+  expect(card()).toBeInTheDocument();
   expect(registered?.[artifactId('current')]?.content).toBe('New content\n');
   expect(selected).toBe(artifactId('current'));
   expect(visible).toBe(true);
