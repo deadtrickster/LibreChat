@@ -646,6 +646,10 @@ const startServer = async () => {
   app.use('/api/marketplace', routes.marketplace);
   app.use('/api/prompts', routes.prompts);
   app.use('/api/skills', routes.skills);
+  /** Before the exhibits router, whose auth and `/:id` routes would take `gallery`, `share`
+   *  and artifactd's edit callbacks as an exhibit. */
+  app.use('/api/artifacts/gallery', routes.artifactsGallery);
+  app.use('/api/artifacts', routes.artifactsShare);
   app.use('/api/artifacts', routes.exhibits);
   app.use('/api/categories', routes.categories);
   app.use('/api/endpoints', routes.endpoints);
@@ -680,8 +684,6 @@ const startServer = async () => {
   app.use('/api/permissions', routes.accessPermissions);
 
   app.use('/api/tags', routes.tags);
-  app.use('/api/artifacts/gallery', routes.artifactsGallery);
-  app.use('/api/artifacts', routes.artifactsShare);
   app.use('/api/letibot', routes.letibot);
   app.use('/api/push', routes.push);
   app.use('/download/android', routes.androidDownload);
