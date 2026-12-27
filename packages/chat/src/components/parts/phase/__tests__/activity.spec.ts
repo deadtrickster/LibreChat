@@ -2,7 +2,7 @@ import { Tools, ContentTypes } from 'librechat-data-provider';
 import type { TMessageContentParts } from 'librechat-data-provider';
 import type { TranslationKeys } from '@librechat/client';
 import type { TOptions } from 'i18next';
-import { getFailedLines, getLiveActivity, getStandardToolCall } from '../activity';
+import { blocksLiveFold, getFailedLines, getLiveActivity, getStandardToolCall } from '../activity';
 import { firstErrorLine } from '../../../../core/parts/output';
 import { getToolMeta } from '../../../../core/parts/outcome';
 
@@ -265,5 +265,24 @@ describe("the lines of a remote agent's step", () => {
     expect(getFailedLines([step({ output })], localize, [])).toMatchObject([
       { text: 'Failed: look', detail: '' },
     ]);
+  });
+});
+
+describe('blocksLiveFold', () => {
+  const approval = { actionId: 'a1', allowed_decisions: ['approve', 'reject'] };
+
+  it('holds a decided approval open until its call runs', () => {
+    const decided = toPart({ name: 'probe', approval: { ...approval, decision: 'approve' } }, 'c1');
+    expect(blocksLiveFold(decided)).toBe(true);
+    const ran = toPart(
+      { name: 'probe', output: 'ok', approval: { ...approval, decision: 'approve' } },
+      'c2',
+    );
+    expect(blocksLiveFold(ran)).toBe(false);
+    const closed = toPart(
+      { name: 'probe', runStepStatus: 'cancelled', approval: { ...approval, decision: 'approve' } },
+      'c3',
+    );
+    expect(blocksLiveFold(closed)).toBe(false);
   });
 });

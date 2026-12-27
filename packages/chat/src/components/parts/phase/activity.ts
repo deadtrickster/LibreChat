@@ -349,7 +349,17 @@ export function blocksLiveFold(part: StoredContentPart | undefined): boolean {
   if (part == null) {
     return false;
   }
-  return needsReader(part) || isLiveSubagent(part);
+  return needsReader(part) || isLiveSubagent(part) || isDecidedUnrun(part);
+}
+
+/** A decided approval whose call has not run: its card line shows the decision until it does. */
+function isDecidedUnrun(part: StoredContentPart): boolean {
+  const toolCall = getStandardToolCall(part);
+  return (
+    toolCall?.approval?.decision != null &&
+    (toolCall.output?.length ?? 0) === 0 &&
+    toolCall.runStepStatus == null
+  );
 }
 
 /** Icons the header stack can show. */
