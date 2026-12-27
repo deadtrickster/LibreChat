@@ -70,6 +70,33 @@ async function conversationTags(userId, conversationId) {
   }
 }
 
+/** The operator account is the `operator` label in LETIBOT_NOTIFY_USERS. */
+function operatorUserId() {
+  for (const pair of String(process.env.LETIBOT_NOTIFY_USERS ?? '').split(',')) {
+    const at = pair.lastIndexOf(':');
+    if (at <= 0) {
+      continue;
+    }
+    if (pair.slice(0, at).trim() === 'operator') {
+      return pair.slice(at + 1).trim();
+    }
+  }
+  return '';
+}
+
+/** Caddy calls this with the browser's letichat cookie and copies the header. */
+function cookieAuth(req, res, next) {
+  require('~/server/middleware/optionalShareFileAuth')(req, res, next);
+}
+
+router.get('/whoami', cookieAuth, (req, res) => {
+  const id = req.user?.id ?? req.user?._id?.toString?.() ?? '';
+  const who = id && id === operatorUserId() ? 'operator' : '';
+  res.set('Cache-Control', 'no-store');
+  res.set('X-Artifactd-Viewer', who || '-');
+  res.status(200).json({ who: who || null });
+});
+
 router.post('/share', requireJwtAuth, async (req, res) => {
   const baseUrl = process.env.ARTIFACTD_URL?.trim();
   const token = process.env.ARTIFACTD_TOKEN?.trim();
