@@ -11,6 +11,7 @@ import {
   open,
   openChat,
   send,
+  unfoldDock,
   waitForAnswer,
 } from './helpers';
 
@@ -174,6 +175,7 @@ test('a native tool approval and a letibot permission card draw one card, inline
 
   const remoteDock = page.getByTestId('card-dock');
   await expect(remoteDock).toBeVisible();
+  await unfoldDock(page);
   await expect(remoteDock.getByTestId('card-panel')).toHaveAttribute(
     'data-card-kind',
     'permission',
