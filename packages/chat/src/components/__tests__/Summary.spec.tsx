@@ -17,7 +17,8 @@ const mockMessageContext = { current: { isSubmitting: false, isLatestMessage: fa
 setDefaultMessagePartsHost({
   useMessage: () => ({ messageId: 'msg-1', ...mockMessageContext.current }),
   useFontSize: () => 'text-base',
-} as MessagePartsHost);
+  renderMarkdown: ({ content }: { content: string }) => <div data-testid="md">{content}</div>,
+} as unknown as MessagePartsHost);
 
 const partialSummary = [{ type: 'text', text: 'Half a summary before the error' }] as never;
 
@@ -53,5 +54,13 @@ describe('Summary', () => {
     const { container } = render(<Summary content={[]} summarizing={false} failed />);
 
     expect(container).toBeEmptyDOMElement();
+  });
+
+  it('draws the summary through the markdown renderer, not as plain text', () => {
+    const markdown = [{ type: 'text', text: '## Progress\n- **Done** `x`' }] as never;
+    render(<Summary content={markdown} summarizing={false} />);
+
+    expect(screen.getByTestId('summary-markdown')).toContainElement(screen.getByTestId('md'));
+    expect(screen.getByTestId('md')).toHaveTextContent('## Progress');
   });
 });

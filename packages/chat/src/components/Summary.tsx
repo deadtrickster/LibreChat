@@ -36,14 +36,20 @@ function useCopyToClipboard(content?: string) {
   return { isCopied, handleCopy };
 }
 
-const SummaryContent = memo(({ children, meta }: { children: React.ReactNode; meta?: string }) => {
-  const { useFontSize } = useMessagePartsHost();
+/** The summary is markdown the model wrote (headings, lists, code), drawn as an answer is. */
+const SummaryContent = memo(({ text, meta }: { text: string; meta?: string }) => {
+  const { useFontSize, renderMarkdown } = useMessagePartsHost();
   const fontSize = useFontSize();
 
   return (
     <div className="border-border-medium bg-surface-tertiary text-text-secondary relative rounded-3xl border p-4 pb-10">
       {meta && <span className="text-text-secondary mb-1 block text-xs">{meta}</span>}
-      <p className={cn('leading-6.5 whitespace-pre-wrap', fontSize)}>{children}</p>
+      <div
+        data-testid="summary-markdown"
+        className={cn('markdown prose message-content w-full break-words', fontSize)}
+      >
+        {renderMarkdown({ content: text, variant: 'full', isLatestMessage: false, codeExecution: false })}
+      </div>
     </div>
   );
 });
@@ -303,7 +309,7 @@ const Summary: NamedExoticComponent<SummaryProps> = memo(
             )}
           >
             <div className="relative overflow-hidden">
-              <SummaryContent meta={meta}>{text}</SummaryContent>
+              <SummaryContent meta={meta} text={text} />
               <FloatingSummaryBar
                 isVisible={isBarVisible && isExpanded}
                 onClick={handleClick}
