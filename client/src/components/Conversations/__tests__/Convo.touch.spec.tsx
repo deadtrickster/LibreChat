@@ -211,15 +211,16 @@ describe('Conversation row on touch', () => {
     expect(screen.queryByTestId('convo-options-trigger')).not.toBeInTheDocument();
   });
 
-  it('reserves trailing action width at rest with opacity-only hover reveal and no width/scale collapse', () => {
+  it('gives a resting row title the action slot and reveals the menu on hover or focus', () => {
     mockIsSmallScreen = false;
     mockHasCoarsePointer = false;
     renderRow();
 
     const row = screen.getByTestId('convo-item');
     const actionSlot = row.lastElementChild as HTMLElement;
-    expect(actionSlot.className).toContain('w-7');
-    expect(actionSlot.className).not.toContain('w-0');
+    expect(actionSlot.className).toContain('no-touch:w-0');
+    expect(actionSlot.className).toContain('no-touch:group-hover:w-7');
+    expect(actionSlot.className).toContain('no-touch:group-focus-within:w-7');
     expect(actionSlot.className).not.toContain('scale-x-0');
     expect(actionSlot.className).toContain('no-touch:opacity-0');
     expect(actionSlot.className).toContain('no-touch:group-hover:opacity-100');

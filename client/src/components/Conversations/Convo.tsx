@@ -358,16 +358,17 @@ function Conversation({
     isShiftHeld: isActiveConvo && !isGenerating ? isShiftHeld : false,
   };
 
-  /* Reserve the trailing action slot width at rest so hovering or focusing a row
-   * reveals controls via compositor opacity without shifting the title, unpin
-   * badge, or pull-request mark. Where any pointer is coarse, keep the slot
-   * visible and tappable without waiting for hover. */
+  /* Where any pointer is coarse, keep the slot visible and tappable without waiting for hover. */
   const shiftWide = !isPopoverActive && isActiveConvo && isShiftHeld && !isGenerating;
+  const alwaysVisibleAction = isGenerating || isPopoverActive || isActiveConvo || isSmallScreen;
   let actionWidthClassName = isSmallScreen ? 'w-10' : 'w-7';
   if (shiftWide) {
     actionWidthClassName = 'w-[3.75rem]';
+  } else if (!alwaysVisibleAction && !workspace) {
+    /* A resting row gives its title the slot: the menu takes its width on hover or focus. */
+    actionWidthClassName =
+      'w-7 no-touch:w-0 no-touch:group-focus-within:w-7 no-touch:group-hover:w-7';
   }
-  const alwaysVisibleAction = isGenerating || isPopoverActive || isActiveConvo || isSmallScreen;
   const actionTransitionClassName = workspace
     ? 'transition-none'
     : 'no-touch:transition-opacity no-touch:duration-150 no-touch:ease-out motion-reduce:transition-none';
