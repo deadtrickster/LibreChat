@@ -5,6 +5,9 @@ import { NAV_CLEARANCE } from '../rows';
  *  the column's cap plus twice that, less the 0.5rem scrollbar gutter. */
 const REACH_REM = 9;
 const SIZES: Record<string, number> = { '3xl': 48, '4xl': 56 };
+/** The list mark, only while the rail is drawn: escaped for a RegExp. */
+const RAIL_DRAWN = '[data-message-nav]:has(>[data-message-rail]:not([data-cramped]))';
+const DRAWN = RAIL_DRAWN.replace(/[[\]()]/g, '\\$&');
 
 /** The cap in rem that `getMessageRowWidthClass` gives a row kind at one breakpoint. */
 function cap(classes: string, breakpoint: 'md' | 'xl'): number {
@@ -24,9 +27,7 @@ function threshold(
 ): number {
   const lead = breakpoint === 'md' ? 'md:max-xl' : 'xl';
   const scope = marker == null ? '' : `_\\.${marker}`;
-  const pattern = new RegExp(
-    `^${lead}:in-\\[\\[data-message-nav\\]${scope}\\]:@max-\\[(\\d+)rem\\]:${utility}$`,
-  );
+  const pattern = new RegExp(`^${lead}:in-\\[${DRAWN}${scope}\\]:@max-\\[(\\d+)rem\\]:${utility}$`);
   const match = classes
     .split(' ')
     .map((value) => value.match(pattern))
@@ -62,8 +63,8 @@ describe('NAV_CLEARANCE', () => {
 
   it('clears full-width rows at every width from md up, since they have no cap', () => {
     expect(getMessageRowWidthClass({ fullWidth: true })).toContain('max-w-full');
-    expect(NAV_CLEARANCE.pad.split(' ')).toContain('md:in-[[data-message-nav]_.nav-full]:pe-17');
-    expect(NAV_CLEARANCE.edge.split(' ')).toContain('md:in-[[data-message-nav]_.nav-full]:me-17');
+    expect(NAV_CLEARANCE.pad.split(' ')).toContain(`md:in-[${RAIL_DRAWN}_.nav-full]:pe-17`);
+    expect(NAV_CLEARANCE.edge.split(' ')).toContain(`md:in-[${RAIL_DRAWN}_.nav-full]:me-17`);
   });
 
   it('gives pad and edge the same gate', () => {

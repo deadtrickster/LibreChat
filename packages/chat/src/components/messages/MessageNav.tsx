@@ -1882,6 +1882,7 @@ function MessageNav({
       ref={navRef}
       aria-label={localize('com_ui_message_nav')}
       aria-keyshortcuts="Shift+Alt+M"
+      data-message-rail=""
       data-cramped={cramped || undefined}
       className={cn(
         /* Centred in the band under the header (and the island's band) and over the transcript's

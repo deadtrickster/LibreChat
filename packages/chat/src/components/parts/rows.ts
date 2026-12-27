@@ -13,7 +13,8 @@ export const TOOL_ROW_CLASSES = 'relative my-2.5 flex h-5 shrink-0 items-center 
  * list, and its 68px box (4.25rem, set 0.5rem in from the list's edge) takes
  * every click there. `MessagesView` marks the list it lays a rail over with
  * `data-message-nav`, and a control at the end of a block keeps clear of the
- * box only where the box reaches it. `pad` moves the content of a row or box
+ * box only where the box reaches it and the rail is drawn: under three messages
+ * or on a short pane (`data-cramped`) there is no rail and nothing steps in. `pad` moves the content of a row or box
  * that ends in a control; `edge` moves a box, or a control pinned with
  * absolute positioning, on top of its own offset. Only controls move: the
  * text of a row and a user bubble stay at the column's end, level with the
@@ -32,18 +33,18 @@ export const TOOL_ROW_CLASSES = 'relative my-2.5 flex h-5 shrink-0 items-center 
  */
 export const NAV_CLEARANCE: { readonly pad: string; readonly edge: string } = {
   pad: [
-    'md:max-xl:in-[[data-message-nav]]:@max-[57rem]:pe-17',
-    'xl:in-[[data-message-nav]]:@max-[65rem]:pe-17',
-    'md:max-xl:in-[[data-message-nav]_.nav-lanes]:@max-[67rem]:pe-17',
-    'xl:in-[[data-message-nav]_.nav-lanes]:@max-[79rem]:pe-17',
-    'md:in-[[data-message-nav]_.nav-full]:pe-17',
+    'md:max-xl:in-[[data-message-nav]:has(>[data-message-rail]:not([data-cramped]))]:@max-[57rem]:pe-17',
+    'xl:in-[[data-message-nav]:has(>[data-message-rail]:not([data-cramped]))]:@max-[65rem]:pe-17',
+    'md:max-xl:in-[[data-message-nav]:has(>[data-message-rail]:not([data-cramped]))_.nav-lanes]:@max-[67rem]:pe-17',
+    'xl:in-[[data-message-nav]:has(>[data-message-rail]:not([data-cramped]))_.nav-lanes]:@max-[79rem]:pe-17',
+    'md:in-[[data-message-nav]:has(>[data-message-rail]:not([data-cramped]))_.nav-full]:pe-17',
   ].join(' '),
   edge: [
-    'md:max-xl:in-[[data-message-nav]]:@max-[57rem]:me-17',
-    'xl:in-[[data-message-nav]]:@max-[65rem]:me-17',
-    'md:max-xl:in-[[data-message-nav]_.nav-lanes]:@max-[67rem]:me-17',
-    'xl:in-[[data-message-nav]_.nav-lanes]:@max-[79rem]:me-17',
-    'md:in-[[data-message-nav]_.nav-full]:me-17',
+    'md:max-xl:in-[[data-message-nav]:has(>[data-message-rail]:not([data-cramped]))]:@max-[57rem]:me-17',
+    'xl:in-[[data-message-nav]:has(>[data-message-rail]:not([data-cramped]))]:@max-[65rem]:me-17',
+    'md:max-xl:in-[[data-message-nav]:has(>[data-message-rail]:not([data-cramped]))_.nav-lanes]:@max-[67rem]:me-17',
+    'xl:in-[[data-message-nav]:has(>[data-message-rail]:not([data-cramped]))_.nav-lanes]:@max-[79rem]:me-17',
+    'md:in-[[data-message-nav]:has(>[data-message-rail]:not([data-cramped]))_.nav-full]:me-17',
   ].join(' '),
 };
 
