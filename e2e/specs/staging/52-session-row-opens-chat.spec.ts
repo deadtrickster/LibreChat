@@ -119,10 +119,12 @@ test('a session with no chat yet starts one on its model', async ({ browser }) =
     await expect(page.getByTestId('text-input')).toBeVisible();
     await openPanel(page, viewport.width);
     await rowIn(page, FRESH_ROW.id).click();
+    /* A phone header names the session by its title; the box is in the tooltip and the menu. */
+    const named = viewport.width < 768 ? FRESH.split('@')[0] : FRESH;
     await expect(
       page.getByTestId('model-selector-button'),
       `${viewport.name}: the new chat is on the session`,
-    ).toContainText(FRESH);
+    ).toContainText(named);
     if (viewport.width <= 768) {
       await expect(page.getByTestId('letibot-sessions-panel')).toBeHidden();
     }
