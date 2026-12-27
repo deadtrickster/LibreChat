@@ -221,10 +221,30 @@ test('each wake turn is its own reply, its answer counted, and later wakes arriv
     await expect(bodies.nth(6).getByTestId('background-reply')).toHaveText(
       'Merged stack 11 and pushed it.',
     );
-    await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+    /* A chat left open on screen draws the next wake on its own: no focus, no reload. */
+    await seedHistory(mock, [
+      ...record,
+      {
+        seq: 14,
+        kind: 'user',
+        speaker: 'agent',
+        text: ROOM(7611, 'stack 11 deployed'),
+        ts: at(14),
+      },
+      { seq: 15, kind: 'assistant', text: 'Merged stack 11 and pushed it.', ts: at(15) },
+      {
+        seq: 16,
+        kind: 'user',
+        speaker: 'agent',
+        text: ROOM(7612, 'no action left'),
+        ts: at(16),
+      },
+      { seq: 17, kind: 'assistant', text: 'No action left.', ts: at(17) },
+    ]);
+    await expect(bodies).toHaveCount(8, { timeout: 30_000 });
     await page.reload();
-    await expect(bodies).toHaveCount(7, { timeout: 30_000 });
-    expect(await replies(alex, id)).toHaveLength(6);
+    await expect(bodies).toHaveCount(8, { timeout: 30_000 });
+    expect(await replies(alex, id)).toHaveLength(7);
 
     /* The next prompt follows the newest wake, not the turn the chat last streamed. */
     const last = (await replies(alex, id)).at(-1)?.messageId;
@@ -244,7 +264,7 @@ test('each wake turn is its own reply, its answer counted, and later wakes arriv
         const tag = `${viewport.width}x${viewport.height}-${theme}`;
         await bodies.nth(3).scrollIntoViewIfNeeded();
         await shot(page, testInfo, `wake-turns-folded-${tag}`);
-        for (const n of [3, 6]) {
+        for (const n of [3, 6, 7]) {
           await bodies.nth(n).getByTestId('background-summary').click();
         }
         await bodies.nth(6).scrollIntoViewIfNeeded();
