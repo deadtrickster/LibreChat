@@ -8,7 +8,6 @@ import { apiBaseUrl, request } from 'librechat-data-provider';
 import { useSetRecoilState, useResetRecoilState } from 'recoil';
 import { Code, PanelRight, PictureInPicture2, Play, RefreshCw, Share2, X } from 'lucide-react';
 import {
-  DIALOG_FRAME_CLASSES,
   DIALOG_SCRIM_CLASS,
   Radio,
   Button,
@@ -630,9 +629,12 @@ export default function Artifacts() {
             'bg-surface-primary text-text-primary flex w-full flex-col text-xl motion-reduce:transition-none',
             isMobile
               ? cn(
-                  DIALOG_FRAME_CLASSES,
-                  'fixed z-[100]',
-                  isFullscreen ? 'inset-0' : 'inset-x-0 bottom-0 overflow-hidden',
+                  /* Edge to edge: the dialog frame's inset and padding would box the artifact and
+                     take its width and height on a phone. */
+                  'fixed z-[100] shadow-lg',
+                  isFullscreen
+                    ? 'inset-0 rounded-none'
+                    : 'rounded-t-theme-surface inset-x-0 bottom-0 overflow-hidden',
                   isVisible && !isClosing
                     ? 'translate-y-0 opacity-100'
                     : 'translate-y-full opacity-0',
