@@ -41,7 +41,8 @@ export default function ProjectCrumb({ name, iconOnly }: { name: string; iconOnl
       data-testid="letibot-crumb-project"
       data-icon-only={iconOnly || undefined}
       className={cn(
-        'letibot-ident text-text-secondary hover:bg-surface-hover hover:text-text-primary rounded-theme-control focus-visible:ring-text-primary flex h-9 min-w-9 items-center justify-center gap-1.5 text-sm outline-hidden focus-visible:ring-2 max-lg:h-10 max-lg:min-w-10 [@media(pointer:coarse)]:h-10 [@media(pointer:coarse)]:min-w-10',
+        /* `!`: a list link is styled by an unlayered `.dark li a` rule that outranks utilities. */
+        'letibot-ident text-text-secondary! hover:text-text-primary! hover:bg-surface-hover rounded-theme-control focus-visible:ring-text-primary flex h-9 min-w-9 items-center justify-center gap-1.5 text-sm font-medium no-underline outline-hidden focus-visible:ring-2 max-lg:h-10 max-lg:min-w-10 [@media(pointer:coarse)]:h-10 [@media(pointer:coarse)]:min-w-10',
         iconOnly ? 'px-0' : 'max-w-full px-2',
       )}
     >

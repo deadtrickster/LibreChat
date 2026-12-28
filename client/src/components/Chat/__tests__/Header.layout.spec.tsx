@@ -184,7 +184,7 @@ describe('header at a narrow pane', () => {
     expect(screen.getByTestId('header-conversation-title')).toHaveClass('flex-1');
   });
 
-  it("gives a letibot session's chips the spare width on a wide pane and bounds the title", () => {
+  it("gives a letibot session's chips their natural width on a wide pane and bounds the title", () => {
     mockHeaderWidth.current = 900;
     mockConversation.current = {
       ...mockConversation.current,
@@ -193,7 +193,8 @@ describe('header at a narrow pane', () => {
     };
     try {
       renderHeader();
-      expect(screen.getByTestId('header-session-chips')).toHaveClass('flex-[1_1_0%]');
+      /* The chips ask for their natural width and fold from there; the figures take the rest. */
+      expect(screen.getByTestId('header-session-chips')).toHaveClass('flex-[0_1_auto]');
       const title = screen.getByTestId('header-conversation-title');
       expect(title).toHaveClass('flex-none', 'max-w-[12rem]');
       expect(title).not.toHaveClass('flex-1');
@@ -217,6 +218,11 @@ describe('header at a narrow pane', () => {
       expect(screen.getByTestId('status-facts')).toHaveClass('flex-[1_1_0%]');
       expect(screen.getByTestId('header-model-selector')).toHaveClass('min-w-0', 'shrink');
       expect(screen.getByTestId('model-selector')).toHaveAttribute('data-crumb-icon', 'false');
+      expect(screen.getByTestId('status-facts')).toHaveClass('min-w-[5.5rem]');
+      /* The title gives way first, as the TUI's does: the figures keep the row. */
+      const title = screen.getByTestId('header-conversation-title');
+      expect(title).toHaveClass('min-w-0', 'truncate', 'flex-[0_1000_auto]');
+      expect(title).not.toHaveClass('min-w-[4.5rem]');
       tablet.unmount();
 
       mockHeaderWidth.current = 375;

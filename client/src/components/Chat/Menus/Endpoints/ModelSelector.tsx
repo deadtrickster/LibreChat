@@ -237,7 +237,8 @@ function ModelSelectorContent({ crumbIcon = false }: { crumbIcon?: boolean }) {
           className="flex max-w-full min-w-0 items-center"
         >
           <ol className="flex max-w-full min-w-0 items-center gap-0.5">
-            <li className="flex min-w-0 shrink-[1000] items-center">
+            {/* No `min-w-0`: the crumb's own 40px floor holds, so it never slides under the handle. */}
+            <li className="flex shrink-[1000] items-center">
               <ProjectCrumb name={project} iconOnly={crumbIcon} />
             </li>
             <li aria-hidden="true" className="text-text-tertiary shrink-0 px-0.5 text-sm">

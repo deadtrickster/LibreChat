@@ -208,6 +208,7 @@ function Header({
           <ConversationTitle
             conversationId={routeConversationId}
             twoLines={compact}
+            yields={isLetibotSession && compact}
             className={isLetibotSession && !compact ? SESSION_TITLE : undefined}
           />
         )}
@@ -218,7 +219,7 @@ function Header({
             endpoint={conversation?.endpoint}
             model={conversation?.model}
             hideModel={!compact}
-            className="flex-[1_1_0%]"
+            className={cn('flex-[1_1_0%]', compact ? 'min-w-[5.5rem]' : 'min-w-[9rem]')}
           />
         )}
         {/* What the letibot session actually runs. Its own control, because LibreChat's model
@@ -228,7 +229,7 @@ function Header({
             data-testid="header-session-chips"
             className={cn(
               'flex min-w-0 items-center gap-2',
-              isLetibotSession && !compact ? 'flex-[1_1_0%]' : 'shrink-0',
+              isLetibotSession && !compact ? 'flex-[0_1_auto]' : 'shrink-0',
             )}
           >
             <LetibotSessionChips

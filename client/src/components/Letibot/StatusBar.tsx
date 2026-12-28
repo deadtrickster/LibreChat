@@ -44,6 +44,12 @@ export function letibotNoticeLine(notice: unknown): string {
   return typeof row?.text === 'string' ? row.text.trim() : '';
 }
 
+/** A phone drops the provider's path prefix (`deepseek41/`): it names the door, not the model. */
+function shortLlm(label: string): string {
+  const tail = label.slice(label.lastIndexOf('/') + 1).trim();
+  return tail === '' ? label : tail;
+}
+
 /** A turn's wall time as the TUI header writes it: `12.3s`, then `2m05s`. */
 export function formatTurnTime(ms: number): string {
   const seconds = ms / 1000;
@@ -180,23 +186,25 @@ export default function LetibotStatusBar({
             title={data.llm}
             className="text-text-primary min-w-0 truncate font-medium"
           >
-            {data.llm}
+            {isSmallScreen ? shortLlm(data.llm) : data.llm}
           </span>
         )}
       </span>
+      {/* Each separator goes with its fact, so a deleted fact takes its dot with it. */}
       {tail.map((fact, i) => (
-        <span
-          key={fact.key}
-          data-testid={`letibot-status-${fact.key}`}
-          title={fact.title}
-          className={cn('shrink-0 whitespace-nowrap tabular-nums', fact.className)}
-        >
+        <span key={fact.key} className="shrink-0 whitespace-nowrap">
           {(i > 0 || !hideModel) && (
             <span aria-hidden="true" className="text-text-tertiary me-1.5">
               ·
             </span>
           )}
-          {fact.text}
+          <span
+            data-testid={`letibot-status-${fact.key}`}
+            title={fact.title}
+            className={cn('tabular-nums', fact.className)}
+          >
+            {fact.text}
+          </span>
         </span>
       ))}
     </div>

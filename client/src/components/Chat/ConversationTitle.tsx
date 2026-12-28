@@ -34,6 +34,7 @@ export function titleRepeatsSession(
 export default function ConversationTitle({
   conversationId,
   twoLines = false,
+  yields = false,
   className,
 }: {
   conversationId: string;
@@ -41,6 +42,8 @@ export default function ConversationTitle({
   twoLines?: boolean;
   /** Replaces the default share of the row: a letibot session gives the spare width to its chips. */
   className?: string;
+  /** Gives way first, down to nothing: a narrow letibot header keeps the session's figures. */
+  yields?: boolean;
 }) {
   const { conversation } = useChatContext();
   const { data: cached } = useGetConvoIdQuery(conversationId, { enabled: false });
@@ -70,9 +73,9 @@ export default function ConversationTitle({
       className={cn(
         'letibot-ident text-text-primary min-w-0 pe-2 text-sm font-medium',
         className ?? 'flex-1',
-        twoLines
-          ? 'line-clamp-2 min-w-[4.5rem] leading-tight break-words'
-          : 'min-w-[7.5rem] truncate',
+        yields && 'min-w-0 flex-[0_1000_auto] truncate',
+        !yields && twoLines && 'line-clamp-2 min-w-[4.5rem] leading-tight break-words',
+        !yields && !twoLines && 'min-w-[7.5rem] truncate',
       )}
     >
       {title}

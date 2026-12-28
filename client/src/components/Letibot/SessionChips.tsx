@@ -33,7 +33,7 @@ import type {
   LetibotPrioritySet,
 } from 'librechat-data-provider';
 import type { ButtonProps } from '@librechat/client';
-import type { ReactNode } from 'react';
+import type { CSSProperties, ReactNode } from 'react';
 import type { MenuItemProps } from '~/common';
 import type { TranslationKeys } from '~/hooks';
 import {
@@ -746,6 +746,8 @@ function useChipFit(count: number) {
   const row = useRef<HTMLDivElement>(null);
   const ghost = useRef<HTMLDivElement>(null);
   const [fit, setFit] = useState(count);
+  /* Every chip side by side: the row asks the header for this much and gives it back as it folds. */
+  const [natural, setNatural] = useState(0);
 
   useLayoutEffect(() => {
     const rowNode = row.current;
@@ -760,6 +762,8 @@ function useChipFit(count: number) {
       const gap = parseFloat(getComputedStyle(rowNode).columnGap) || CHIP_GAP;
       const next = fitChips(widths, Math.floor(rowNode.getBoundingClientRect().width), gap, more);
       setFit((prev) => (prev === next ? prev : next));
+      const all = widths.reduce((sum, w) => sum + w, 0) + gap * Math.max(0, widths.length - 1);
+      setNatural((prev) => (prev === all ? prev : all));
     };
     measure();
     if (typeof ResizeObserver === 'undefined') {
@@ -771,7 +775,7 @@ function useChipFit(count: number) {
     return () => observer.disconnect();
   }, [count]);
 
-  return { row, ghost, fit };
+  return { row, ghost, fit, natural };
 }
 
 function SessionChips({
@@ -806,7 +810,7 @@ function SessionChips({
   const moreMenuId = useId();
   const [openMenu, setOpenMenu] = useState<'model' | 'mode' | 'priority' | 'more' | null>(null);
   const [sheetOpen, setSheetOpen] = useState(false);
-  const { row, ghost, fit } = useChipFit(CHIP_ORDER.length);
+  const { row, ghost, fit, natural } = useChipFit(CHIP_ORDER.length);
 
   const modelWord = localize('com_ui_model');
   const modeWord = localize('com_ui_mode');
@@ -917,7 +921,8 @@ function SessionChips({
       ref={row}
       data-testid="letibot-chip-row"
       data-fit={fit}
-      className="relative flex min-w-0 flex-1 items-center gap-2 overflow-x-clip"
+      style={natural > 0 ? ({ '--chip-natural': `${natural}px` } as CSSProperties) : undefined}
+      className="relative flex min-w-0 shrink grow-0 basis-(--chip-natural) items-center gap-2 overflow-x-clip"
     >
       {/* The measuring copy: every chip at its natural width, never seen and never focused. */}
       <div
