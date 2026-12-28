@@ -228,7 +228,8 @@ export default function MessagesView({
             scroll anchoring reacting to the same insertions would double-correct. */}
         <div
           className={cn(
-            'h-full w-full scrollbar-gutter-stable overflow-y-auto',
+            /* `scroll-pb-6`: a block brought into view stops above the edge fade below. */
+            'h-full w-full scrollbar-gutter-stable scroll-pb-6 overflow-y-auto',
             mountWindow != null && '[overflow-anchor:none]',
           )}
           onScroll={debouncedHandleScroll}
@@ -291,6 +292,14 @@ export default function MessagesView({
             <div id="messages-end" className="group h-0 w-full shrink-0" ref={messagesEndRef} />
           </div>
         </div>
+
+        {/* The column fades out where it meets the bottom stack, so a line cut mid-scroll does not
+            read as hidden under the notice; the scrollbar's band stays clear. */}
+        <div
+          aria-hidden="true"
+          data-testid="messages-bottom-fade"
+          className="from-surface-canvas pointer-events-none absolute start-0 end-[var(--message-scrollbar-gutter,0px)] bottom-0 h-6 bg-linear-to-t to-transparent"
+        />
 
         {renderScrollButton?.({
           conversationId: overlayConversationId,
