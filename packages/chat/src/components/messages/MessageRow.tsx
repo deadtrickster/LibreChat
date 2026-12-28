@@ -44,12 +44,12 @@ type MessageRowProps = {
   className?: string;
 };
 
-/** `mb-1` keeps the name off its own first line of body text. Static per side:
- *  every agent row in a thread renders one, so it is never merged at runtime. */
+/** `mb-0.5` keeps the name off its own first line of body text; the row is as tall as the avatar.
+ *  Static per side: every agent row in a thread renders one, so it is never merged at runtime. */
 const authorHeaderClasses = {
   start:
-    'text-text-primary mb-1 flex min-h-7 w-full items-center gap-2 text-sm font-semibold select-none',
-  end: 'text-text-primary mb-1 flex min-h-7 items-center justify-end gap-2 text-sm font-semibold select-none',
+    'text-text-primary mb-0.5 flex min-h-6 w-full items-center gap-2 text-sm font-semibold select-none',
+  end: 'text-text-primary mb-0.5 flex min-h-6 items-center justify-end gap-2 text-sm font-semibold select-none',
 } as const;
 
 /** The author line every visible-author turn shares, so an agent's turn and an
@@ -228,7 +228,9 @@ export default function MessageRow({
               {children}
             </div>
           )}
-          <div className={cn('w-full', isUserSide && 'flex justify-end')}>{footer}</div>
+          {footer != null && (
+            <div className={cn('w-full', isUserSide && 'flex justify-end')}>{footer}</div>
+          )}
         </div>
       </div>
     </div>

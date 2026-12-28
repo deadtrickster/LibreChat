@@ -93,7 +93,7 @@ function MessageParts(props: TMessageProps): ReactElement | null {
       onWheel={handleScroll}
       onTouchMove={handleScroll}
     >
-      <div className="m-auto justify-center px-4 py-3 sm:px-0">
+      <div className="m-auto justify-center px-4 py-1.5 sm:px-0">
         <ContentRow
           message={message}
           conversation={conversation ?? null}

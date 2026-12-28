@@ -62,6 +62,8 @@ export type ContentRowProps = {
   body?: ReactNode;
   /** A message-level outcome drawn after the content. */
   notice?: ReactNode;
+  /** Notices or a folded background run: no footer, so no action row under them. */
+  quiet?: boolean;
 };
 
 /** A letibot session's turn runs long quiet tool loops and says its own stalls in notices. */
@@ -126,6 +128,7 @@ export default function ContentRow({
   createdAt,
   body,
   notice,
+  quiet = false,
 }: ContentRowProps): ReactNode {
   const localize = useLocalize();
   const host = useMessagePartsHost();
@@ -171,27 +174,29 @@ export default function ContentRow({
       fullWidth={fullWidth}
       isEditing={edit}
       footer={
-        <MessageFooter
-          index={index}
-          isSubmitting={isSubmitting}
-          isLatestMessage={isLatestMessage}
-          isCreatedByUser={message.isCreatedByUser}
-          isUserSide={isCreatedByUser}
-          siblingIdx={siblingIdx}
-          siblingCount={siblingCount}
-          setSiblingIdx={setSiblingIdx}
-          toolbar={toolbar}
-          progress={
-            isSubmitting && isLatestMessage && !isRemoteSession(message, conversation)
-              ? streamProgress(message)
-              : undefined
-          }
-          status={
-            isSubmitting && isLatestMessage && !isCreatedByUser && !edit
-              ? host.renderStreamStatus?.({ index, content: message.content ?? [] })
-              : undefined
-          }
-        />
+        quiet && !(isSubmitting && isLatestMessage) ? null : (
+          <MessageFooter
+            index={index}
+            isSubmitting={isSubmitting}
+            isLatestMessage={isLatestMessage}
+            isCreatedByUser={message.isCreatedByUser}
+            isUserSide={isCreatedByUser}
+            siblingIdx={siblingIdx}
+            siblingCount={siblingCount}
+            setSiblingIdx={setSiblingIdx}
+            toolbar={toolbar}
+            progress={
+              isSubmitting && isLatestMessage && !isRemoteSession(message, conversation)
+                ? streamProgress(message)
+                : undefined
+            }
+            status={
+              isSubmitting && isLatestMessage && !isCreatedByUser && !edit
+                ? host.renderStreamStatus?.({ index, content: message.content ?? [] })
+                : undefined
+            }
+          />
+        )
       }
     >
       <AuthorContext.Provider value={author}>

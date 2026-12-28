@@ -119,7 +119,7 @@ export default function PendingTurn({
       className="text-text-primary w-full border-0 bg-transparent"
       data-testid="pending-turn"
     >
-      <div className="m-auto justify-center px-4 py-3 sm:px-0">
+      <div className="m-auto justify-center px-4 py-1.5 sm:px-0">
         <MessageRow
           message={message}
           icon={icon}

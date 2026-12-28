@@ -1,6 +1,6 @@
 import { cn } from '@librechat/client';
 import type { ReactNode } from 'react';
-import { revealOnRowHoverClasses, messageFooterClasses } from './styles';
+import { floatingFooterClasses, revealOnRowHoverClasses, messageFooterClasses } from './styles';
 import type { StreamProgress } from './Elapsed';
 import Elapsed, { shouldShowElapsed } from './Elapsed';
 import SiblingSwitch from './SiblingSwitch';
@@ -43,8 +43,17 @@ export default function MessageFooter({
   progress,
   status,
 }: MessageFooterProps): ReactNode {
+  /* An earlier row's actions only show on hover: on a pointer screen they float under the row
+     instead of holding an empty band between turns. Sibling arrows stay in place: always drawn. */
+  const floating = !isLatestMessage && (siblingCount ?? 1) <= 1;
   return (
-    <SubRow classes={cn(messageFooterClasses, isUserSide && 'justify-end')}>
+    <SubRow
+      classes={cn(
+        messageFooterClasses,
+        isUserSide && 'justify-end',
+        floating && floatingFooterClasses,
+      )}
+    >
       {/* The reading holds the column start: it takes over the slot the streaming
           dot vacates, so the retry navigation beside it, whose width the footer
           reserves whether or not hover has revealed it, must never push the

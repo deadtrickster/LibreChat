@@ -38,7 +38,7 @@ function MessageContent(props: TMessageProps): ReactElement | null {
 
   return (
     <MessageContainer handleScroll={handleScroll}>
-      <div className="m-auto justify-center px-4 py-3 sm:px-0">
+      <div className="m-auto justify-center px-4 py-1.5 sm:px-0">
         <ContentRender
           {...props}
           chatContext={chatContext}

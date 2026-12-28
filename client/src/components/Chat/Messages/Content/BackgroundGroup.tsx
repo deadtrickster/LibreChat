@@ -53,7 +53,7 @@ export default function BackgroundGroup({
   return (
     <div
       className={cn(
-        'not-prose text-text-secondary my-1.5 w-full min-w-0 text-xs',
+        'not-prose text-text-secondary my-1.5 w-full min-w-0 text-xs last:mb-0',
         after === 'prose' && 'mt-0',
         after === 'note' && 'mt-1',
       )}

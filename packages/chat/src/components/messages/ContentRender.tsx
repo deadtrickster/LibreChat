@@ -15,6 +15,7 @@ import useMessageActions from './useMessageActions';
 import useAttachments from './useAttachments';
 import HoverButtons from './HoverButtons';
 import ContentRow from './ContentRow';
+import { isQuietTurn } from './quiet';
 
 /**
  * The one header every assistant message hands its parts. It reads the author from
@@ -164,9 +165,12 @@ const ContentRender: NamedExoticComponent<ContentRenderProps> = memo(function Co
     notice = host.renderUnanswered?.({ message: msg });
   }
 
+  const quiet = !edit && notice == null && isQuietTurn(msg);
+
   return (
     <ContentRow
       message={msg}
+      quiet={quiet}
       conversation={conversation ?? null}
       index={index}
       label={messageLabel ?? ''}
@@ -188,21 +192,23 @@ const ContentRender: NamedExoticComponent<ContentRenderProps> = memo(function Co
       hasParallelContent={hasParallelContent}
       fullWidth={maximizeChatSpace}
       toolbar={
-        <HoverButtons
-          index={index}
-          message={msg}
-          isEditing={edit}
-          enterEdit={enterEdit}
-          conversation={conversation ?? null}
-          regenerate={handleRegenerateMessage}
-          copyToClipboard={copyToClipboard}
-          getCanCopy={getCanCopy}
-          handleContinue={handleContinue}
-          latestMessageId={latestMessageId}
-          getLatestMessageId={getLatestMessageId}
-          handleFeedback={handleFeedback}
-          isLast={isLast}
-        />
+        quiet ? null : (
+          <HoverButtons
+            index={index}
+            message={msg}
+            isEditing={edit}
+            enterEdit={enterEdit}
+            conversation={conversation ?? null}
+            regenerate={handleRegenerateMessage}
+            copyToClipboard={copyToClipboard}
+            getCanCopy={getCanCopy}
+            handleContinue={handleContinue}
+            latestMessageId={latestMessageId}
+            getLatestMessageId={getLatestMessageId}
+            handleFeedback={handleFeedback}
+            isLast={isLast}
+          />
+        )
       }
       authorHeader={RESUME_AUTHOR_HEADER}
       createdAt={msg.createdAt ?? msg.clientTimestamp}
