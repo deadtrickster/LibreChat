@@ -16,6 +16,7 @@ import type {
   LetibotProgressPhase,
   LetibotSessionState,
   LetibotStatusResponse,
+  LetibotLastTurn,
 } from 'librechat-data-provider';
 import type { HeadAnswer as LetibotHeadAnswer, LetibotHeadDeps, LetibotHeadFailure } from './head';
 import type { LetibotCardsRequest } from './cards';
@@ -237,7 +238,25 @@ export function parseLetibotStatus(data: unknown): LetibotStatusResponse {
     turn_id: present(row.turn_id) ? row.turn_id.trim() : null,
     priority: parseLetibotPriority(row.priority),
     progress: parseLetibotProgress(row.progress),
+    last_turn: parseLetibotLastTurn(row.last_turn),
   };
+}
+
+/** The `last_turn` row, or null when head-api sends none or none of its figures is a number. */
+export function parseLetibotLastTurn(value: unknown): LetibotLastTurn | null {
+  const row = rowOf(value);
+  const figure = (v: unknown) => {
+    const n = count(v);
+    return n != null && n >= 0 ? n : null;
+  };
+  const turn: LetibotLastTurn = {
+    tok_per_s: figure(row.tok_per_s),
+    duration_ms: figure(row.duration_ms),
+    out_tokens: figure(row.out_tokens),
+  };
+  return turn.tok_per_s == null && turn.duration_ms == null && turn.out_tokens == null
+    ? null
+    : turn;
 }
 
 const PROGRESS_PHASES: readonly LetibotProgressPhase[] = [

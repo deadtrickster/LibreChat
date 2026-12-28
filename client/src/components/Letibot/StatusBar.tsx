@@ -1,19 +1,19 @@
 import { useAtomValue } from 'jotai';
-import { Progress, cn } from '@librechat/client';
+import { cn } from '@librechat/client';
 import {
   LETIBOT_ENDPOINT,
   formatLetibotTokens,
   letibotCachedPct,
   letibotCtxShare,
 } from 'librechat-data-provider';
-import type { LetibotNotice, LetibotSessionState } from 'librechat-data-provider';
+import type { LetibotLastTurn, LetibotNotice, LetibotSessionState } from 'librechat-data-provider';
 import type { TranslationKeys } from '~/hooks';
 import { useLetibotStatusQuery } from '~/data-provider/Letibot/session';
 import useDrawerViewport from '~/hooks/Nav/useDrawerViewport';
 import { useLocalize } from '~/hooks';
 import { letibotPinnedNoticeAtom } from './state';
 
-/** The share of the window at which the bar turns amber, then red. The last few percent is where a
+/** The share of the window at which the context turns amber, then red. The last few percent is where a
  *  turn stops fitting, so the colour warns about the next message rather than the last one. */
 export const LETIBOT_CTX_AMBER_SHARE = 80;
 export const LETIBOT_CTX_RED_SHARE = 95;
@@ -44,31 +44,66 @@ export function letibotNoticeLine(notice: unknown): string {
   return typeof row?.text === 'string' ? row.text.trim() : '';
 }
 
+/** A turn's wall time as the TUI header writes it: `12.3s`, then `2m05s`. */
+export function formatTurnTime(ms: number): string {
+  const seconds = ms / 1000;
+  if (seconds < 60) {
+    return `${seconds.toFixed(1)}s`;
+  }
+  const whole = Math.round(seconds);
+  return `${Math.floor(whole / 60)}m${String(whole % 60).padStart(2, '0')}s`;
+}
+
+/** The last turn's tail facts, in the order they give way: the last one goes first. */
+export function lastTurnFacts(
+  turn: LetibotLastTurn | null | undefined,
+  localize: ReturnType<typeof useLocalize>,
+): { key: string; text: string }[] {
+  if (turn == null) {
+    return [];
+  }
+  const out: { key: string; text: string }[] = [];
+  if (turn.tok_per_s != null) {
+    out.push({
+      key: 'rate',
+      text: localize('com_ui_letibot_tok_s', { rate: Math.round(turn.tok_per_s) }),
+    });
+  }
+  if (turn.duration_ms != null) {
+    out.push({ key: 'time', text: formatTurnTime(turn.duration_ms) });
+  }
+  const tokens = formatLetibotTokens(turn.out_tokens);
+  if (tokens !== '') {
+    out.push({ key: 'out', text: localize('com_ui_letibot_out', { tokens }) });
+  }
+  return out;
+}
+
 /**
- * What the session is doing and how full its context is, pinned above the prompt. It is the one
- * place the user sees the run without opening the session: a turn that starts while the window is
- * nearly full is a turn that loses the top of the conversation.
- *
- * A caption line, not a third bar: the card pill above it and the composer below are the boxes.
- * Every piece names its own colour token. The bar sits in the composer's dock, which is not a text
- * context the header's ink reaches, so a span that inherits one reads as dark ink on a dark bar.
+ * The header's session facts, after the TUI's header: model · ctx/window · % cached · the last
+ * turn's tok/s · wall time · out. The row has one fixed line and wraps into a clipped second one,
+ * so a fact that does not fit is deleted whole from the tail, and the model goes last.
  */
 export default function LetibotStatusBar({
   endpoint,
   model,
   active = true,
+  hideModel = false,
+  className,
 }: {
   endpoint?: string | null;
   model?: string | null;
-  /** Set false where the composer is not on screen, so a hidden chat stops polling. */
+  /** Set false where the chat is not on screen, so a hidden chat stops polling. */
   active?: boolean;
+  /** The wide header names the model on its own chip. */
+  hideModel?: boolean;
+  className?: string;
 }) {
   const localize = useLocalize();
   const isSmallScreen = useDrawerViewport();
   const enabled = active && endpoint === LETIBOT_ENDPOINT && model != null && model !== '';
   const status = useLetibotStatusQuery(endpoint ?? '', model ?? '', enabled);
   const data = status.data;
-  const pinned = useAtomValue(letibotPinnedNoticeAtom);
 
   if (!enabled || data == null) {
     return null;
@@ -84,9 +119,8 @@ export default function LetibotStatusBar({
   } else if (share != null && share >= LETIBOT_CTX_AMBER_SHARE) {
     variant = 'warning';
   }
-  /* A phone has one line and no room for the unit; a desktop reads the window out in full.
-   * Zero on both counts is head-api for "never measured", and `0 / 0 ctx` would read as an empty
-   * conversation rather than an unmeasured one, so nothing is said. */
+  /* A phone has no room for the unit. Zero on both counts is head-api for "never measured", and
+   * `0 / 0 ctx` would read as an empty conversation rather than an unmeasured one. */
   const measured = data.ctx.window > 0 || data.ctx.resident > 0;
   let context = '';
   if (measured && used !== '') {
@@ -98,64 +132,109 @@ export default function LetibotStatusBar({
       context = `${used} / ${total} ${localize('com_ui_letibot_ctx')}`;
     }
   }
-  /* The pinned notice above already says it; the bar repeats a notice only once that one is gone. */
-  const line = letibotNoticeLine(data.notice);
-  const notice = line === pinned ? '' : line;
+  const tail: { key: string; text: string; className?: string; title?: string }[] = [];
+  if (context !== '') {
+    tail.push({
+      key: 'context',
+      text: context,
+      title: share != null ? `${share}%` : undefined,
+      className: cn(
+        variant === 'error' && 'text-status-error',
+        variant === 'warning' && 'text-status-warning',
+      ),
+    });
+  }
+  if (cached != null) {
+    tail.push({
+      key: 'cached',
+      text: localize('com_ui_letibot_cached_value', { percent: cached }),
+      title: localize('com_ui_letibot_cached'),
+    });
+  }
+  for (const fact of lastTurnFacts(data.last_turn, localize)) {
+    tail.push({ ...fact, title: localize('com_ui_letibot_last_turn') });
+  }
 
   return (
     <div
       role="status"
       data-testid="letibot-status-bar"
+      data-variant={variant}
       aria-label={`${data.llm}: ${localize(stateLabel[data.state])}`}
-      className="letibot-ident text-text-primary mb-1 flex min-w-0 items-center gap-2 px-3 py-0.5 text-xs"
+      className={cn(
+        'letibot-ident text-text-secondary flex h-6 min-w-0 flex-wrap items-center gap-x-1.5 overflow-hidden text-xs leading-6 font-normal',
+        className,
+      )}
     >
-      <span
-        aria-hidden="true"
-        data-testid="letibot-state-dot"
-        className={cn('size-2 shrink-0 rounded-full', stateDot[data.state])}
-      />
-      {/* The name of the model is the one fact worth reading on any bar: it carries its own ink. */}
-      <span data-testid="letibot-status-llm" className="text-text-primary truncate font-medium">
-        {data.llm}
-      </span>
-      {context !== '' && (
+      {/* The dot and the model are one item: the first item of a wrapping row never wraps away,
+          it shrinks, so the model is cut last and never alone on a hidden line. */}
+      <span className="flex max-w-full min-w-0 items-center gap-1.5">
         <span
-          data-testid="letibot-status-context"
-          className={cn(
-            'text-text-secondary shrink-0 tabular-nums',
-            variant === 'error' && 'text-status-error',
-            variant === 'warning' && 'text-status-warning',
-          )}
-        >
-          {context}
-        </span>
-      )}
-      {cached != null && !isSmallScreen && (
-        <span
-          data-testid="letibot-status-cached"
-          title={localize('com_ui_letibot_cached')}
-          className="text-text-secondary shrink-0 tabular-nums"
-        >
-          {localize('com_ui_letibot_cached_value', { percent: cached })}
-        </span>
-      )}
-      {share != null && (
-        <Progress
-          data-testid="letibot-status-progress"
-          value={share}
-          variant={variant}
-          className="ms-auto h-1 w-16 shrink-0"
+          aria-hidden="true"
+          data-testid="letibot-state-dot"
+          className={cn('size-2 shrink-0 rounded-full', stateDot[data.state])}
         />
-      )}
-      {notice !== '' && (
+        {!hideModel && (
+          <span
+            data-testid="letibot-status-llm"
+            title={data.llm}
+            className="text-text-primary min-w-0 truncate font-medium"
+          >
+            {data.llm}
+          </span>
+        )}
+      </span>
+      {tail.map((fact, i) => (
         <span
-          data-testid="letibot-status-notice"
-          title={notice}
-          className="text-text-secondary min-w-0 flex-1 truncate"
+          key={fact.key}
+          data-testid={`letibot-status-${fact.key}`}
+          title={fact.title}
+          className={cn('shrink-0 whitespace-nowrap tabular-nums', fact.className)}
         >
-          {notice}
+          {(i > 0 || !hideModel) && (
+            <span aria-hidden="true" className="text-text-tertiary me-1.5">
+              ·
+            </span>
+          )}
+          {fact.text}
         </span>
-      )}
+      ))}
+    </div>
+  );
+}
+
+/**
+ * A standing notice from head-api, above the prompt. The session's figures moved to the header;
+ * a notice is a sentence and keeps its own line, shown only while there is one to say.
+ */
+export function LetibotStatusNotice({
+  endpoint,
+  model,
+  active = true,
+}: {
+  endpoint?: string | null;
+  model?: string | null;
+  active?: boolean;
+}) {
+  const enabled = active && endpoint === LETIBOT_ENDPOINT && model != null && model !== '';
+  const status = useLetibotStatusQuery(endpoint ?? '', model ?? '', enabled);
+  const pinned = useAtomValue(letibotPinnedNoticeAtom);
+  if (!enabled || status.data == null) {
+    return null;
+  }
+  /* The pinned notice above already says it; this line repeats a notice only once that one is gone. */
+  const line = letibotNoticeLine(status.data.notice);
+  if (line === '' || line === pinned) {
+    return null;
+  }
+  return (
+    <div
+      role="status"
+      data-testid="letibot-status-notice"
+      title={line}
+      className="text-text-secondary mb-1 truncate px-3 py-0.5 text-xs"
+    >
+      {line}
     </div>
   );
 }

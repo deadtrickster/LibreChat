@@ -487,6 +487,16 @@ export type LetibotStatusResponse = {
   priority: LetibotPriority | null;
   /** What the running turn waits on right now, or null when head-api does not report it. */
   progress?: LetibotProgress | null;
+  /** The last finished turn's figures, or null when head-api does not report them. */
+  last_turn?: LetibotLastTurn | null;
+};
+
+/** The TUI header's tail: the last turn's output rate, wall time and output tokens. A figure
+ *  head-api did not send is null and is not drawn. */
+export type LetibotLastTurn = {
+  tok_per_s: number | null;
+  duration_ms: number | null;
+  out_tokens: number | null;
 };
 
 /** Where a running turn is: its prompt queued, waiting for a model seat, the model reading the

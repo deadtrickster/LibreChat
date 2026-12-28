@@ -63,7 +63,16 @@ jest.mock('../TemporaryChat', () => ({
 jest.mock('../Trace', () => ({ useTraceControl: () => ({ show: false }) }));
 jest.mock('../BackgroundTasks', () => ({ BackgroundTasksButton: () => null }));
 jest.mock('../PullRequest', () => ({ PullRequestChip: () => null }));
-jest.mock('../Menus/Endpoints/ModelSelector', () => () => <div data-testid="model-selector" />);
+jest.mock('../Menus/Endpoints/ModelSelector', () => (props: { crumbIcon?: boolean }) => (
+  <div data-testid="model-selector" data-crumb-icon={String(props.crumbIcon)} />
+));
+jest.mock('~/components/Letibot/StatusBar', () => (props: Record<string, unknown>) => (
+  <div
+    data-testid="status-facts"
+    data-hide-model={String(props.hideModel)}
+    className={String(props.className)}
+  />
+));
 jest.mock('../ExportAndShareMenu', () => () => <div data-testid="export-menu" />);
 jest.mock('../SubagentThreadLink', () => () => null);
 jest.mock('../Menus/BookmarkMenu', () => () => <div data-testid="bookmark-menu" />);
@@ -192,6 +201,43 @@ describe('header at a narrow pane', () => {
       delete mockConversation.current?.endpoint;
       delete mockConversation.current?.model;
     }
+  });
+
+  it("moves a letibot session's facts into the header row, beside the breadcrumb", () => {
+    mockConversation.current = {
+      ...mockConversation.current,
+      endpoint: 'letibot',
+      model: 'artifacts@box1',
+    };
+    try {
+      mockHeaderWidth.current = 768;
+      const tablet = renderHeader();
+      /* Compact: no chips, so the row names the model itself and takes the spare width. */
+      expect(screen.getByTestId('status-facts')).toHaveAttribute('data-hide-model', 'false');
+      expect(screen.getByTestId('status-facts')).toHaveClass('flex-[1_1_0%]');
+      expect(screen.getByTestId('header-model-selector')).toHaveClass('min-w-0', 'shrink');
+      expect(screen.getByTestId('model-selector')).toHaveAttribute('data-crumb-icon', 'false');
+      tablet.unmount();
+
+      mockHeaderWidth.current = 375;
+      const phone = renderHeader();
+      expect(screen.getByTestId('model-selector')).toHaveAttribute('data-crumb-icon', 'true');
+      phone.unmount();
+
+      mockHeaderWidth.current = 1440;
+      renderHeader();
+      /* Wide: the model chip names the model. */
+      expect(screen.getByTestId('status-facts')).toHaveAttribute('data-hide-model', 'true');
+    } finally {
+      delete mockConversation.current?.endpoint;
+      delete mockConversation.current?.model;
+    }
+  });
+
+  it('draws no session facts for a chat that is not a letibot session', () => {
+    mockHeaderWidth.current = 768;
+    renderHeader();
+    expect(screen.queryByTestId('status-facts')).toBeNull();
   });
 
   it('keeps the wide arrangement before the pane has been measured', () => {

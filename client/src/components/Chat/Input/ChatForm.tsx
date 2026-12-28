@@ -89,7 +89,7 @@ import useHasAccess from '~/hooks/Roles/useHasAccess';
 import useDictation from '~/hooks/Input/useDictation';
 import { useGetStartupConfig } from '~/data-provider';
 import { lazyWithRecovery } from '~/lib/assets/lazy';
-import LetibotStatusBar from '~/components/Letibot/StatusBar';
+import { LetibotStatusNotice } from '~/components/Letibot/StatusBar';
 import MessageColumn from '~/components/Letibot/MessageColumn';
 import OfflineNotice from './OfflineNotice';
 import { useLetibotFollow } from '~/hooks/Letibot/useLetibotFollow';
@@ -821,7 +821,7 @@ const ChatForm = memo(function ChatForm({
               </div>
             </MessageColumn>
             <MessageColumn>
-              <LetibotStatusBar endpoint={conversation?.endpoint} model={conversation?.model} />
+              <LetibotStatusNotice endpoint={conversation?.endpoint} model={conversation?.model} />
             </MessageColumn>
             <SelectionBar conversationId={conversationId} />
           </>

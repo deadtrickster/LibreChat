@@ -14,6 +14,7 @@ import {
 import { OpenSidebar, PresetsMenu, NewChat, HeaderMenu } from './Menus';
 import { TemporaryChat, TemporaryChatIndicator } from './TemporaryChat';
 import LetibotSessionChips from '~/components/Letibot/SessionChips';
+import LetibotStatusBar from '~/components/Letibot/StatusBar';
 import useDrawerViewport from '~/hooks/Nav/useDrawerViewport';
 import useElementWidth from '~/hooks/Generic/useElementWidth';
 import MembersStrip from '~/components/Social/MembersStrip';
@@ -68,7 +69,13 @@ const SELECTOR_WIDTH = {
   /* A new chat has no title beside it: the picker takes the row. */
   compactNew: 'min-w-0 flex-1',
   wide: 'max-w-[11rem] @4xl:max-w-[13rem] @5xl:max-w-[16rem] @7xl:max-w-xs',
+  /* A letibot breadcrumb shrinks instead of holding its width: the project crumb gives way first,
+     and the session facts after it keep the rest of the row. */
+  letibot: 'min-w-0 shrink max-w-[60%] @5xl:max-w-[26rem]',
 } as const;
+
+/** The header width under which the breadcrumb's project crumb is drawn as an icon. */
+export const CRUMB_ICON_WIDTH = 480;
 
 /** In a letibot session the chips take the row's spare width, and the title keeps a bounded share:
  *  what does not fit goes into the chips' more menu instead of every chip cut to a letter. */
@@ -162,6 +169,10 @@ function Header({
   if (compact) {
     selectorWidth = isNewChat ? SELECTOR_WIDTH.compactNew : SELECTOR_WIDTH.compact;
   }
+  if (isLetibotSession) {
+    selectorWidth = SELECTOR_WIDTH.letibot;
+  }
+  const crumbIcon = headerWidth > 0 && headerWidth < CRUMB_ICON_WIDTH * remScale;
 
   return (
     /* Opacity matters more than the fade it replaces: the transcript scrolls under this bar, and
@@ -190,7 +201,7 @@ function Header({
         )}
         {!readOnly && (
           <div data-testid="header-model-selector" className={cn('min-w-0', selectorWidth)}>
-            <ModelSelector startupConfig={startupConfig} />
+            <ModelSelector startupConfig={startupConfig} crumbIcon={crumbIcon} />
           </div>
         )}
         {!isNewChat && parentConversationId == null && routeConversationId && (
@@ -198,6 +209,16 @@ function Header({
             conversationId={routeConversationId}
             twoLines={compact}
             className={isLetibotSession && !compact ? SESSION_TITLE : undefined}
+          />
+        )}
+        {/* The TUI header's facts: model, context, cache, the last turn. They take the row's spare
+            width and give way from the tail; the wide header names the model on its chip. */}
+        {isLetibotSession && (
+          <LetibotStatusBar
+            endpoint={conversation?.endpoint}
+            model={conversation?.model}
+            hideModel={!compact}
+            className="flex-[1_1_0%]"
           />
         )}
         {/* What the letibot session actually runs. Its own control, because LibreChat's model

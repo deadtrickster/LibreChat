@@ -15,7 +15,8 @@ import {
   renderSearchResults,
   renderCustomGroups,
 } from './components';
-import { projectHandle, sessionTitle } from '~/data-provider/Letibot/projects';
+import { sessionTitle } from '~/data-provider/Letibot/projects';
+import ProjectCrumb from '~/components/Letibot/Projects/Crumb';
 import { ModelSelectorProvider, useModelSelectorContext } from './ModelSelectorContext';
 import { useShortcutAriaKey, useShortcutHint } from '~/hooks/useKeyboardShortcuts';
 import { ModelSelectorChatProvider, useModelSelectorChatContext } from './ModelSelectorChatContext';
@@ -27,6 +28,7 @@ import { isModelSelectorShown } from './shown';
 import DialogManager from './DialogManager';
 import LetibotSessionItems from './components/LetibotSessionItems';
 import { useLocalize } from '~/hooks';
+import { cn } from '~/utils';
 
 function activateSelectorCatalogs(open: boolean) {
   if (!open) return;
@@ -35,7 +37,7 @@ function activateSelectorCatalogs(open: boolean) {
   activateCatalog('assistants');
 }
 
-function ModelSelectorContent() {
+function ModelSelectorContent({ crumbIcon = false }: { crumbIcon?: boolean }) {
   const localize = useLocalize();
   const queryClient = useQueryClient();
   const modelSelectorAriaKey = useShortcutAriaKey('openModelSelector');
@@ -120,24 +122,23 @@ function ModelSelectorContent() {
      not a "Select a model" that turns into the model a moment later. */
   const { endpoint: chatEndpoint } = useModelSelectorChatContext();
   const loading = chatEndpoint == null && !selectedValues.endpoint && !selectedValues.modelSpec;
-  if (
-    letibotProjects != null &&
-    selectedValues.model &&
-    displayValue === selectedValues.model &&
-    selectedEndpoint === letibotProjects.endpoint
-  ) {
-    displayValue = projectHandle(displayValue, letibotProjects.byModel[displayValue]);
-  }
-  /* A phone header has room for the session title only: the project and box stay in the tooltip
-     and the menu. */
+  /* A letibot session in a project is drawn as a breadcrumb, `project › handle`: the project is a
+     crumb of its own and the handle stays the session's id, unchanged in requests and routes. */
+  const isLetibot = letibotProjects != null && selectedEndpoint === letibotProjects.endpoint;
+  const project =
+    isLetibot && selectedValues.model && displayValue === selectedValues.model
+      ? (letibotProjects.byModel[displayValue] ?? '').trim()
+      : '';
+  /* A phone header has room for the session title only: the box stays in the tooltip and the menu. */
   const narrow = useMediaQuery('(max-width: 767px)');
   const { conversationId: routeId } = useParams();
   /* A new chat's landing already shows the model's mark; a phone header has one already. */
   const hideIcon = narrow || routeId == null || routeId === 'new';
   const fullValue = displayValue;
-  if (narrow && letibotProjects != null && selectedEndpoint === letibotProjects.endpoint) {
+  if (narrow && isLetibot) {
     displayValue = sessionTitle(displayValue);
   }
+  const crumbs = project !== '';
 
   const trigger = (
     <TooltipAnchor
@@ -150,6 +151,7 @@ function ModelSelectorContent() {
           className="letibot-ident border-border-light bg-presentation text-text-primary hover:bg-surface-active-alt rounded-theme-control flex h-9 max-w-full items-center gap-2 border px-3 py-2 text-sm max-lg:h-10"
           aria-label={selectorLabel}
           aria-busy={loading || undefined}
+          aria-current={crumbs ? 'page' : undefined}
         >
           {/* One mark per screen: the chip's width goes to the model's name. */}
           {!hideIcon && selectedIcon && React.isValidElement(selectedIcon) && (
@@ -176,50 +178,77 @@ function ModelSelectorContent() {
     />
   );
 
+  const menu = (
+    <Menu
+      onOpenChange={(open) => {
+        activateSelectorCatalogs(open);
+        if (open) {
+          refreshModels();
+          /* A provider marked out can have come back since the last poll: the picker reads the
+           * endpoint config afresh when it opens, so a healed one is selectable at once. */
+          void queryClient.invalidateQueries([QueryKeys.endpoints]);
+        }
+      }}
+      values={selectedValues}
+      onValuesChange={(values: Record<string, any>) => {
+        setSelectedValues({
+          endpoint: values.endpoint || '',
+          model: values.model || '',
+          modelSpec: values.modelSpec || '',
+        });
+      }}
+      onSearch={(value) => setSearchValue(value)}
+      combobox={<input id="model-search" placeholder=" " />}
+      comboboxLabel={localize('com_endpoint_search_models')}
+      trigger={trigger}
+    >
+      {selectedEndpoint === LETIBOT_ENDPOINT && selectedValues.model ? (
+        <LetibotSessionItems session={crumbs ? `${project} › ${fullValue}` : fullValue} />
+      ) : null}
+      {searchResults ? (
+        renderSearchResults(searchResults, localize, searchValue)
+      ) : (
+        <>
+          {/* Render ungrouped modelSpecs (no group field) */}
+          {renderModelSpecs(
+            modelSpecs?.filter((spec) => !spec.group) || [],
+            selectedValues.modelSpec || '',
+          )}
+          {/* Render endpoints (will include grouped specs matching endpoint names) */}
+          {renderEndpoints(mappedEndpoints ?? [])}
+          {/* Render custom groups (specs with group field not matching any endpoint) */}
+          {renderCustomGroups(modelSpecs || [], mappedEndpoints ?? [])}
+        </>
+      )}
+    </Menu>
+  );
+
   return (
-    <div className="relative flex max-w-[60vw] min-w-0 flex-col items-center gap-2 sm:max-w-xs">
-      <Menu
-        onOpenChange={(open) => {
-          activateSelectorCatalogs(open);
-          if (open) {
-            refreshModels();
-            /* A provider marked out can have come back since the last poll: the picker reads the
-             * endpoint config afresh when it opens, so a healed one is selectable at once. */
-            void queryClient.invalidateQueries([QueryKeys.endpoints]);
-          }
-        }}
-        values={selectedValues}
-        onValuesChange={(values: Record<string, any>) => {
-          setSelectedValues({
-            endpoint: values.endpoint || '',
-            model: values.model || '',
-            modelSpec: values.modelSpec || '',
-          });
-        }}
-        onSearch={(value) => setSearchValue(value)}
-        combobox={<input id="model-search" placeholder=" " />}
-        comboboxLabel={localize('com_endpoint_search_models')}
-        trigger={trigger}
-      >
-        {selectedEndpoint === LETIBOT_ENDPOINT && selectedValues.model ? (
-          <LetibotSessionItems session={displayValue} />
-        ) : null}
-        {searchResults ? (
-          renderSearchResults(searchResults, localize, searchValue)
-        ) : (
-          <>
-            {/* Render ungrouped modelSpecs (no group field) */}
-            {renderModelSpecs(
-              modelSpecs?.filter((spec) => !spec.group) || [],
-              selectedValues.modelSpec || '',
-            )}
-            {/* Render endpoints (will include grouped specs matching endpoint names) */}
-            {renderEndpoints(mappedEndpoints ?? [])}
-            {/* Render custom groups (specs with group field not matching any endpoint) */}
-            {renderCustomGroups(modelSpecs || [], mappedEndpoints ?? [])}
-          </>
-        )}
-      </Menu>
+    <div
+      className={cn(
+        'relative flex min-w-0 flex-col items-center gap-2',
+        crumbs ? 'max-w-full' : 'max-w-[60vw] sm:max-w-xs',
+      )}
+    >
+      {crumbs ? (
+        <nav
+          aria-label={localize('com_ui_breadcrumb')}
+          data-testid="letibot-breadcrumb"
+          className="flex max-w-full min-w-0 items-center"
+        >
+          <ol className="flex max-w-full min-w-0 items-center gap-0.5">
+            <li className="flex min-w-0 shrink-[1000] items-center">
+              <ProjectCrumb name={project} iconOnly={crumbIcon} />
+            </li>
+            <li aria-hidden="true" className="text-text-tertiary shrink-0 px-0.5 text-sm">
+              ›
+            </li>
+            <li className="flex min-w-0 items-center">{menu}</li>
+          </ol>
+        </nav>
+      ) : (
+        menu
+      )}
       <DialogManager
         keyDialogOpen={keyDialogOpen}
         onOpenChange={onOpenChange}
@@ -230,7 +259,10 @@ function ModelSelectorContent() {
   );
 }
 
-export default function ModelSelector({ startupConfig }: ModelSelectorProps) {
+export default function ModelSelector({
+  startupConfig,
+  crumbIcon,
+}: ModelSelectorProps & { crumbIcon?: boolean }) {
   if (!isModelSelectorShown(startupConfig)) {
     return null;
   }
@@ -238,7 +270,7 @@ export default function ModelSelector({ startupConfig }: ModelSelectorProps) {
   return (
     <ModelSelectorChatProvider>
       <ModelSelectorProvider startupConfig={startupConfig}>
-        <ModelSelectorContent />
+        <ModelSelectorContent crumbIcon={crumbIcon} />
       </ModelSelectorProvider>
     </ModelSelectorChatProvider>
   );

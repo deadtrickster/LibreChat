@@ -1,4 +1,9 @@
-import { parseLetibotModels, parseLetibotProgress, parseLetibotStatus } from '../models';
+import {
+  parseLetibotLastTurn,
+  parseLetibotModels,
+  parseLetibotProgress,
+  parseLetibotStatus,
+} from '../models';
 
 describe('parseLetibotModels', () => {
   test('a retired door is dropped, a door that is down is kept and marked', () => {
@@ -107,5 +112,20 @@ describe('parseLetibotProgress', () => {
       name: 'bash',
       label: 'bash',
     });
+  });
+});
+
+describe('parseLetibotLastTurn', () => {
+  it('is null for a head-api that sends no row or no figure', () => {
+    expect(parseLetibotLastTurn(undefined)).toBeNull();
+    expect(parseLetibotLastTurn({ tok_per_s: 'fast' })).toBeNull();
+    expect(parseLetibotStatus({ state: 'idle' }).last_turn).toBeNull();
+  });
+
+  it('keeps the figures it was sent and nulls the rest', () => {
+    expect(
+      parseLetibotStatus({ last_turn: { tok_per_s: 45.2, duration_ms: 12300, out_tokens: -1 } })
+        .last_turn,
+    ).toEqual({ tok_per_s: 45.2, duration_ms: 12300, out_tokens: null });
   });
 });
