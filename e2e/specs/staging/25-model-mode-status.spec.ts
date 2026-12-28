@@ -204,7 +204,12 @@ test('the header chips and the status bar tell the truth about a letibot session
   await openChat(alex, id, true);
   await expect(page.getByTestId('letibot-status-context')).toHaveClass(/text-status-error/);
 
-  // (g) The consent card is answered only by an act on the card.
+  // (g) The consent card is answered only by an act on the card. A reload brings it back folded to
+  // its pill, as every card not raised by the prompt just sent; one tap opens it and answers nothing.
+  await expect(dock).toHaveAttribute('data-collapsed', 'true');
+  await unfoldDock(page);
+  await expect(dock).toHaveAttribute('data-req-id', CONSENT);
+  expect(await answersOf(mock)).toEqual([]);
   await page.getByTestId('card-choice-1').click();
   await expect
     .poll(async () => (await answersOf(mock)).length, {
