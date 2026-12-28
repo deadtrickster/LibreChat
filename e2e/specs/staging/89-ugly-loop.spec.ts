@@ -48,6 +48,8 @@ async function login(browser: Browser, viewport: { width: number; height: number
   await context.addInitScript(
     ({ nav, chosen }) => {
       try {
+        /* v0.9 keeps the sidebar under its own key; `navVisible` is the older name. */
+        localStorage.setItem('unifiedSidebarExpanded', nav);
         localStorage.setItem('navVisible', nav);
         localStorage.setItem('color-theme', chosen);
       } catch {
@@ -88,10 +90,48 @@ async function seedSurroundings(mock: APIRequestContext) {
   await mock.post('/_mock/head/seats', { data: BOARDS_SEED });
 }
 
-async function shoot(page: Page, name: string) {
+/** Says a shot is due before it is taken, so `check-shots.py` can tell a missing one. */
+function plan(name: string) {
   fs.mkdirSync(SHOTS, { recursive: true });
+  fs.appendFileSync(path.join(SHOTS, 'planned.txt'), `${name}\n`);
+}
+
+async function shoot(page: Page, name: string) {
+  plan(name);
   await page.waitForTimeout(400);
   await page.screenshot({ path: path.join(SHOTS, `${name}.png`) });
+}
+
+/** Scrolls the transcript, the element that actually scrolls, to `to` (a number, or the first
+ *  diff card's top); answers where it landed and how far it can go. */
+async function scrollTranscript(page: Page, to: number | 'diff') {
+  return page.evaluate((target) => {
+    const body = document.querySelector('[data-testid="message-body"]');
+    let el: HTMLElement | null = body as HTMLElement | null;
+    while (el) {
+      const { overflowY } = getComputedStyle(el);
+      if (
+        (overflowY === 'auto' || overflowY === 'scroll') &&
+        el.scrollHeight > el.clientHeight + 1
+      ) {
+        break;
+      }
+      el = el.parentElement;
+    }
+    if (el == null) {
+      return null;
+    }
+    if (target === 'diff') {
+      const diff = document.querySelector('[data-testid="file-diff"]');
+      if (diff == null) {
+        return null;
+      }
+      el.scrollTop += diff.getBoundingClientRect().top - el.getBoundingClientRect().top;
+    } else {
+      el.scrollTop = target;
+    }
+    return { top: Math.round(el.scrollTop), max: Math.round(el.scrollHeight - el.clientHeight) };
+  }, to);
 }
 
 async function openPanel(page: Page, rail: string, label: string, panel: string) {
@@ -148,6 +188,13 @@ for (const [width, height] of VIEWPORTS) {
     const tag = `${width}x${height}-${theme}`;
     test(`ugly ${tag}`, async ({ browser }) => {
       test.setTimeout(180_000);
+      /* Every shot this width owes, said first: a step that throws leaves its shot missing. */
+      plan(`chat-end-${tag}`);
+      if (PANEL_VIEWPORTS.has(`${width}x${height}`)) {
+        for (const pane of ['rooms-list', 'rooms-room', 'boards-seat', 'boards-page']) {
+          plan(`${pane}-${tag}`);
+        }
+      }
       const { context, page } = await login(browser, { width, height }, theme);
       try {
         await page.goto(`/c/${chatId}`);
@@ -158,22 +205,17 @@ for (const [width, height] of VIEWPORTS) {
         await page.waitForTimeout(1_500);
         await shoot(page, `chat-end-${tag}`);
         await recordHitBoxes(page, tag);
-        await page.evaluate(() => {
-          const body = document.querySelector('[data-testid="message-body"]');
-          let el: HTMLElement | null = body as HTMLElement | null;
-          while (el && el.scrollHeight <= el.clientHeight + 1) {
-            el = el.parentElement;
+        /* Top and middle are shot only where they are other frames than the end: a chat that
+           fits its view has one frame, and a middle that lands on the top or the end is that one. */
+        const top = await scrollTranscript(page, 0);
+        if (top != null && top.max > 0) {
+          await page.waitForTimeout(800);
+          await shoot(page, `chat-top-${tag}`);
+          const mid = await scrollTranscript(page, 'diff');
+          if (mid != null && mid.top > 0 && mid.top < mid.max) {
+            await page.waitForTimeout(800);
+            await shoot(page, `chat-mid-${tag}`);
           }
-          if (el) {
-            el.scrollTop = 0;
-          }
-        });
-        await page.waitForTimeout(800);
-        await shoot(page, `chat-top-${tag}`);
-        const middle = page.locator('[data-testid="file-diff"]').first();
-        if ((await middle.count()) > 0) {
-          await middle.scrollIntoViewIfNeeded();
-          await shoot(page, `chat-mid-${tag}`);
         }
         if (PANEL_VIEWPORTS.has(`${width}x${height}`)) {
           await openPanel(page, 'nav-panel-letibot-rooms', 'Rooms', 'letibot-rooms-panel');

@@ -56,7 +56,7 @@ const THEMES = (process.env.E2E_THEMES ?? 'light,dark').split(',');
 const PANES = new Set(
   (
     process.env.E2E_PANES ??
-    'chat,rail,nosidebar,newchat,newletibot,native,sidebar,settings,sessions,rooms,boards,projects,dock,artifacts'
+    'chat,nosidebar,newchat,newletibot,native,sidebar,settings,sessions,rooms,boards,projects,dock,artifacts'
   ).split(','),
 );
 const SETTINGS = (process.env.E2E_SETTINGS ?? 'account,chat,general,speech').split(',');
@@ -98,6 +98,8 @@ async function login(
   await context.addInitScript(
     ({ shown, chosen }) => {
       try {
+        /* v0.9 keeps the sidebar under its own key; `navVisible` is the older name. */
+        localStorage.setItem('unifiedSidebarExpanded', shown);
         localStorage.setItem('navVisible', shown);
         localStorage.setItem('color-theme', chosen);
       } catch {
@@ -117,7 +119,6 @@ async function login(
 }
 
 async function shoot(page: Page, name: string) {
-  fs.mkdirSync(SHOTS, { recursive: true });
   await page.waitForTimeout(1_600);
   await page.screenshot({ path: path.join(SHOTS, `${name}.png`) });
   await recordSmall(page, name);
@@ -377,7 +378,6 @@ const STEPS: Step[] = [
     },
     'session',
   ),
-  step('rail', 'chat-rail', openSessionChat, 'session'),
   step('newchat', 'new-chat', async (page) => {
     await page.goto('/c/new');
     await expect(page.getByTestId('text-input')).toBeVisible({ timeout: 30_000 });
@@ -557,12 +557,15 @@ for (const [width, height] of VIEWPORTS) {
         for (const { pane, shot, needs, arrange } of STEPS) {
           const missing =
             (needs === 'session' && !sessionChat) || (needs === 'native' && !nativeChat);
-          /* The rail is this width's sidebar between md and lg: below it the chat's own button opens
-           * the drawer, above it the sidebar stays, so the pane is the chat shot twice. */
-          const railElsewhere = pane === 'rail' && (width < 768 || width >= 1024);
-          if (!PANES.has(pane) || missing || railElsewhere) {
+          /* A step whose frame another step already is would only shoot it twice: the sidebar is
+           * open from md up already, and a phone's chat starts with its cards folded. */
+          const sameFrame =
+            (shot === 'sidebar' && width >= 768) || (shot === 'dock-folded' && width < 768);
+          if (!PANES.has(pane) || missing || sameFrame) {
             continue;
           }
+          /* Said before the step runs, so a step that fails leaves a planned shot missing. */
+          fs.appendFileSync(path.join(SHOTS, 'planned.txt'), `${shot}-${tag}\n`);
           try {
             await arrange(page);
             await shoot(page, `${shot}-${tag}`);
@@ -573,7 +576,9 @@ for (const [width, height] of VIEWPORTS) {
       } finally {
         await context.close();
       }
-      if (PANES.has('nosidebar') && sessionChat) {
+      /* Below md the sidebar is a closed drawer in every shot: no frame of its own. */
+      if (PANES.has('nosidebar') && sessionChat && width >= 768) {
+        fs.appendFileSync(path.join(SHOTS, 'planned.txt'), `chat-nosidebar-${tag}\n`);
         const bare = await login(browser, [width, height], theme, false);
         try {
           await openSessionChat(bare.page);
