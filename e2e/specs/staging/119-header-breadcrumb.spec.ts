@@ -210,8 +210,11 @@ async function checkRow(page: Page, width: number, inProject: boolean) {
   if (!wide) {
     expect(shown[0], 'the model stays the longest').toBe('llm');
   }
-  if (width >= 1440) {
-    expect(shown, 'a wide header has room for every figure').toEqual(FACTS.slice(1));
+  if (wide) {
+    expect(shown, 'the context stays beside the chips').toContain('context');
+  }
+  if (width >= 1920) {
+    expect(shown, 'a 1080p header has room for every figure').toEqual(FACTS.slice(1));
   }
   await expect(page.getByTestId('letibot-status-context')).toHaveClass(/text-status-warning/);
 

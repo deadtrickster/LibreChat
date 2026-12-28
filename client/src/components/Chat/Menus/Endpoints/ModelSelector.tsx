@@ -244,7 +244,8 @@ function ModelSelectorContent({ crumbIcon = false }: { crumbIcon?: boolean }) {
             <li aria-hidden="true" className="text-text-tertiary shrink-0 px-0.5 text-sm">
               ›
             </li>
-            <li className="flex min-w-0 items-center">{menu}</li>
+            {/* The handle keeps a readable floor and a 40px target; the figures give way first. */}
+            <li className="flex min-w-[5.5rem] items-center">{menu}</li>
           </ol>
         </nav>
       ) : (

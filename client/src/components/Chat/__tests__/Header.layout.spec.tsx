@@ -194,7 +194,7 @@ describe('header at a narrow pane', () => {
     try {
       renderHeader();
       /* The chips ask for their natural width and fold from there; the figures take the rest. */
-      expect(screen.getByTestId('header-session-chips')).toHaveClass('flex-[0_1_auto]');
+      expect(screen.getByTestId('header-session-chips')).toHaveClass('contents');
       const title = screen.getByTestId('header-conversation-title');
       expect(title).toHaveClass('flex-none', 'max-w-[12rem]');
       expect(title).not.toHaveClass('flex-1');
@@ -218,7 +218,7 @@ describe('header at a narrow pane', () => {
       expect(screen.getByTestId('status-facts')).toHaveClass('flex-[1_1_0%]');
       expect(screen.getByTestId('header-model-selector')).toHaveClass('min-w-0', 'shrink');
       expect(screen.getByTestId('model-selector')).toHaveAttribute('data-crumb-icon', 'false');
-      expect(screen.getByTestId('status-facts')).toHaveClass('min-w-[5.5rem]');
+      expect(screen.getByTestId('status-facts')).toHaveClass('min-w-[3.5rem]');
       /* The title gives way first, as the TUI's does: the figures keep the row. */
       const title = screen.getByTestId('header-conversation-title');
       expect(title).toHaveClass('min-w-0', 'truncate', 'flex-[0_1000_auto]');
