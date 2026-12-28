@@ -1,4 +1,5 @@
 import { RecoilRoot } from 'recoil';
+import { getDefaultStore } from 'jotai';
 import { MemoryRouter } from 'react-router-dom';
 import { render, screen } from '@testing-library/react';
 import { MessageRender } from '@librechat/chat/components';
@@ -10,6 +11,7 @@ import { ShareMessagesProvider } from '~/components/Share/ShareMessagesProvider'
 import '~/Providers/MessagePartsHostContext';
 import '~/Providers/MessagesHostContext';
 import { appStreamHost } from '~/Providers/StreamHostContext';
+import { verbosityDefaultAtom } from '~/store/verbosity';
 
 /** Keys echo back, so a label the row falls back to reads as its key. */
 jest.mock('@librechat/client', () => ({
@@ -87,6 +89,49 @@ function renderRow(message: TMessage) {
 const heading = () => screen.getByRole('heading', { name: new RegExp(SWITCH_LINE) });
 
 describe('MessageRender: a shared chat’s model-switch row', () => {
+  /** Who changed what is the TUI's `system` row, drawn at `loud`. */
+  beforeEach(() => getDefaultStore().set(verbosityDefaultAtom, 'loud'));
+  afterEach(() => getDefaultStore().set(verbosityDefaultAtom, 'normal'));
+
+  it('draws a move nobody made at every rung: a fallback is a notice, not a command', () => {
+    getDefaultStore().set(verbosityDefaultAtom, 'conversation');
+    renderRow(
+      switchRow({
+        metadata: {
+          collabSystem: {
+            kind: 'model',
+            text: SWITCH_LINE,
+            by: { id: 'alex', name: 'Alex' },
+            switch: { reason: 'fallback', from: 'Model A', to: 'Model B' },
+          },
+          humanOnly: true,
+        },
+      } as Partial<TMessage>),
+    );
+    expect(document.querySelector('[data-system-turn]')).toBeInTheDocument();
+  });
+
+  it('draws a refused turn at every rung: it is a notice', () => {
+    getDefaultStore().set(verbosityDefaultAtom, 'conversation');
+    renderRow(
+      switchRow({
+        text: 'Kid: message was not sent',
+        metadata: {
+          collabSystem: { kind: 'refused', text: 'Kid: message was not sent', by: { id: 'kid' } },
+          humanOnly: true,
+        },
+      } as Partial<TMessage>),
+    );
+    expect(document.querySelector('[data-system-turn]')).toBeInTheDocument();
+  });
+
+  it('is not drawn below loud', () => {
+    getDefaultStore().set(verbosityDefaultAtom, 'normal');
+    renderRow(switchRow());
+    expect(document.querySelector('[data-system-turn]')).toBeNull();
+    expect(screen.queryByRole('heading', { name: new RegExp(SWITCH_LINE) })).toBeNull();
+  });
+
   it('is one system row: the line, when it happened in sight, and no bubble', () => {
     renderRow(switchRow());
 

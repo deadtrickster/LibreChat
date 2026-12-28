@@ -5,7 +5,7 @@ import {
   LoneGroupContext,
   SoleToolContext,
   GeneratedToolLabelContext,
-  useHostToolVerbosity,
+  useHostVerbosity,
 } from '@librechat/chat/react';
 import {
   hasPendingApprovalInPart,
@@ -19,7 +19,8 @@ import {
   getActivityLabelText,
   toolFamilyOf,
   toolGroupPhrase,
-  groupOpensAt,
+  toolGroupOpens,
+  thinkingOpens,
 } from '@librechat/chat';
 import {
   FOLD_RAIL_CLASSES,
@@ -115,10 +116,11 @@ export default function ToolCallGroup({
   const host = useMessagePartsHost();
   /** The host's preference, so an embedding host that turns smoothing off is honored. */
   const smoothStreaming = host.useSmoothStreaming();
-  /** The chat's level: `native` folds a settled run to its sentence, past it the run stays open,
-   *  and `raw` also opens the thoughts the rows sit between. */
-  const verbosity = useHostToolVerbosity(host);
-  const showThoughts = showThinking || verbosity === 'raw';
+  /** The chat's verbosity: while tools show, a run is one row per call; `thinking=open` opens the
+   *  thoughts the rows sit between. */
+  const visibility = useHostVerbosity(host);
+  const groupOpen = toolGroupOpens(visibility);
+  const showThoughts = showThinking || thinkingOpens(visibility);
   const mcpIconMap = useMCPIconMap();
   const mcpServerNames = useMCPServerNames();
   const labelTitles = useToolLabelTitles();
@@ -369,7 +371,7 @@ export default function ToolCallGroup({
     return raw ? raw.charAt(0).toUpperCase() + raw.slice(1) : '';
   }, [toolMetadata, localize, mcpServerNames, labelTitles]);
 
-  const autoExpand = host.useAutoExpandTools() || groupOpensAt(verbosity);
+  const autoExpand = host.useAutoExpandTools() || groupOpen;
   /** A labeled activity block is summarized by its header, so it collapses
    *  even at a single tool call — agent runs are full of one-call batches,
    *  and leaving those expanded defeats the grouping. */
@@ -418,19 +420,19 @@ export default function ToolCallGroup({
 
   /** A level chosen while the chat is open applies to the runs already on screen, over the
    *  reader's earlier clicks: picking a level is the newer choice. */
-  const verbosityRef = useRef(verbosity);
+  const groupOpenRef = useRef(groupOpen);
   useEffect(() => {
-    if (verbosityRef.current === verbosity) {
+    if (groupOpenRef.current === groupOpen) {
       return;
     }
-    verbosityRef.current = verbosity;
-    const open = groupOpensAt(verbosity);
+    groupOpenRef.current = groupOpen;
+    const open = groupOpen;
     setUserOverride(false);
     if (open) {
       setShouldRenderBody(true);
     }
     setIsExpanded(open);
-  }, [verbosity]);
+  }, [groupOpen]);
 
   useEffect(() => {
     if (autoCollapse && !userOverride) {

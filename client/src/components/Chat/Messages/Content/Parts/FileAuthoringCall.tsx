@@ -1,6 +1,12 @@
 import { useMemo } from 'react';
 import { FilePenLine, FilePlus2 } from 'lucide-react';
-import { parseJsonField, parseJsonFieldOccurrences, toolRowPhrase } from '@librechat/chat';
+import {
+  parseJsonField,
+  parseJsonFieldOccurrences,
+  toolRowPhrase,
+  toolRowOpens,
+} from '@librechat/chat';
+import { useMessageContext } from '@librechat/chat/react';
 import {
   toolPanelSpacingClassName,
   useFollowScroll,
@@ -26,6 +32,7 @@ import useLazyHighlight from './useLazyHighlight';
 import CodeWindowHeader from './CodeWindowHeader';
 import { AttachmentGroup } from './Attachment';
 import { langFromPath } from './ReadFileCall';
+import { useVerbosityOf } from '~/store/verbosity';
 import { useLocalize } from '~/hooks';
 import { cn } from '~/utils';
 
@@ -122,7 +129,7 @@ export default function FileAuthoringCall({
   hideAttachments = false,
   onExpand,
   edits,
-  infoBody,
+  infoBody: callerPanel,
   label,
   target,
 }: {
@@ -146,6 +153,10 @@ export default function FileAuthoringCall({
   target?: string;
 }) {
   const localize = useLocalize();
+  /** The diff is the readable form of an edit's arguments, as in the TUI: the raw panel is drawn
+   *  above it only at `tools=open`. */
+  const rawPayloads = toolRowOpens(useVerbosityOf(useMessageContext().conversationId));
+  const infoBody = (edits?.length ?? 0) > 0 && !rawPayloads ? undefined : callerPanel;
   const isCreate = toolName === 'create_file';
   /** `create_file` can overwrite an existing file (sandbox `overwrite: true`,
    *  or skill SKILL.md updates). The host-authored summary always opens with

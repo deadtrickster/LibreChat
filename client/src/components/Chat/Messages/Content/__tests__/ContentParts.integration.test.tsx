@@ -1205,7 +1205,7 @@ describe('ContentParts integration: MCP image hoist and grouping', () => {
     );
   });
 
-  it('keeps a manually expanded completed tool group open when its content index shifts', () => {
+  it('keeps a manually collapsed completed tool group shut when its content index shifts', () => {
     const content = [makeMcpToolCall('t1'), makeMcpToolCall('t2')];
     const nextContent = [makeTextPart('streamed preface'), ...content];
 
@@ -1216,10 +1216,10 @@ describe('ContentParts integration: MCP image hoist and grouping', () => {
     );
 
     const toggle = screen.getByRole('button', { name: /^Ran 2 actions/ });
-    expect(toggle).toHaveAttribute('aria-expanded', 'false');
+    expect(toggle).toHaveAttribute('aria-expanded', 'true');
 
     fireEvent.click(toggle);
-    expect(toggle).toHaveAttribute('aria-expanded', 'true');
+    expect(toggle).toHaveAttribute('aria-expanded', 'false');
 
     rerender(
       <RecoilRoot>
@@ -1229,11 +1229,11 @@ describe('ContentParts integration: MCP image hoist and grouping', () => {
 
     expect(screen.getByRole('button', { name: /^Ran 2 actions/ })).toHaveAttribute(
       'aria-expanded',
-      'true',
+      'false',
     );
   });
 
-  it('keeps repeated legacy provider-id groups independently expanded', () => {
+  it('keeps repeated legacy provider-id groups independently toggled', () => {
     const content = [
       makeMcpToolCall('call_0'),
       makeMcpToolCall('call_1'),
@@ -1250,8 +1250,8 @@ describe('ContentParts integration: MCP image hoist and grouping', () => {
 
     const toggles = screen.getAllByRole('button', { name: /Get Tiny Image/ });
     fireEvent.click(toggles[1]);
-    expect(toggles[0]).toHaveAttribute('aria-expanded', 'false');
-    expect(toggles[1]).toHaveAttribute('aria-expanded', 'true');
+    expect(toggles[0]).toHaveAttribute('aria-expanded', 'true');
+    expect(toggles[1]).toHaveAttribute('aria-expanded', 'false');
 
     rerender(
       <RecoilRoot>
@@ -1259,8 +1259,8 @@ describe('ContentParts integration: MCP image hoist and grouping', () => {
       </RecoilRoot>,
     );
     const shiftedToggles = screen.getAllByRole('button', { name: /Get Tiny Image/ });
-    expect(shiftedToggles[0]).toHaveAttribute('aria-expanded', 'false');
-    expect(shiftedToggles[1]).toHaveAttribute('aria-expanded', 'true');
+    expect(shiftedToggles[0]).toHaveAttribute('aria-expanded', 'true');
+    expect(shiftedToggles[1]).toHaveAttribute('aria-expanded', 'false');
   });
 
   it('counts repeated legacy provider-id groups across activity phases', () => {
@@ -1304,8 +1304,8 @@ describe('ContentParts integration: MCP image hoist and grouping', () => {
       }
     }
     const shiftedToggles = screen.getAllByRole('button', { name: /Get Tiny Image/ });
-    expect(shiftedToggles[0]).toHaveAttribute('aria-expanded', 'false');
-    expect(shiftedToggles[1]).toHaveAttribute('aria-expanded', 'true');
+    expect(shiftedToggles[0]).toHaveAttribute('aria-expanded', 'true');
+    expect(shiftedToggles[1]).toHaveAttribute('aria-expanded', 'false');
   });
 
   it('keeps a running tool group open when an individual tool is expanded before completion', () => {
@@ -1356,10 +1356,10 @@ describe('ContentParts integration: MCP image hoist and grouping', () => {
     );
 
     const toggle = screen.getByRole('button', { name: /^Ran 2 actions/ });
-    expect(toggle).toHaveAttribute('aria-expanded', 'false');
+    expect(toggle).toHaveAttribute('aria-expanded', 'true');
 
     fireEvent.click(toggle);
-    expect(toggle).toHaveAttribute('aria-expanded', 'true');
+    expect(toggle).toHaveAttribute('aria-expanded', 'false');
 
     rerender(
       <RecoilRoot>
@@ -1369,7 +1369,7 @@ describe('ContentParts integration: MCP image hoist and grouping', () => {
 
     expect(screen.getByRole('button', { name: /^Ran 2 actions/ })).toHaveAttribute(
       'aria-expanded',
-      'false',
+      'true',
     );
   });
 
@@ -1383,10 +1383,10 @@ describe('ContentParts integration: MCP image hoist and grouping', () => {
     );
 
     const toggle = screen.getByRole('button', { name: /^Ran 2 actions/ });
-    expect(toggle).toHaveAttribute('aria-expanded', 'false');
+    expect(toggle).toHaveAttribute('aria-expanded', 'true');
 
     fireEvent.click(toggle);
-    expect(toggle).toHaveAttribute('aria-expanded', 'true');
+    expect(toggle).toHaveAttribute('aria-expanded', 'false');
 
     rerender(
       <RecoilRoot>
@@ -1396,7 +1396,7 @@ describe('ContentParts integration: MCP image hoist and grouping', () => {
 
     expect(screen.getByRole('button', { name: /^Ran 2 actions/ })).toHaveAttribute(
       'aria-expanded',
-      'true',
+      'false',
     );
   });
 });
@@ -1443,15 +1443,15 @@ describe('ContentParts: synthesized activity folds', () => {
     expect(screen.getAllByRole('button', { name: TICKER })).toHaveLength(1);
   });
 
-  it('reveals the sub-groups, each still collapsed, when the card is opened', () => {
+  it('reveals the sub-groups, each open one row per call, when the card is opened', () => {
     renderContentParts({ ...baseProps, content: labeledRun() });
 
     fireEvent.click(foldHeader());
 
-    expect(screen.getByRole('button', { name: FIRST })).toHaveAttribute('aria-expanded', 'false');
+    expect(screen.getByRole('button', { name: FIRST })).toHaveAttribute('aria-expanded', 'true');
     expect(screen.getAllByRole('button', { name: TICKER })[1]).toHaveAttribute(
       'aria-expanded',
-      'false',
+      'true',
     );
   });
 
@@ -1802,13 +1802,13 @@ describe('ContentParts: synthesized activity folds', () => {
     expect(screen.getByTestId('activity-phase-card').querySelector('.shimmer')).not.toBeNull();
   });
 
-  it('leaves an unlabeled run rendering exactly as before', () => {
+  it('leaves an unlabeled run open, one row per call, at the default verbosity', () => {
     renderContentParts({
       ...baseProps,
       content: [makeMcpToolCall('t1'), makeMcpToolCall('t2')],
     });
 
-    expect(screen.getByRole('button')).toHaveAttribute('aria-expanded', 'false');
+    expect(screen.getByRole('button')).toHaveAttribute('aria-expanded', 'true');
     expect(screen.queryByTestId('activity-phase-panel')).toBeNull();
   });
 });
@@ -1937,9 +1937,9 @@ describe('ContentParts integration: lane groups backed by one agent', () => {
     renderContentParts({ ...baseProps, content });
 
     const toggle = screen.getByRole('button');
-    expect(toggle).toHaveAttribute('aria-expanded', 'false');
-    fireEvent.click(toggle);
     expect(toggle).toHaveAttribute('aria-expanded', 'true');
+    fireEvent.click(toggle);
+    expect(toggle).toHaveAttribute('aria-expanded', 'false');
   });
 
   it('still renders columns once a second agent shares the group', () => {
@@ -2542,7 +2542,7 @@ describe('ContentParts — live activity fold', () => {
     expect(screen.queryByTestId('activity-phase-card')).toBeNull();
     expect(screen.getByRole('button', { name: /^Ran 2 actions/ })).toHaveAttribute(
       'aria-expanded',
-      'false',
+      'true',
     );
   });
 

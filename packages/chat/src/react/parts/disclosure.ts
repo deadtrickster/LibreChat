@@ -4,8 +4,8 @@ import type { ToolCallPartParams, ToolCallPartResponse } from 'librechat-data-pr
 import type { UseQueryOptions, QueryObserverResult } from '@tanstack/react-query';
 import type { PrimitiveAtom, SetStateAction } from 'jotai';
 import type { Context } from 'react';
-import { useHostToolVerbosity, useMessagePartsHost } from '../host';
-import { rowOpensAt } from '../../core/parts/verbosity';
+import { useHostVerbosity, useMessagePartsHost } from '../host';
+import { toolRowOpens } from '../../core/parts/verbosity';
 
 export type ReasoningDisclosures = Map<number, PrimitiveAtom<boolean | undefined>>;
 
@@ -84,13 +84,13 @@ export const GeneratedToolLabelContext: Context<boolean> = createContext(false);
 export const LoneGroupContext: Context<boolean> = createContext<boolean>(false);
 
 /** Whether a tool card opens by default: the user's "auto-expand tools"
- *  preference, the chat's `raw` verbosity, or being the only call inside its group. */
+ *  preference, the chat's `tools=open`, or being the only call inside its group. */
 export function useToolAutoExpand(): boolean {
   const host = useMessagePartsHost();
   const autoExpand = host.useAutoExpandTools();
-  const verbosity = useHostToolVerbosity(host);
+  const visibility = useHostVerbosity(host);
   const soleTool = useContext(SoleToolContext);
-  return autoExpand || rowOpensAt(verbosity) || soleTool === true;
+  return autoExpand || toolRowOpens(visibility) || soleTool === true;
 }
 
 /** Asks the enclosing tool-call part to load its stored content in place of a server preview.

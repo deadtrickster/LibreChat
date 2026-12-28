@@ -7,6 +7,8 @@ import type { MessageIconData } from '../../react/messages/host';
 import { areMessageFieldsEqual, isSameTailRelation } from '../../react/messages/equal';
 import { getHeaderPrefixForScreenReader, getMessageAriaLabel } from './labels';
 import { parseWakeupMessage, collabSystemLine } from '../../core/parts/wakeup';
+import { shows } from '../../core/parts/verbosity';
+import { useHostVerbosity, useMessagePartsHost } from '../../react/host';
 import { MessageIconSlot, useMessagesHost } from '../../react/messages/host';
 import useContentMetadata from '../../react/messages/useContentMetadata';
 import { MessageContext } from '../../react/message';
@@ -140,6 +142,24 @@ const MessageRender: NamedExoticComponent<MessageRenderProps> = memo(function Me
    * time on it, and no actions: nothing in it is for editing, forking or reading aloud. */
   const isCollabSystem =
     (msg?.metadata as { collabSystem?: unknown } | undefined)?.collabSystem != null;
+  const partsHost = useMessagePartsHost();
+  const viewer = partsHost.useUser();
+  const showsSystem = shows(
+    useHostVerbosity(partsHost, msg?.conversationId ?? conversation?.conversationId),
+    'system',
+  );
+  const collab = (
+    msg?.metadata as
+      | { collabSystem?: { kind?: string; by?: { id?: string }; switch?: { reason?: string } } }
+      | undefined
+  )?.collabSystem;
+  /** A person's command in a shared chat (a model pick, the replies setting) is the TUI's
+   *  `system` row. The viewer's own is their act, and a refusal or a move nobody made is a
+   *  notice: verbosity hides neither. */
+  const personCommand =
+    collab?.kind === 'replies' ||
+    (collab?.kind === 'model' && (collab.switch?.reason ?? 'operator') === 'operator');
+  const alwaysDrawn = !personCommand || (viewer?.id != null && collab?.by?.id === viewer.id);
   const collabSystem = useMemo(
     () => (isCollabSystem ? collabSystemLine(msg) : null),
     [isCollabSystem, msg],
@@ -167,6 +187,9 @@ const MessageRender: NamedExoticComponent<MessageRenderProps> = memo(function Me
   const isUserSide =
     msg.isCreatedByUser === true && (edit || wakeupDisplay == null || subagentWakeup != null);
   const systemLine = isCollabSystem ? collabSystem || localize('com_ui_system_event') : null;
+  if (isCollabSystem && !edit && !showsSystem && !alwaysDrawn) {
+    return null;
+  }
 
   return (
     <Row

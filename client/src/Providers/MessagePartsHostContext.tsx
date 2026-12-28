@@ -3,6 +3,7 @@ import { useAtomValue, useSetAtom } from 'jotai';
 import { useToastContext } from '@librechat/client';
 import { dataService } from 'librechat-data-provider';
 import { AnimatedText } from '@librechat/chat/components';
+import { thinkingOpens } from '@librechat/chat';
 import { setDefaultMessagePartsHost, pendingSteersByConvoId } from '@librechat/chat/react';
 import {
   liveAppliedSteerFamily,
@@ -54,7 +55,7 @@ import { useMCPIconMap, useMCPServerNames } from '~/hooks/MCP';
 import { useToolLabelTitles } from '~/Providers/ToolLabelTitlesContext';
 import { chatDirectionAtom } from '~/store/chatDirection';
 import { showThinkingAtom } from '~/store/showThinking';
-import { useToolVerbosityOf } from '~/store/toolVerbosity';
+import { useVerbosityOf } from '~/store/verbosity';
 import { fontSizeAtom } from '~/store/fontSize';
 import { logger, openInNewTab } from '~/utils';
 import { renderAgentAvatar } from '~/utils';
@@ -196,9 +197,17 @@ export const appMessagePartsHost: MessagePartsHost = {
   renderStreamStatus: ({ index, content }) => <StreamWaitLine index={index} content={content} />,
   renderAgentAvatar: (agent) => renderAgentAvatar(agent, { size: 'icon', showBorder: false }),
   useFontSize: () => useAtomValue(fontSizeAtom),
-  useShowThinking: () => useAtomValue(showThinkingAtom),
+  /** The viewer's preference, or the chat's `thinking=open`. */
+  useShowThinking: () => {
+    const preferred = useAtomValue(showThinkingAtom);
+    const visibility = useVerbosityOf(useMessageContext().conversationId);
+    return preferred || thinkingOpens(visibility);
+  },
   useAutoExpandTools: () => useRecoilValue<boolean>(store.autoExpandTools),
-  useToolVerbosity: () => useToolVerbosityOf(useMessageContext().conversationId),
+  useVerbosity: (conversationId) => {
+    const current = useMessageContext().conversationId;
+    return useVerbosityOf(conversationId ?? current);
+  },
   useLaTeXParsing: () => useRecoilValue<boolean>(store.LaTeXParsing),
   useChatDirection: () => useAtomValue(chatDirectionAtom),
   useUserTextPreferences: useAppUserTextPreferences,

@@ -20,7 +20,7 @@ const note = (kind: string, text: string, label?: string) =>
 
 const words = (text: string) => ({ type: ContentTypes.TEXT, text }) as TMessageContentParts;
 
-function drawGroup(parts: TMessageContentParts[]) {
+function drawGroup(parts: TMessageContentParts[], defaultOpen?: boolean) {
   return render(
     <ChatContext.Provider
       value={{ ask: jest.fn(), conversation: { endpoint: 'letibot' } } as never}
@@ -28,7 +28,7 @@ function drawGroup(parts: TMessageContentParts[]) {
       <MessageContext.Provider
         value={{ messageId: 'm-1', conversationId: 'c-1', isExpanded: false } as never}
       >
-        <BackgroundGroup items={backgroundItems(parts)} />
+        <BackgroundGroup items={backgroundItems(parts)} defaultOpen={defaultOpen} />
       </MessageContext.Provider>
     </ChatContext.Provider>,
   );
@@ -43,6 +43,14 @@ describe('background runs over parts', () => {
     note('monitor', 'beyond the ask: wrote a file'),
     words('Nothing pending.'),
   ];
+
+  test('a run starts folded below loud and open at loud, where every note is drawn', () => {
+    const { unmount } = drawGroup(run);
+    expect(screen.getByTestId('background-group')).toHaveAttribute('data-open', 'false');
+    unmount();
+    drawGroup(run, true);
+    expect(screen.getByTestId('background-group')).toHaveAttribute('data-open', 'true');
+  });
 
   test('notes fold; the model words between them end the run and stay drawn', () => {
     expect([...backgroundPartRuns(run).entries()]).toEqual([[0, 2]]);

@@ -9,6 +9,8 @@ import {
   groupActivityPhases,
   lastCursorContentIdx,
   getActivityLabelText,
+  visibleParts,
+  backgroundUnfolded,
 } from '@librechat/chat';
 import {
   ReasoningDisclosureContext,
@@ -70,6 +72,7 @@ import { SelectionEditEchoes } from '~/selection/SelectionEditEcho';
 import { ImageEditCards } from '~/selection/image/ImageEditCard';
 import { blocksLiveFold } from './live';
 import { letibotAnnouncementsAtom } from '~/components/Letibot/state';
+import { useVerbosityOf } from '~/store/verbosity';
 import Part from './Part';
 
 /** An empty TEXT part — the placeholder some endpoints seed in
@@ -509,6 +512,7 @@ const ContentPartsBody = memo(function ContentPartsBody({
   toolCallStepOwnersById,
 }: ContentPartsProps & { resumeAuthors: ReadonlyMap<number, string | undefined> }) {
   const announced = useAtomValue(letibotAnnouncementsAtom);
+  const unfoldBackground = backgroundUnfolded(useVerbosityOf(conversationId));
   const { inlineAttachments, workspaceChanges } = useMemo(
     () =>
       workspaceAttachmentsPartitioned
@@ -1012,9 +1016,10 @@ const ContentPartsBody = memo(function ContentPartsBody({
         skipTo = runEnd;
         nodes.push(
           <BackgroundGroup
-            key={`background-${messageId}-${firstIdx}`}
+            key={`background-${messageId}-${firstIdx}-${unfoldBackground ? 'open' : 'folded'}`}
             items={backgroundItems(singles.slice(groupIndex, runEnd + 1))}
             after={runFollows(singles[groupIndex - 1], afterNote)}
+            defaultOpen={unfoldBackground}
           />,
         );
         afterNote = true;
@@ -1416,7 +1421,19 @@ const ContentPartsBody = memo(function ContentPartsBody({
   return <ApprovalProvider>{sequentialContent}</ApprovalProvider>;
 });
 
-const ContentParts = memo(function ContentParts(props: ContentPartsProps) {
+const ContentParts = memo(function ContentParts(given: ContentPartsProps) {
+  /** The chat's verbosity takes the hidden parts out here, once, as holes that keep every index:
+   *  everything below draws only what is left. A user's own message is never filtered. */
+  const visibility = useVerbosityOf(given.conversationId);
+  const visibleContent = useMemo(
+    () =>
+      given.isCreatedByUser === true ? given.content : visibleParts(given.content, visibility),
+    [given.isCreatedByUser, given.content, visibility],
+  );
+  const props = useMemo(
+    () => (visibleContent === given.content ? given : { ...given, content: visibleContent }),
+    [given, visibleContent],
+  );
   const { enabled: appsEnabled } = useMCPAppsPolicy();
   const {
     attachments,

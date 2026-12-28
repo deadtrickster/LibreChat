@@ -27,14 +27,17 @@ export type { Note as BackgroundNoteProps };
 export default function BackgroundGroup({
   items,
   after,
+  defaultOpen = false,
 }: {
   items: Item[];
+  /** `loud` draws every note as it is, so the run starts open. */
+  defaultOpen?: boolean;
   /** What the run follows. The parts sit in a flex column, where margins do not collapse: the
    *  gap is kept to what one block of text would show. */
   after?: 'prose' | 'note';
 }) {
   const localize = useLocalize();
-  const [open, setOpen] = useState(false);
+  const [open, setOpen] = useState(defaultOpen);
   const rows: BackgroundRow<Note>[] = backgroundRows(items);
   const notes = rows.flatMap((row) => (row.type === 'note' ? [row.note] : []));
   const counts = noteCounts(notes);

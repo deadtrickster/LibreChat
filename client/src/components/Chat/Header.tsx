@@ -25,7 +25,7 @@ import { isCodeConversation } from './PullRequest/code';
 import { TraceButton, useTraceControl } from './Trace';
 import { useGetStartupConfig } from '~/data-provider';
 import ExportAndShareMenu from './ExportAndShareMenu';
-import ToolVerbosityButton from './ToolVerbosity';
+import VerbosityButton from './Verbosity';
 import SubagentThreadLink from './SubagentThreadLink';
 import ConversationTitle from './ConversationTitle';
 import { PullRequestChip } from './PullRequest';
@@ -273,7 +273,7 @@ function Header({
         )}
         <div className={cn('items-center gap-2', compact ? 'hidden' : 'flex')}>
           {trace.show && <TraceButton onClick={trace.open} />}
-          {!isNewChat && <ToolVerbosityButton conversationId={routeConversationId} />}
+          {!isNewChat && <VerbosityButton conversationId={routeConversationId} />}
           <ExportAndShareMenu
             isSharedButtonEnabled={startupConfig?.sharedLinksEnabled ?? false}
             readOnly={readOnly}

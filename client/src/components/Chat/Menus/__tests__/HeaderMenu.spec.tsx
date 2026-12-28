@@ -414,7 +414,7 @@ describe('HeaderMenu', () => {
       'com_ui_model: GLM 5.4',
       'com_ui_mode: Default',
       'com_ui_letibot_priority: Auto',
-      'com_ui_tool_detail: com_ui_tool_detail_native',
+      'com_ui_verbosity: com_ui_verbosity_normal',
       'share',
       'export',
       'com_ui_temporary',
@@ -422,12 +422,20 @@ describe('HeaderMenu', () => {
     fireEvent.click(screen.getByText('com_ui_mode: Default'));
     expect(labels()).toEqual(['com_ui_mode', 'Default', 'Writes allowed']);
     fireEvent.click(screen.getByText('com_ui_mode'));
-    fireEvent.click(screen.getByText('com_ui_tool_detail: com_ui_tool_detail_native'));
+    fireEvent.click(screen.getByText('com_ui_verbosity: com_ui_verbosity_normal'));
+    /* The TUI's card: its five profiles, then the switches they are made of. */
     expect(labels()).toEqual([
-      'com_ui_tool_detail',
-      'com_ui_tool_detail_native',
-      'com_ui_tool_detail_detailed',
-      'com_ui_tool_detail_raw',
+      'com_ui_verbosity',
+      'com_ui_verbosity_conversation - com_ui_verbosity_conversation_why',
+      'com_ui_verbosity_read_edits - com_ui_verbosity_read_edits_why',
+      'com_ui_verbosity_terse - com_ui_verbosity_terse_why',
+      'com_ui_verbosity_normal - com_ui_verbosity_normal_why',
+      'com_ui_verbosity_loud - com_ui_verbosity_loud_why',
+      'com_ui_verbosity_show_edits',
+      'com_ui_verbosity_show_tools',
+      'com_ui_verbosity_open_tools',
+      'com_ui_verbosity_show_thinking',
+      'com_ui_verbosity_show_system',
     ]);
     expect(mockSessionArgs[mockSessionArgs.length - 1]).toEqual({
       endpoint: 'letibot',
@@ -439,12 +447,12 @@ describe('HeaderMenu', () => {
     expect(screen.getAllByTestId('header-overflow-menu')).toHaveLength(1);
   });
 
-  it('offers the tool detail level for a saved chat only', () => {
+  it('offers the verbosity for a saved chat only', () => {
     render(<HeaderMenu endpoint="gpt-4" model="gpt-4o" conversationId="c-9" />);
-    expect(labels()).toContain('com_ui_tool_detail: com_ui_tool_detail_native');
+    expect(labels()).toContain('com_ui_verbosity: com_ui_verbosity_normal');
     cleanup();
     render(<HeaderMenu endpoint="gpt-4" model="gpt-4o" />);
-    expect(labels().some((label) => label?.startsWith('com_ui_tool_detail'))).toBe(false);
+    expect(labels().some((label) => label?.startsWith('com_ui_verbosity'))).toBe(false);
   });
 
   it('offers no session rows for a chat that is not a letibot session', () => {

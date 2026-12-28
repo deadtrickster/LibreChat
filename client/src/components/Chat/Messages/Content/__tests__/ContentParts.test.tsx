@@ -15,6 +15,7 @@ import type {
 import type { SubagentProgress } from '@librechat/chat/react';
 import { preserveStreamedContentIdentity } from '~/utils/messages';
 import { mapAttachments, groupSequentialToolCalls } from '~/utils';
+import { verbosityDefaultAtom } from '~/store/verbosity';
 
 jest.mock('~/utils', () => ({
   cn: (...classes: Array<string | false | null | undefined>) => classes.filter(Boolean).join(' '),
@@ -1798,5 +1799,65 @@ describe('ContentParts: settled content identity across compaction', () => {
       'data-animate-entrance',
       'true',
     );
+  });
+});
+
+describe('ContentParts: verbosity', () => {
+  const store = getDefaultStore();
+  afterEach(() => store.set(verbosityDefaultAtom, 'normal'));
+
+  const content = [
+    { type: ContentTypes.TEXT, text: 'answer' },
+    { type: ContentTypes.THINK, think: 'reasoning' },
+    {
+      type: ContentTypes.TOOL_CALL,
+      tool_call: { id: 'c1', name: 'bash', args: '{}', output: 'ok' },
+    },
+    {
+      type: ContentTypes.TOOL_CALL,
+      tool_call: {
+        id: 'c2',
+        name: 'edit_file',
+        args: '{}',
+        output: 'Edited a.ts',
+        edits: [{ path: 'a.ts', added: 1, removed: 0, hunks: [] }],
+      },
+    },
+    { type: ContentTypes.CHANGED_FILES, changed_files: [{ path: 'a.ts' }] },
+    { type: ContentTypes.NOTICE, notice: { text: 'slow provider' } },
+  ] as unknown as TMessageContentParts[];
+
+  const drawn = () =>
+    screen.getAllByTestId(/^real-part-/).map((node) => node.getAttribute('data-testid'));
+
+  it('draws every part at normal, keeping each part at its own index', () => {
+    render(<ContentParts {...baseProps} content={content} />);
+    expect(drawn()).toEqual([
+      'real-part-text',
+      'real-part-think',
+      'real-part-tool_call',
+      'real-part-tool_call',
+      'real-part-changed_files',
+      'real-part-notice',
+    ]);
+  });
+
+  it('draws the conversation alone at conversation', () => {
+    store.set(verbosityDefaultAtom, 'conversation');
+    render(<ContentParts {...baseProps} content={content} />);
+    expect(drawn()).toEqual(['real-part-text', 'real-part-notice']);
+  });
+
+  it('adds the edit, and not the changed-files list, at read-edits', () => {
+    store.set(verbosityDefaultAtom, 'read-edits');
+    render(<ContentParts {...baseProps} content={content} />);
+    expect(drawn()).toEqual(['real-part-text', 'real-part-tool_call', 'real-part-notice']);
+    expect(screen.getAllByTestId('real-part-tool_call')[0]).toHaveAttribute('data-index', '3');
+  });
+
+  it('never hides a part of the user’s own message', () => {
+    store.set(verbosityDefaultAtom, 'conversation');
+    render(<ContentParts {...baseProps} isCreatedByUser content={content} />);
+    expect(drawn()).toHaveLength(content.length);
   });
 });

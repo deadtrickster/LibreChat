@@ -23,7 +23,7 @@ import type { TStartupConfig } from 'librechat-data-provider';
 import type { TraceControl } from '~/components/Chat/Trace';
 import type * as t from '~/common';
 import { useLetibotSessionMenu } from '~/components/Letibot/SessionChips';
-import { useToolVerbosityMenu } from '~/components/Chat/ToolVerbosity';
+import { useVerbosityMenu } from '~/components/Chat/Verbosity';
 import useTemporaryChat from '~/hooks/Conversations/useTemporaryChat';
 import useNewChat from '~/hooks/Conversations/useNewChat';
 import { useLetibotVerbOverflow } from '~/components/Letibot/Verbs';
@@ -148,7 +148,7 @@ export default function HeaderMenu({
   /* What the session runs and what it may do unasked. On a phone these live here rather than in a
    * chip of their own: one overflow button, not two buttons of dots in the same corner. */
   const session = useLetibotSessionMenu({ endpoint, model, conversationId, isSubmitting });
-  const toolDetail = useToolVerbosityMenu(conversationId);
+  const verbosity = useVerbosityMenu(conversationId);
   const aiReplies = useAiReplies();
   const multiConvo = useMultiConvo();
   const temporary = useTemporaryChat();
@@ -280,14 +280,13 @@ export default function HeaderMenu({
   }
   /* A saved chat's own level; a new chat starts at the default the settings hold. */
   if (conversationId != null && conversationId !== '' && conversationId !== 'new') {
-    const level = toolDetail.items.find((item) => item.ariaChecked === true);
     chatGroup.push(
       sectionRow(
         'detail',
-        localize('com_ui_tool_detail'),
-        level?.label ?? '',
+        localize('com_ui_verbosity'),
+        verbosity.value,
         <ListTree />,
-        toolDetail.items,
+        verbosity.items,
       ),
     );
   }

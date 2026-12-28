@@ -1,6 +1,8 @@
 import React from 'react';
+import { getDefaultStore } from 'jotai';
 import { render, screen } from '@testing-library/react';
 import FileAuthoringCall from '../FileAuthoringCall';
+import { verbosityDefaultAtom } from '~/store/verbosity';
 import { DiffWorkspaceContext } from '../DiffWorkspace';
 
 jest.mock('~/hooks', () => ({
@@ -191,39 +193,52 @@ describe('FileAuthoringCall', () => {
     expect(screen.getByTestId('progress-text')).not.toHaveTextContent('/home/alex');
   });
 
-  it('heads a remote edit’s diff cards with the caller’s own panel', () => {
-    render(
-      <FileAuthoringCall
-        toolName="edit_file"
-        initialProgress={1}
-        isSubmitting={false}
-        args={{}}
-        output="Edited src/app.ts"
-        edits={[
-          {
-            path: 'src/app.ts',
-            hunks: [
-              {
-                oldStart: 1,
-                oldLines: 1,
-                newStart: 1,
-                newLines: 1,
-                lines: [
-                  { op: 'del', old: 1, new: null, text: 'old line' },
-                  { op: 'add', old: null, new: 1, text: 'new line' },
-                ],
-              },
-            ],
-          },
-        ]}
-        infoBody={<div data-testid="caller-panel" />}
-      />,
-    );
+  const remoteEdit = () => (
+    <FileAuthoringCall
+      toolName="edit_file"
+      initialProgress={1}
+      isSubmitting={false}
+      args={{}}
+      output="Edited src/app.ts"
+      edits={[
+        {
+          path: 'src/app.ts',
+          hunks: [
+            {
+              oldStart: 1,
+              oldLines: 1,
+              newStart: 1,
+              newLines: 1,
+              lines: [
+                { op: 'del', old: 1, new: null, text: 'old line' },
+                { op: 'add', old: null, new: 1, text: 'new line' },
+              ],
+            },
+          ],
+        },
+      ]}
+      infoBody={<div data-testid="caller-panel" />}
+    />
+  );
 
-    const panel = screen.getByTestId('caller-panel');
-    const card = screen.getByTestId('file-diff');
-    expect(card).toHaveAttribute('data-file-path', 'src/app.ts');
-    expect(panel.compareDocumentPosition(card) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  it('draws a remote edit as its diff alone below tools=open, as the TUI does', () => {
+    render(remoteEdit());
+    expect(screen.getByTestId('file-diff')).toHaveAttribute('data-file-path', 'src/app.ts');
+    expect(screen.queryByTestId('caller-panel')).not.toBeInTheDocument();
+  });
+
+  it('heads a remote edit’s diff cards with the caller’s own panel at tools=open', () => {
+    const store = getDefaultStore();
+    store.set(verbosityDefaultAtom, 'custom tools=open');
+    try {
+      render(remoteEdit());
+      const panel = screen.getByTestId('caller-panel');
+      const card = screen.getByTestId('file-diff');
+      expect(card).toHaveAttribute('data-file-path', 'src/app.ts');
+      expect(panel.compareDocumentPosition(card) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    } finally {
+      store.set(verbosityDefaultAtom, 'normal');
+    }
   });
 
   it('opens an edit that carries its own diff, and leaves any other row shut', () => {

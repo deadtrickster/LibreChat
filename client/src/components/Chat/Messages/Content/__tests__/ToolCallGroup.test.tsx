@@ -15,7 +15,7 @@ import type { TAttachment, TMessageContentParts } from 'librechat-data-provider'
 import { scheduleMessageContentLayoutReconcile } from '~/hooks';
 import { HeaderActionSlotContext } from '../slot';
 import { getDefaultStore } from 'jotai';
-import { toolVerbosityDefaultAtom } from '~/store/toolVerbosity';
+import { verbosityDefaultAtom } from '~/store/verbosity';
 import ToolCallGroup from '../ToolCallGroup';
 import { getAppPartRenderers, setAppPartRenderers } from '../Parts/slots';
 
@@ -333,6 +333,12 @@ beforeAll(() => {
     });
   }
 });
+
+/** These suites test how a settled run folds and opens, which is the group's own behaviour
+ *  wherever tools are not shown (an edit run at read-edits). Runs open one row per call from
+ *  terse up, and the tests that need that set it themselves. */
+beforeEach(() => getDefaultStore().set(verbosityDefaultAtom, 'read-edits'));
+afterEach(() => getDefaultStore().set(verbosityDefaultAtom, 'normal'));
 
 describe('ToolCallGroup folded-in thought', () => {
   const baseProps = {
@@ -1095,9 +1101,9 @@ describe('ToolCallGroup image hoisting', () => {
     expect(screen.queryByText('· 9 searches')).not.toBeInTheDocument();
   });
 
-  it('opens a settled run at the detailed level and folds it again at native', () => {
+  it('opens a settled run while tools show and folds it again when they do not', () => {
     const store = getDefaultStore();
-    store.set(toolVerbosityDefaultAtom, 'detailed');
+    store.set(verbosityDefaultAtom, 'normal');
     try {
       renderGroup({
         ...baseProps,
@@ -1109,10 +1115,10 @@ describe('ToolCallGroup image hoisting', () => {
       });
       const header = screen.getByRole('button', { name: 'Searched the web 2 times' });
       expect(header).toHaveAttribute('aria-expanded', 'true');
-      act(() => store.set(toolVerbosityDefaultAtom, 'native'));
+      act(() => store.set(verbosityDefaultAtom, 'read-edits'));
       expect(header).toHaveAttribute('aria-expanded', 'false');
     } finally {
-      store.set(toolVerbosityDefaultAtom, 'native');
+      store.set(verbosityDefaultAtom, 'read-edits');
     }
   });
 

@@ -10,7 +10,8 @@ import type { Dispatch, ReactNode, SetStateAction } from 'react';
 import type { TShowToast } from '@librechat/client';
 import type { ToolCallPhase } from '../core/parts/toolCallPhase';
 import type { ToolLabelTitles } from '../core/parts/toolLabels';
-import type { ToolVerbosity } from '../core/parts/verbosity';
+import { DEFAULT_VERBOSITY, profileSet } from '../core/parts/verbosity';
+import type { Visibility } from '../core/parts/verbosity';
 
 /** The message a part renders in, as its host reports it. */
 export type MessagePartMessage = {
@@ -264,8 +265,9 @@ export interface MessagePartsHost {
   useShowThinking: () => boolean;
   /** Whether the viewer wants tool cards and tool groups expanded by default. */
   useAutoExpandTools: () => boolean;
-  /** How much tool work the chat of the current message shows; `native` when absent. */
-  useToolVerbosity?: () => ToolVerbosity;
+  /** What a chat shows (the TUI's `/verbosity`): the named chat, else the current message's;
+   *  `normal` when absent. */
+  useVerbosity?: (conversationId?: string | null) => Visibility;
   /** Whether the viewer wants LaTeX in markdown rendered as math. */
   useLaTeXParsing: () => boolean;
   /** The direction chat text is typed in; `auto` resolves it from the text itself. */
@@ -328,9 +330,14 @@ export function MessagePartsHostProvider({
   );
 }
 
-/** The chat's tool verbosity, `native` for a host that does not offer one. */
-export function useHostToolVerbosity(host: MessagePartsHost): ToolVerbosity {
-  return host.useToolVerbosity?.() ?? 'native';
+const STARTING_VISIBILITY = profileSet(DEFAULT_VERBOSITY);
+
+/** The chat's verbosity, `normal` for a host that does not offer one. */
+export function useHostVerbosity(
+  host: MessagePartsHost,
+  conversationId?: string | null,
+): Visibility {
+  return host.useVerbosity?.(conversationId) ?? STARTING_VISIBILITY;
 }
 
 /** The host of the nearest provider, or the registered default. */

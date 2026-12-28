@@ -124,6 +124,16 @@ upstream. Each patch is one commit with its tests.
   the key the next day). The dropdown keeps every shorter option, and `interface.userKeyExpiry`
   in `librechat.yaml` (`never`, `30m`, `2h`, `12h`, `1d`, `7d`, `30d`; default `never`) picks
   what the dialog offers first.
+- **Verbosity.** A chat's verbosity is letibot's TUI `/verbosity` ladder: Conversation (your
+  messages and the answers), Read edits (plus each edit with its diff), Terse (plus one row per tool
+  call), Normal (plus thinking, folded; the default) and Loud (plus who else changed what in a
+  shared chat, and background notes and wake turns unfolded). Below Loud each run of notes or wake
+  turn is one line, drawn at every rung: a delivery and the session's answer to it are the
+  conversation. Switches for edits, tool calls, tool payloads, thinking and system rows make a
+  custom set, refused where no rung could draw it, as the TUI refuses it. It only hides or folds
+  rows: cards, notices, errors and the user's own messages and acts are never hidden, and an edit
+  row is its title and diff, with the raw arguments only when tool payloads are open. Per chat, kept
+  in the browser; the header button, or the overflow menu on a phone; the default in Settings, Chat.
 - **Human tool labels.** A tool row, the live line above it, a group header, a background task
   card, a subagent progress row and a letibot tool row name the tool the way a person would
   ("Preparing Web Search", not `brave_web_search` or `search_mcp_Google`), and the expanded panel's
