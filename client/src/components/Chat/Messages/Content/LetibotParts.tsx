@@ -89,7 +89,11 @@ export function LetibotMediaPart({ media }: { media: TAttachment[] }) {
     return null;
   }
   return (
-    <div data-testid="letibot-tool-media" className="not-prose mt-2 max-w-full min-w-0">
+    <div
+      data-testid="letibot-tool-media"
+      data-card=""
+      className="not-prose mt-2 max-w-full min-w-0"
+    >
       <AttachmentGroup attachments={media} />
     </div>
   );
