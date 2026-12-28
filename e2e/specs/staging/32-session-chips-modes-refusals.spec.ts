@@ -221,9 +221,7 @@ test('the bar reads the cache figure, colours the share, and says nothing it did
   await mock.post('/_mock/head/status', { data: { [SESSION]: { resident: 210_000 } } });
   await openChat(chat, id);
   await expect(page.getByTestId('letibot-status-context')).toHaveText('210k / 262k ctx');
-  await expect(
-    page.getByTestId('letibot-status-progress').locator('.bg-status-warning'),
-  ).toHaveCount(1);
+  await expect(page.getByTestId('letibot-status-context')).toHaveClass(/text-status-warning/);
   await shot(page, testInfo, 'status-amber-1440x900-light');
 
   /* Zero is head-api for "never measured", so the bar says nothing rather than `0 / 0` or `0%`. */
@@ -233,19 +231,18 @@ test('the bar reads the cache figure, colours the share, and says nothing it did
   await openChat(chat, id);
   await expect(page.getByTestId('letibot-status-context')).toHaveCount(0);
   await expect(page.getByTestId('letibot-status-cached')).toHaveCount(0);
-  await expect(page.getByTestId('letibot-status-progress')).toHaveCount(0);
-  await expect(page.getByTestId('letibot-status-llm')).toHaveText('deepseek-v4.1-flash');
+  await expect(page.getByTestId('letibot-model-chip')).toContainText('deepseek-v4.1-flash');
   await shot(page, testInfo, 'status-unmeasured-1440x900-light');
 
-  /* The dark bar sits in the composer's dock, where the header's ink does not reach: the model's
-   * name carries its own token, so it does not read as dark ink on a dark bar. */
+  /* The row sits in the header now; each figure still carries its own token, so it does not read
+   * as dark ink on a dark bar. */
   await mock.post('/_mock/head/status', {
     data: { [SESSION]: { resident: 41234, window: 262144, cached_pct: 92 } },
   });
   await themed(chat, id, 'dark');
   const bar = page.getByTestId('letibot-status-bar');
-  const llm = page.getByTestId('letibot-status-llm');
-  await expect(llm).toHaveText('deepseek-v4.1-flash');
+  const llm = page.getByTestId('letibot-status-context');
+  await expect(llm).toHaveText('41k / 262k ctx');
   const barLuma = luminance(await shownBackground(bar));
   const textLuma = luminance(await llm.evaluate((node) => getComputedStyle(node).color));
   expect(barLuma).toBeLessThan(0.35);

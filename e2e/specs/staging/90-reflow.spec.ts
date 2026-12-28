@@ -3301,8 +3301,8 @@ const FEATURES: Feature[] = [
     layers: chatLayers,
   },
   {
-    /* The three red and grey boxes a broken turn leaves: the stored error in the transcript, the
-     * pinned notice and the status row. All three stand on the message column's edges. */
+    /* The boxes a broken turn leaves: the stored error in the transcript and the pinned notice.
+     * Both stand on the message column's edges; the status row is in the header. */
     id: 'notice-boxes',
     fold: true,
     chat: 'oldDeadline',
@@ -3319,12 +3319,11 @@ const FEATURES: Feature[] = [
       const stored = page.locator('[data-testid="notice"][data-placement="inline"]').last();
       await expect(stored).toBeVisible();
       await expect(pinnedNotice(page)).toBeVisible();
-      const bar = page.getByTestId('letibot-status-bar');
-      await expect(bar).toBeVisible();
+      await expect(page.getByTestId('chat-header').getByTestId('letibot-status-bar')).toBeVisible();
       await stored.scrollIntoViewIfNeeded();
       const edges = async () => {
         const boxes = await Promise.all(
-          [stored, pinnedNotice(page), bar].map((one) => one.boundingBox()),
+          [stored, pinnedNotice(page)].map((one) => one.boundingBox()),
         );
         return boxes.map((box) =>
           box ? [Math.round(box.x), Math.round(box.x + box.width)] : null,
@@ -3333,18 +3332,18 @@ const FEATURES: Feature[] = [
       await expect
         .poll(
           async () => {
-            const [a, b, c] = await edges();
-            if (a == null || b == null || c == null) {
+            const [a, b] = await edges();
+            if (a == null || b == null) {
               return false;
             }
             /* On a short screen the pinned notice is one item of the dock's row, inside the edges. */
             const notice = short
               ? b[0] >= a[0] - 1 && b[1] <= a[1] + 1
               : Math.abs(a[0] - b[0]) <= 1 && Math.abs(a[1] - b[1]) <= 1;
-            return notice && Math.abs(a[0] - c[0]) <= 1 && Math.abs(a[1] - c[1]) <= 1;
+            return notice;
           },
           {
-            message: `the three boxes share the message column's edges: ${JSON.stringify(await edges())}`,
+            message: `the two boxes share the message column's edges: ${JSON.stringify(await edges())}`,
           },
         )
         .toBe(true);

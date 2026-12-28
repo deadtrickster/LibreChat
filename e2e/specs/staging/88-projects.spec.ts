@@ -411,10 +411,13 @@ test.describe('projects', () => {
           prompt: 'rerun the sweep at 64 warehouses',
         },
       ]);
-    // The new session's chat opens, named project/title@box in the picker.
-    await expect(alex.page.getByTestId('model-selector-button')).toContainText(
-      'stroppy/stroppy-1@box1',
-      { timeout: 20_000 },
+    // The new session's chat opens, drawn as the breadcrumb project › title@box.
+    await expect(alex.page.getByTestId('model-selector-button')).toContainText('stroppy-1@box1', {
+      timeout: 20_000,
+    });
+    await expect(alex.page.getByTestId('letibot-crumb-project')).toHaveAttribute(
+      'title',
+      'stroppy',
     );
     await shoot(alex.page, 'projects', 'started', testInfo);
     await close(alex);

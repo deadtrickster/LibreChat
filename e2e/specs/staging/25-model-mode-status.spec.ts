@@ -119,10 +119,10 @@ test('the header chips and the status bar tell the truth about a letibot session
   await expect(chip).toHaveText('GLM 5.4');
   await expect.poll(() => runState(mock)).toMatchObject({ llm: 'glm-5.4' });
 
-  // (d) The status bar reads the session: its LLM, and how full its window is.
-  const bar = page.getByTestId('letibot-status-bar');
+  // (d) The header row reads the session: how full its window is. The wide header names the LLM
+  // on its chip, so the row does not repeat it.
+  const bar = page.getByTestId('chat-header').getByTestId('letibot-status-bar');
   await expect(bar).toBeVisible();
-  await expect(page.getByTestId('letibot-status-llm')).toHaveText('glm-5.4');
   await expect(page.getByTestId('letibot-status-context')).toHaveText('41k / 262k ctx');
   await shot(page, testInfo, 'status-bar-1440x900-light');
 
@@ -196,17 +196,13 @@ test('the header chips and the status bar tell the truth about a letibot session
   await openChat(alex, id, true);
   await expect(page.getByTestId('letibot-status-context')).toHaveText('210k / 262k ctx');
   await expect(page.getByTestId('letibot-status-notice')).toHaveText('Waiting on your answer');
-  /* The bar's own fill, not only the state dot, carries the warning. */
-  await expect(
-    page.getByTestId('letibot-status-progress').locator('.bg-status-warning'),
-  ).toHaveCount(1);
+  /* The context figure itself, not only the state dot, carries the warning. */
+  await expect(page.getByTestId('letibot-status-context')).toHaveClass(/text-status-warning/);
   await shot(page, testInfo, 'status-bar-amber-1440x900-light');
 
   await mock.post('/_mock/head/status', { data: { [SESSION]: { context_tokens: 250_000 } } });
   await openChat(alex, id, true);
-  await expect(page.getByTestId('letibot-status-progress').locator('.bg-status-error')).toHaveCount(
-    1,
-  );
+  await expect(page.getByTestId('letibot-status-context')).toHaveClass(/text-status-error/);
 
   // (g) The consent card is answered only by an act on the card.
   await page.getByTestId('card-choice-1').click();

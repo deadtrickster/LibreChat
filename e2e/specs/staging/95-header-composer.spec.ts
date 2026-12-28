@@ -191,20 +191,17 @@ async function checkChips(page: Page, width: number) {
   }
 }
 
-/** The pill and the status line stand on one column, and the status line is a caption, not a box. */
+/** The session's figures are in the header row, not on a row of their own above the composer. */
 async function checkComposerStack(page: Page) {
-  const pill = page.getByTestId('card-expand');
   const bar = page.getByTestId('letibot-status-bar');
-  await expect(pill).toBeVisible();
-  await expect(bar).toBeVisible();
-  const [a, b] = await Promise.all([pill.boundingBox(), bar.boundingBox()]);
-  expect(a && b, 'both boxes measured').toBeTruthy();
-  expect(Math.abs(a!.x - b!.x), 'left edges line up').toBeLessThanOrEqual(1);
-  expect(Math.abs(a!.x + a!.width - (b!.x + b!.width)), 'right edges line up').toBeLessThanOrEqual(
-    1,
-  );
-  const border = await bar.evaluate((el) => getComputedStyle(el).borderTopWidth);
-  expect(border, 'the status line draws no box of its own').toBe('0px');
+  await expect(page.getByTestId('card-expand')).toBeVisible();
+  await expect(header(page).getByTestId('letibot-status-bar')).toBeVisible();
+  await expect(bar).toHaveCount(1);
+  const [h, b] = await Promise.all([header(page).boundingBox(), bar.boundingBox()]);
+  expect(h && b, 'both boxes measured').toBeTruthy();
+  expect(b!.height, 'one line').toBeLessThanOrEqual(24.5);
+  expect(b!.y, 'inside the header').toBeGreaterThanOrEqual(h!.y);
+  expect(b!.y + b!.height, 'inside the header').toBeLessThanOrEqual(h!.y + h!.height);
 }
 
 /** The opener's paths break inside the message instead of running past it; code keeps its rule. */

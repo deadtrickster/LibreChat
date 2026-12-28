@@ -2800,6 +2800,8 @@ def head_status(model):
         }
         if run["status"].get("progress") is not None:
             row["progress"] = run["status"]["progress"]
+        if run["status"].get("last_turn") is not None:
+            row["last_turn"] = run["status"]["last_turn"]
     if "notice" not in shaped and notice is not None:
         row["notice"] = notice
     if asking or running:
@@ -6466,6 +6468,8 @@ class Handler(BaseHTTPRequestHandler):
                         if key in shape:
                             state["status"][key] = shape[key]
                             SESSION_SHAPED.setdefault(model, set()).add(key)
+                    if "last_turn" in shape:
+                        state["status"]["last_turn"] = shape["last_turn"]
                     if "priority" in shape:
                         state["priority"] = shape["priority"]
                     if "progress" in shape:
