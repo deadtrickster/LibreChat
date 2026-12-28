@@ -443,7 +443,9 @@ function Bar({
             className={cn(
               rowClass,
               'pb-1.5 motion-reduce:transition-none',
-              rowsMotion ? 'duration-theme-normal transition-transform ease-out' : 'transition-none',
+              rowsMotion
+                ? 'duration-theme-normal transition-transform ease-out'
+                : 'transition-none',
               dictating ? 'translate-y-3' : 'translate-y-0',
             )}
           >

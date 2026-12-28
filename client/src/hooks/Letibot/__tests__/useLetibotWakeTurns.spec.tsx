@@ -110,4 +110,3 @@ describe('useLetibotWakeTurns', () => {
     await waitFor(() => expect(mockRead).toHaveBeenCalledTimes(1));
   });
 });
-

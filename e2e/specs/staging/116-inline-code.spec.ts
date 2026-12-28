@@ -26,7 +26,9 @@ for (const theme of ['light', 'dark'] as const) {
       expect(look.ratio).toBeGreaterThan(0.85);
       expect(look.ratio).toBeLessThan(0.9);
       const bold = reply.locator('strong + code, li code').first();
-      expect(Number(await bold.evaluate((el) => getComputedStyle(el).fontWeight))).toBeLessThan(500);
+      expect(Number(await bold.evaluate((el) => getComputedStyle(el).fontWeight))).toBeLessThan(
+        500,
+      );
       for (const [width, height] of [
         [390, 844],
         [1440, 900],

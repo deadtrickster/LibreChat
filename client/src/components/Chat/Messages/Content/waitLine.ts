@@ -56,7 +56,10 @@ export function prefillLeftS(prefill: LetibotPrefill): number | null {
   if (prefill.time_ms < MIN_RATE_MS || done <= 0 || prefill.processed >= prefill.total) {
     return null;
   }
-  const left = Math.max(1, Math.round((prefill.total - prefill.processed) / (done / prefill.time_ms) / 1000));
+  const left = Math.max(
+    1,
+    Math.round((prefill.total - prefill.processed) / (done / prefill.time_ms) / 1000),
+  );
   return left > MAX_LEFT_S ? null : left;
 }
 
@@ -87,8 +90,10 @@ export function contentSignature(
       continue;
     }
     parts += 1;
-    const value = (part as { text?: unknown; think?: unknown }).text ?? (part as { think?: unknown }).think;
-    const text = typeof value === 'string' ? value : (value as { value?: unknown } | undefined)?.value;
+    const value =
+      (part as { text?: unknown; think?: unknown }).text ?? (part as { think?: unknown }).think;
+    const text =
+      typeof value === 'string' ? value : (value as { value?: unknown } | undefined)?.value;
     size += typeof text === 'string' ? text.length : 0;
     if (part.type === ContentTypes.TOOL_CALL && toolName(part) == null) {
       ended += 1;
@@ -113,7 +118,12 @@ export function serverPhase(progress: LetibotProgress | null | undefined): WaitP
         return { kind: 'prefill', percent: 0, leftS: null, estimated: true };
       }
       const percent = Math.min(99, Math.floor((prefill.processed / prefill.total) * 100));
-      return { kind: 'prefill', percent, leftS: prefillLeftS(prefill), estimated: prefill.estimated };
+      return {
+        kind: 'prefill',
+        percent,
+        leftS: prefillLeftS(prefill),
+        estimated: prefill.estimated,
+      };
     }
     case 'thinking':
       return { kind: 'thinking' };

@@ -39,7 +39,10 @@ function mount(turnStart: number | null) {
     </JotaiProvider>
   );
   const view = render(tree([text('')]));
-  return { ...view, rerenderWith: (content: TMessageContentParts[]) => view.rerender(tree(content)) };
+  return {
+    ...view,
+    rerenderWith: (content: TMessageContentParts[]) => view.rerender(tree(content)),
+  };
 }
 
 async function tick(ms: number) {

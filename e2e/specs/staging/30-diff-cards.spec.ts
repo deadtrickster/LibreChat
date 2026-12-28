@@ -538,7 +538,9 @@ test('a diff card shows what the golden says, and its summary jumps back to it',
     const gap = () =>
       target.evaluate((el) => {
         const chat = document.querySelector('[data-testid="chat-header"]');
-        return Math.round(el.getBoundingClientRect().top - (chat?.getBoundingClientRect().bottom ?? 0));
+        return Math.round(
+          el.getBoundingClientRect().top - (chat?.getBoundingClientRect().bottom ?? 0),
+        );
       });
     await expect.poll(gap, { timeout: 5_000 }).toBeGreaterThanOrEqual(0);
     await expect.poll(gap, { timeout: 5_000 }).toBeLessThanOrEqual(16);

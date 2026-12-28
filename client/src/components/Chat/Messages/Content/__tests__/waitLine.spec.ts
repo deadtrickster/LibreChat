@@ -76,7 +76,9 @@ describe('wait line phases', () => {
     expect(prefillLeftS({ ...prefill, processed: 100, time_ms: 200 })).toBeNull();
     expect(prefillLeftS({ ...prefill, cache: 4_000, processed: 4_000, time_ms: 5_000 })).toBeNull();
     expect(prefillLeftS({ ...prefill, processed: 8_000, time_ms: 4_000 })).toBe(12);
-    expect(prefillLeftS({ ...prefill, total: 1_000_000, processed: 10, time_ms: 10_000 })).toBeNull();
+    expect(
+      prefillLeftS({ ...prefill, total: 1_000_000, processed: 10, time_ms: 10_000 }),
+    ).toBeNull();
     expect(
       serverPhase({
         phase: 'prefill',
@@ -117,4 +119,3 @@ describe('wait line phases', () => {
     expect(formatElapsed(125_000)).toBe('2 min 05 s');
   });
 });
-

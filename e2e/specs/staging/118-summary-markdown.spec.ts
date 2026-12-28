@@ -12,7 +12,10 @@ for (const theme of ['light', 'dark'] as const) {
     try {
       await s.context.addInitScript((value) => localStorage.setItem('color-theme', value), theme);
       await s.page.goto(`/c/${CHAT}`);
-      await s.page.getByRole('button', { name: /summarized|compacted/i }).first().click();
+      await s.page
+        .getByRole('button', { name: /summarized|compacted/i })
+        .first()
+        .click();
       const body = s.page.getByTestId('summary-markdown');
       await expect(body.getByRole('heading', { name: 'Constraints & Preferences' })).toBeVisible();
       await expect(body.locator('strong', { hasText: 'Viewer identity' })).toBeVisible();

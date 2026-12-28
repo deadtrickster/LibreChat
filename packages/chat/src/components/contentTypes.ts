@@ -43,7 +43,10 @@ export type ContentFolding = {
   hides?: (part: StoredContentPart) => boolean;
   /** Runs of rows that fold into one, first index to last, over the message's rows: a part,
    *  or `null` where a group of tool calls stands. */
-  runs?: (parts: ReadonlyArray<StoredContentPart | null>, wakeTurn?: boolean) => Map<number, number>;
+  runs?: (
+    parts: ReadonlyArray<StoredContentPart | null>,
+    wakeTurn?: boolean,
+  ) => Map<number, number>;
   /** Draws one folded run. `previous` is the row before it, `afterNote` whether that row was a
    *  note line or a folded run. */
   renderRun?: (props: {
