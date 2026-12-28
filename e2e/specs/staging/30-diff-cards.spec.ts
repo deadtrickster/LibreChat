@@ -258,9 +258,10 @@ const FEATURES: Feature[] = [
     surface: diffCards,
   },
   {
-    // The default detail level: the run stays folded and its diffs sit under its sentence.
+    // A run the reader folded: its diffs sit under its sentence.
     id: 'diff-folded',
     chat: 'edit',
+    arrange: foldRun,
     surface: (page) => page.getByTestId('tool-group-diffs').first(),
   },
   {
@@ -538,7 +539,9 @@ test('a diff card shows what the golden says, and its summary jumps back to it',
     const gap = () =>
       target.evaluate((el) => {
         const chat = document.querySelector('[data-testid="chat-header"]');
-        return Math.round(el.getBoundingClientRect().top - (chat?.getBoundingClientRect().bottom ?? 0));
+        return Math.round(
+          el.getBoundingClientRect().top - (chat?.getBoundingClientRect().bottom ?? 0),
+        );
       });
     await expect.poll(gap, { timeout: 5_000 }).toBeGreaterThanOrEqual(0);
     await expect.poll(gap, { timeout: 5_000 }).toBeLessThanOrEqual(16);
@@ -549,6 +552,14 @@ test('a diff card shows what the golden says, and its summary jumps back to it',
     await close(s);
   }
 });
+
+/** The chat's first run, folded by hand: runs open one row per call at the default verbosity. */
+async function foldRun(page: Page) {
+  const header = page.locator('[data-fold-root]').first().locator('button').first();
+  await expect(header).toHaveAttribute('aria-expanded', 'true');
+  await header.click();
+  await expect(header).toHaveAttribute('aria-expanded', 'false');
+}
 
 test('a folded run shows its diffs under its sentence, and its open rows show them', async ({
   browser,
@@ -561,7 +572,8 @@ test('a folded run shows its diffs under its sentence, and its open rows show th
     const paths = tool.edits.map((edit) => edit.path);
     await openChat(s, seats!.edit);
     const header = s.page.locator('[data-fold-root]').first().locator('button').first();
-    await expect(header).toHaveAttribute('aria-expanded', 'false');
+    // Runs open one row per call at the default verbosity; the reader folds this one.
+    await foldRun(s.page);
     const folded = s.page.getByTestId('tool-group-diffs');
     await expect(folded).toBeVisible();
     const cards = folded.getByTestId('file-diff');

@@ -521,13 +521,20 @@ test('a call the session does not hold is one refusal line, and the preview stay
   }
 });
 
-test('an edit row keeps its diff cards and shows its arguments, not its output', async ({
+test('an edit row is its diff; its arguments, not its output, only with tool payloads open', async ({
   browser,
 }) => {
   const mock = await pwRequest.newContext({ baseURL: MOCK });
   await reset(mock);
   const s = await open(browser, 'alex');
   try {
+    await openChat(s, seats!.edit);
+    // Below tools=open the diff is the readable form of the arguments, as in the TUI.
+    await expect(s.page.getByTestId('file-diff')).toHaveCount(1);
+    await expect(s.page.getByTestId('tool-payload')).toHaveCount(0);
+    await s.page.evaluate(() =>
+      localStorage.setItem('verbosity', JSON.stringify('custom tools=open')),
+    );
     await openChat(s, seats!.edit);
     const payload = await expandPanel(s.page);
     await expect(payload.getByTestId('tool-payload-args-text')).toHaveText(

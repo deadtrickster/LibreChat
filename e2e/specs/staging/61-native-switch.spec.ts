@@ -2,16 +2,17 @@ import { expect, test } from '@playwright/test';
 import type { APIRequestContext, Browser, Page, TestInfo } from '@playwright/test';
 import type { Session } from './helpers';
 import {
-  PASSWORD,
-  USERS,
   apiAs,
+  atLoud,
   close,
   expectAlive,
   open,
   openChat,
+  PASSWORD,
   sharedChat,
   startChat,
   typeText,
+  USERS,
 } from './helpers';
 import { checkReflow, shoot } from './reflow';
 
@@ -69,6 +70,8 @@ async function expectIdleComposer(page: Page) {
 
 /** A shared chat where Kid switched the model and posted to people, the state of the report. */
 async function switchedChat(alex: Session, kid: Session, opener: string): Promise<string> {
+  // Kid's switch is a `system` row on Alex's page, drawn at loud.
+  await atLoud(alex);
   const id = await sharedChat(alex, kid, opener);
   await openChat(kid, id, true);
   await openChat(alex, id, true);
@@ -190,6 +193,8 @@ async function openAt(
     },
     { nav: String(viewport.width >= 768), chosen: theme },
   );
+  // Kid's switch is a `system` row on Alex's page, drawn at loud.
+  await context.addInitScript(() => localStorage.setItem('verbosity', JSON.stringify('loud')));
   const page = await context.newPage();
   await page.goto('/login');
   await page.getByLabel('Email').fill(USERS.alex.email);

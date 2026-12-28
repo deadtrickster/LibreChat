@@ -8,7 +8,6 @@ import {
   messageBodies,
   open,
   openChat,
-  openToolGroups,
   send,
   startChat,
   waitForAnswer,
@@ -382,11 +381,11 @@ test('a letibot turn runs and ends on the native indicators, and none of its own
 });
 
 /**
- * A run of consecutive tool calls is one folded group row, not one row per call: the native chat
- * folds its own run of three calls, and a letibot turn's three fences in a row must draw the same
- * group row — the same elements and the same words — with no row stacked under it until opened.
- * The group's header is compared, not its whole root: a native CAD result carries file attachments
- * (the run's files fold under the group) and a remote fence attaches none.
+ * A run of consecutive tool calls is one group row: the native chat groups its own run of three
+ * calls, and a letibot turn's three fences in a row draw the same group row, the same elements and
+ * the same words. At the default verbosity the group is open, one row per call; folded, it stacks
+ * no row under it. The group's header is compared, not its whole root: a native CAD result carries
+ * file attachments and a remote fence attaches none.
  */
 test('a letibot run of calls folds into the same one group row as a native run', async ({
   browser,
@@ -405,8 +404,9 @@ test('a letibot run of calls folds into the same one group row as a native run',
   const nativeGroup = nativeGroups.first();
   const nativeButton = nativeGroup.locator('button').first();
   await expect(nativeButton, 'the native group names its count').toContainText('Ran 3 actions');
-  await expect(nativeButton, 'a finished run folds').toHaveAttribute('aria-expanded', 'false');
-  await expect(native.page.getByTestId('tool-call'), 'a folded run mounts no row').toHaveCount(0);
+  // At the default verbosity a finished run is open, one row per call, as in the TUI.
+  await expect(nativeButton, 'a finished run is open').toHaveAttribute('aria-expanded', 'true');
+  await expect(native.page.getByTestId('tool-call'), 'one row per call').toHaveCount(3);
   await expect
     .poll(async () => words(headerOf(nativeGroup)), {
       message: 'the native group takes the advertised title from the catalog',
@@ -424,7 +424,7 @@ test('a letibot run of calls folds into the same one group row as a native run',
     const group = groups.first();
     const button = group.locator('button').first();
     await expect(button, 'the group names its count').toContainText('Ran 3 actions');
-    await expect(button, 'the run folds').toHaveAttribute('aria-expanded', 'false');
+    await expect(button, 'the run is open').toHaveAttribute('aria-expanded', 'true');
     await expect
       .poll(() => words(headerOf(group)), {
         message: 'the mapped group names the tool as the native group does',
@@ -436,11 +436,14 @@ test('a letibot run of calls folds into the same one group row as a native run',
     expect(await words(headerOf(group)), 'the group row says what the native one says').toBe(
       nativeWords,
     );
-    await expect(page.getByTestId('tool-call'), 'no row is stacked under the fold').toHaveCount(0);
+    await expect(page.getByTestId('tool-call'), 'the one group holds the run’s rows').toHaveCount(
+      3,
+    );
 
-    // Opened, the one group holds the run's three rows.
-    await openToolGroups(page);
-    await expect(page.getByTestId('tool-call')).toHaveCount(3);
+    // Folded by hand, no row is stacked under it.
+    await button.click();
+    await expect(button).toHaveAttribute('aria-expanded', 'false');
+    await expect(page.getByTestId('tool-call')).toHaveCount(0);
     await expectAlive(alex);
   } finally {
     await close(alex);

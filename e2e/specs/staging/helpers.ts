@@ -647,3 +647,11 @@ export async function openMenuPanel(page: Page, id: string) {
   await page.getByTestId('nav-user').filter({ visible: true }).first().click();
   await page.getByTestId(`nav-menu-panel-${id}`).click();
 }
+
+/**
+ * Every chat this person opens is read at `loud`, where who else changed what in a shared chat is
+ * drawn: below it that row is hidden, as the TUI hides another head's command.
+ */
+export async function atLoud(s: Session) {
+  await s.page.addInitScript(() => localStorage.setItem('verbosity', JSON.stringify('loud')));
+}

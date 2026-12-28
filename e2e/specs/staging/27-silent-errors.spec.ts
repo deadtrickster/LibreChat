@@ -2,6 +2,7 @@ import { expect, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
 import type { Session } from './helpers';
 import {
+  atLoud,
   close,
   expectAlive,
   makeBrokeSelectable,
@@ -110,6 +111,8 @@ test('every upstream failure ends the turn with a human error on every member’
   test.setTimeout(240_000);
   const alex = await open(browser, 'alex');
   const kid = await open(browser, 'kid');
+  // Kid's switches are a `system` row on Alex's page, drawn at loud.
+  await atLoud(alex);
   const id = await sharedChat(alex, kid, 'silent errors');
   await openChat(alex, id, true);
   await openChat(kid, id, true);

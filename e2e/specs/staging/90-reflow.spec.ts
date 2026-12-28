@@ -306,6 +306,7 @@ type Seats = {
   diffAbs: string;
   navLong: string;
   mixedTurn: string;
+  everyRow: string;
   notes: string;
   oldParts: string;
 };
@@ -580,32 +581,60 @@ async function scrollRailMidway(page: Page) {
 /** The cards of the first opened edit row, in the panel that holds them. */
 const diffCards = (page: Page) => page.getByTestId('file-diff').first().locator('..');
 
-/** The chat's tool detail level, stored as its own control stores it, then the page re-read. */
-async function setToolDetail(page: Page, level: 'native' | 'detailed' | 'raw') {
+/** The chat's verbosity, stored as its own control stores it (the TUI's name for the set), then
+ *  the page re-read. */
+async function setVerbosity(page: Page, name: string) {
   const id = conversationId(page);
   await page.evaluate(
-    ([chat, chosen]) =>
-      localStorage.setItem('toolVerbosityByChat', JSON.stringify({ [chat]: chosen })),
-    [id, level],
+    ([chat, chosen]) => localStorage.setItem('verbosityByChat', JSON.stringify({ [chat]: chosen })),
+    [id, name],
   );
   await page.reload();
   await expect(page.getByTestId('text-input')).toBeVisible();
-  const button = toolGroup(page).locator('button').first();
-  await expect(button).toHaveAttribute('aria-expanded', level === 'native' ? 'false' : 'true');
+  const level = name.startsWith('custom') ? 'custom' : name;
+  const button = page.getByTestId('verbosity-button');
+  if (await button.isVisible().catch(() => false)) {
+    await expect(button).toHaveAttribute('data-level', level);
+  }
 }
 
-/** The tool detail levels: the header's own menu on a wide screen, the overflow menu on a phone. */
-async function openToolDetail(page: Page) {
-  const button = page.getByTestId('tool-detail-button');
+/** A run the reader folded by hand: runs open one row per call at the default verbosity. */
+async function foldToolGroup(page: Page) {
+  const button = toolGroup(page).locator('button').first();
+  await expect(button).toHaveAttribute('aria-expanded', 'true');
+  await button.click();
+  await expect(button).toHaveAttribute('aria-expanded', 'false');
+}
+
+/** The verbosity menu: the header's own on a wide screen, the overflow menu's section on a phone. */
+async function openVerbosity(page: Page) {
+  const button = page.getByTestId('verbosity-button');
   if (await button.isVisible().catch(() => false)) {
     await button.click();
   } else {
-    /* The phone overflow opens the levels in place, from one Tool detail row. */
+    /* The phone overflow opens the ladder in place, from one Verbosity row. */
     await page.getByTestId('header-overflow-menu').click();
     await page.getByTestId('header-section-detail').click();
   }
-  await expect(page.getByRole('menuitemradio', { name: /Detailed/ })).toBeVisible();
+  await expect(page.getByRole('menuitemradio', { name: /^Normal -/ })).toBeVisible();
 }
+
+/** One verbosity reflow row per set, over the chat that holds every row kind. `focus` is false
+ *  for a set that leaves only prose and notices, which hold nothing the Tab key stops at. */
+const verbosityRow = (name: string, id: string, focus = true): Feature => ({
+  id,
+  chat: 'everyRow',
+  live: true,
+  cards: {},
+  arrange: async (page) => {
+    await setVerbosity(page, name);
+    await expect(lastBody(page)).toContainText('All rows drawn.');
+  },
+  surface: lastBody,
+  layers: chatLayers,
+  allowEllipsis: (page) => [page.getByTestId('file-diff-dir'), page.getByTestId('thought-preview')],
+  focus,
+});
 
 /**
  * The session's controls as a person reaches them: the phone's one overflow menu, opened at its top
@@ -2092,7 +2121,7 @@ const FEATURES: Feature[] = [
     chat: 'webRun',
     live: true,
     cards: {},
-    arrange: (page) => setToolDetail(page, 'native'),
+    arrange: foldToolGroup,
     surface: toolGroup,
     layers: chatLayers,
   },
@@ -2101,23 +2130,29 @@ const FEATURES: Feature[] = [
     chat: 'webRun',
     live: true,
     cards: {},
-    arrange: (page) => setToolDetail(page, 'detailed'),
+    arrange: (page) => setVerbosity(page, 'normal'),
     surface: toolGroup,
     layers: chatLayers,
     // A thought's first sentence cuts to an ellipsis on a narrow rail.
     allowEllipsis: (page) => [page.getByTestId('thought-preview')],
   },
   {
-    id: 'tool-detail-control',
-    chat: 'webRun',
+    id: 'verbosity-control',
+    chat: 'everyRow',
     live: true,
     cards: {},
-    arrange: openToolDetail,
-    surface: (page) => page.getByRole('menuitemradio', { name: /Detailed/ }).locator('..'),
+    arrange: openVerbosity,
+    surface: (page) => page.getByRole('menuitemradio', { name: /^Normal -/ }).locator('..'),
     layers: chatLayers,
     // A menu is walked with the arrow keys, not Tab.
     focus: false,
   },
+  verbosityRow('conversation', 'verbosity-conversation', false),
+  verbosityRow('read-edits', 'verbosity-read-edits'),
+  verbosityRow('terse', 'verbosity-terse'),
+  verbosityRow('normal', 'verbosity-normal'),
+  verbosityRow('loud', 'verbosity-loud'),
+  verbosityRow('custom tools=open', 'verbosity-payloads'),
   {
     /* The phone overflow on a session chat: one row per group, the choices one tap in. */
     id: 'overflow-menu',
@@ -3945,6 +3980,14 @@ test.beforeAll(async ({ browser }) => {
     'mixed turn e2e',
     'e2e-mixed-turn change the port',
     'Done: three files changed.',
+  );
+  // Every row kind a letibot reply draws, for the verbosity ladder's rows.
+  made.everyRow = await letibotChat(
+    s,
+    DEFAULT_SEATS[0],
+    'every row e2e',
+    'e2e-every-row change the port',
+    'All rows drawn.',
   );
   // A recovered turn whose history holds the harness's notes: a monitor finding, a room message.
   made.notes = await letibotChat(

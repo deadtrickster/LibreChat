@@ -2038,11 +2038,34 @@ MIXED_TURN_STEPS = (
 )
 
 
-def mixed_turn_content():
-    return "".join(text for kind, text in MIXED_TURN_STEPS if kind == "text")
+def mixed_run(call_id, command, output):
+    contract = {"version": 2, "id": call_id, "name": "bash", "target": command, "outcome": "ok",
+                "summary": output.splitlines()[0], "output": output, "args": {"command": command},
+                "args_bytes": len(command) + 14, "args_truncated": False,
+                "output_bytes": len(output), "output_truncated": False}
+    return mixed_fence("tool", contract, f"> bash: {command} - ok")
 
 
-def mixed_turn_chunks(model):
+# Every row kind a letibot reply draws (`e2e-every-row`), for the verbosity ladder: the mixed turn,
+# a command, the turn's changed-file list and a provider notice.
+EVERY_ROW_STEPS = MIXED_TURN_STEPS + (
+    ("text", mixed_run("call_mx_9", "cargo test -p config", "test result: ok. 12 passed\n")),
+    ("text", mixed_fence("files", {"version": 1, "files": [
+        {"path": "config/server.toml", "added": 1, "removed": 1, "created": False},
+        {"path": "config/client.toml", "added": 1, "removed": 1, "created": False},
+        {"path": "README.md", "added": 1, "removed": 1, "created": False},
+    ]}, "Changed: config/server.toml, config/client.toml, README.md")),
+    ("text", "\n".join(["```letibot-notice", json.dumps({
+        "version": 1, "level": "warn", "code": "slow", "text": "The provider answered slowly."}), "```", ""])),
+    ("text", "All rows drawn.\n"),
+)
+
+
+def mixed_turn_content(steps=MIXED_TURN_STEPS):
+    return "".join(text for kind, text in steps if kind == "text")
+
+
+def mixed_turn_chunks(model, steps=MIXED_TURN_STEPS):
     cid = "chatcmpl-" + uuid.uuid4().hex[:12]
     created = int(time.time())
 
@@ -2051,7 +2074,7 @@ def mixed_turn_chunks(model):
                 "choices": [{"index": 0, "delta": delta, "finish_reason": finish}]}
 
     yield wrap({"role": "assistant", "content": ""})
-    for kind, text in MIXED_TURN_STEPS:
+    for kind, text in steps:
         if kind == "think":
             for piece in chunk_text(text):
                 yield wrap({"reasoning_content": piece})
@@ -6198,6 +6221,10 @@ class Handler(BaseHTTPRequestHandler):
             if path.startswith("/head") and "e2e-live-rows" in last_user_text(body.get("messages")):
                 if body.get("stream"):
                     return self.stream_raw(live_rows_lines(model))
+            if path.startswith("/head") and "e2e-every-row" in last_user_text(body.get("messages")):
+                if body.get("stream"):
+                    record_media(model, mixed_turn_content(EVERY_ROW_STEPS))
+                    return self.stream(mixed_turn_chunks(model, EVERY_ROW_STEPS))
             if path.startswith("/head") and "e2e-mixed-turn" in last_user_text(body.get("messages")):
                 if body.get("stream"):
                     record_media(model, mixed_turn_content())

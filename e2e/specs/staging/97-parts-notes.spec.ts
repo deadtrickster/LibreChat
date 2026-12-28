@@ -167,7 +167,8 @@ test('a long mixed letibot turn: the gaps between its parts, beside a native tur
     keep(testInfo, 'parts-gaps.json', measured);
 
     // Our cards sit the way the native ones do: a picture under its tool row, a diff card under
-    // its group's sentence and between cards, and no "no reply" line in a turn that made media.
+    // its edit row (runs are open one row per call at the default verbosity), and no "no reply"
+    // line in a turn that made media.
     for (const key of ['1440-light', '390-dark']) {
       const ours = (measured[`mixed-${key}`] as Awaited<ReturnType<typeof partGaps>>).gaps;
       const native = (measured[`native-${key}`] as Awaited<ReturnType<typeof partGaps>>).gaps;
@@ -180,7 +181,7 @@ test('a long mixed letibot turn: the gaps between its parts, beside a native tur
           `tool>media ${gap} vs native ${reference}`,
         ).toBeLessThanOrEqual(1);
       }
-      const cards = [...gapsOf(ours, 'diff>diff'), ...gapsOf(ours, 'group>diff')];
+      const cards = gapsOf(ours, 'tool>diff');
       expect(cards.length).toBeGreaterThan(1);
       expect(new Set(cards).size, `card gaps ${cards.join(',')}`).toBe(1);
     }

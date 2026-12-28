@@ -1,7 +1,7 @@
 import { expect, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
 import type { Session } from './helpers';
-import { befriend, close, expectAlive, open, openChat, startChat } from './helpers';
+import { atLoud, befriend, close, expectAlive, open, openChat, startChat } from './helpers';
 
 const selector = (page: Page) => page.getByRole('button', { name: 'Select a model' }).first();
 const systemLine = (page: Page) =>
@@ -31,8 +31,13 @@ async function switchAndFollow(alex: Session, sam: Session) {
   await expect(selector(sam.page), "Sam's selector follows").toContainText('Mock Helper', {
     timeout: 20_000,
   });
-  await expect(systemLine(sam.page)).toHaveCount(1);
+  // Alex's own change is his act, drawn at every rung; on Sam's page it is a `system` row, drawn
+  // at loud only.
   await expect(systemLine(alex.page)).toHaveCount(1);
+  await expect(systemLine(sam.page)).toHaveCount(0);
+  await atLoud(sam);
+  await sam.page.reload();
+  await expect(systemLine(sam.page)).toHaveCount(1);
   await expect(systemLine(sam.page)).toContainText(
     'Alex switched the model: Mock Assistant → Mock Helper',
   );

@@ -13,11 +13,11 @@ import {
 import type { Session } from './helpers';
 
 /**
- * How much tool work a chat shows. At the default level a native run and a letibot run read the
- * same: one folded line, no row mounted, no thought open. The chat's own control moves both the
- * same way: `detailed` opens the run's rows, `raw` opens each row's payload. A run of known kinds
- * collapses to one plain sentence behind a wrench, and its thoughts read by their first sentence.
- * A letibot message saved before P2, its fences still in the text, reads as the same parts.
+ * The chat's verbosity, the TUI's `/verbosity` ladder: conversation, read-edits, terse, normal,
+ * loud, default normal. From terse up a run is one row per call with its payload folded; the
+ * conversation rungs draw the messages, cards and notices, and read-edits adds each edit's diff.
+ * A native run and a letibot run move alike. A letibot message saved before P2, its fences still in
+ * the text, reads as the same parts.
  */
 const MOCK = process.env.E2E_MOCK_URL ?? 'http://localhost:3381';
 const SESSION = 'e2e-session@staging';
@@ -64,11 +64,19 @@ async function letibotReply(
   return { s, id };
 }
 
-/** The chat's level, picked from the header's own menu. */
+/** The chat's profile, picked from the header's own menu. */
 async function pickLevel(page: Page, label: RegExp) {
-  await page.getByTestId('tool-detail-button').click();
+  await page.getByTestId('verbosity-button').click();
   await page.getByRole('menuitemradio', { name: label }).click();
   await expect(page.getByRole('menuitemradio', { name: label })).toHaveCount(0);
+}
+
+/** One of the profile's switches, flipped from the same menu, which stays open for the next. */
+async function flipSwitch(page: Page, label: RegExp) {
+  await page.getByTestId('verbosity-button').click();
+  await page.getByRole('menuitemcheckbox', { name: label }).click();
+  await page.keyboard.press('Escape');
+  await expect(page.getByRole('menuitemcheckbox', { name: label })).toHaveCount(0);
 }
 
 /** What a level puts on screen: groups and their state, rows, open row panels, open thoughts. */
@@ -103,7 +111,7 @@ const skeleton = (node: Locator) =>
     return out;
   });
 
-test('the default level is the same density in a native and a letibot chat, and the control moves both alike', async ({
+test('the default is normal: one row per call in a native and a letibot chat, and the ladder moves both alike', async ({
   browser,
 }) => {
   const native = await open(browser, 'alex');
@@ -117,51 +125,89 @@ test('the default level is the same density in a native and a letibot chat, and 
     const pages = [native.page, remote.s.page];
     for (const page of pages) {
       await expect(page.locator('[data-fold-root]')).toHaveCount(1);
-      await expect(page.getByTestId('tool-detail-button')).toHaveAttribute('data-level', 'native');
+      await expect(page.getByTestId('verbosity-button')).toHaveAttribute('data-level', 'normal');
     }
-    const atNative = await Promise.all(pages.map(density));
-    expect(atNative[0], 'native: one folded line and no row').toEqual({
-      groups: ['false'],
-      rows: 0,
-      openRows: 0,
-    });
-    expect(atNative[1], 'the letibot run reads at the same density').toEqual(atNative[0]);
-    const header = (page: Page) => page.locator('[data-fold-root]').first().locator('div').first();
-    expect(await skeleton(header(remote.s.page)), 'the same folded line').toEqual(
-      await skeleton(header(native.page)),
-    );
-
-    for (const page of pages) {
-      await pickLevel(page, /^Detailed/);
-    }
-    const atDetailed = await Promise.all(pages.map(density));
-    expect(atDetailed[0], 'detailed: the run opens to its rows').toEqual({
+    const atNormal = await Promise.all(pages.map(density));
+    expect(atNormal[0], 'normal: the run is one row per call, payloads folded').toEqual({
       groups: ['true'],
       rows: 3,
       openRows: 0,
     });
-    expect(atDetailed[1]).toEqual(atDetailed[0]);
+    expect(atNormal[1], 'the letibot run reads at the same density').toEqual(atNormal[0]);
 
     for (const page of pages) {
-      await pickLevel(page, /^Raw/);
+      await pickLevel(page, /^Conversation -/);
+    }
+    for (const page of pages) {
+      await expect(page.locator('[data-fold-root]')).toHaveCount(0);
+      await expect(page.getByTestId('tool-call')).toHaveCount(0);
+    }
+
+    for (const page of pages) {
+      await pickLevel(page, /^Terse -/);
+      await flipSwitch(page, /^Tool payloads open/);
     }
     for (const page of pages) {
       await expect.poll(async () => (await density(page)).openRows).toBe(3);
     }
-    expect((await density(remote.s.page)).rows).toBe(3);
     await expect(remote.s.page.getByTestId('tool-payload')).toHaveCount(3);
 
-    // The level is the chat's own and outlives a reload; back at native the run folds again.
+    // The set is the chat's own and outlives a reload; a set no profile names reads as custom.
     await openChat(remote.s, remote.id);
-    await expect(remote.s.page.getByTestId('tool-detail-button')).toHaveAttribute(
+    await expect(remote.s.page.getByTestId('verbosity-button')).toHaveAttribute(
       'data-level',
-      'raw',
+      'custom',
     );
-    await pickLevel(remote.s.page, /^Native/);
-    await expect.poll(async () => (await density(remote.s.page)).groups).toEqual(['false']);
+    await pickLevel(remote.s.page, /^Normal -/);
+    await expect.poll(async () => (await density(remote.s.page)).openRows).toBe(0);
   } finally {
     await close(native);
     await close(remote.s);
+  }
+});
+
+test('every row kind is drawn from the rung the TUI draws it', async ({ browser }) => {
+  const { s } = await letibotReply(browser, 'e2e-every-row change the port', 'All rows drawn.');
+  const { page } = s;
+  const body = page.getByTestId('message-body').last();
+  const count = async () => ({
+    rows: await body.getByTestId('tool-call').count(),
+    diffs: await body.getByTestId('file-diff').count(),
+    files: await body.getByTestId('file-changes').count(),
+    thoughts: await body.getByTestId('thought-preview').count(),
+    notices: await body.getByTestId('notice').count(),
+    // An edit's raw arguments: the diff is their readable form, so they show only with payloads open.
+    editArgs: await body
+      .getByTestId('tool-payload-args-text')
+      .filter({ hasText: 'old_string' })
+      .count(),
+  });
+  try {
+    await expect(body).toContainText('All rows drawn.');
+
+    await pickLevel(page, /^Conversation -/);
+    await expect
+      .poll(count)
+      .toMatchObject({ rows: 0, diffs: 0, files: 0, thoughts: 0, notices: 1 });
+    await expect(body).toContainText('Both files now agree on port 8080.');
+
+    await pickLevel(page, /^Read edits -/);
+    // An edit is its title and its diff: the arguments are the payload, open only at tools=open.
+    await expect.poll(count).toMatchObject({ diffs: 3, files: 0, thoughts: 0, editArgs: 0 });
+    await expect(body.getByText('cargo test -p config')).toHaveCount(0);
+
+    await pickLevel(page, /^Terse -/);
+    await expect.poll(count).toMatchObject({ diffs: 3, files: 1, thoughts: 0, editArgs: 0 });
+    await expect(body.getByText(/cargo test -p config/).first()).toBeVisible();
+
+    await pickLevel(page, /^Normal -/);
+    await expect.poll(async () => (await count()).thoughts).toBeGreaterThan(0);
+    await expect.poll(async () => (await count()).editArgs).toBe(0);
+
+    await flipSwitch(page, /^Tool payloads open/);
+    await expect.poll(async () => (await count()).editArgs).toBeGreaterThan(0);
+  } finally {
+    await close(s);
   }
 });
 
@@ -173,13 +219,12 @@ test('a settled research run reads as one sentence behind a wrench, its thoughts
   try {
     const group = page.locator('[data-fold-root]').first();
     const button = group.locator('button').first();
-    await expect(button).toHaveAttribute('aria-expanded', 'false');
+    await expect(button).toHaveAttribute('aria-expanded', 'true');
     await expect(button).toContainText('Searched the web 6 times and read 1 page');
     await expect(group.locator('svg.lucide-wrench').first()).toBeVisible();
     const headerWords = (await button.innerText()).replace(/\s+/g, ' ').trim();
     expect(headerWords, 'no list of tool names beside the sentence').not.toContain('·');
 
-    await pickLevel(page, /^Detailed/);
     // Six searches (the web-search row) and the page read (the shared tool row).
     const panel = group.getByTestId('tool-call-group-panel');
     // A search row says its sentence twice (its label and its status line): count the queries.
@@ -197,7 +242,7 @@ test('a settled research run reads as one sentence behind a wrench, its thoughts
     expect(words, 'no row names a server').not.toMatch(/ in (Brave|Web|letibot)\b/);
 
     // The payload panel weighs what it shows.
-    await pickLevel(page, /^Raw/);
+    await flipSwitch(page, /^Tool payloads open/);
     const size = page.getByTestId('tool-payload-output-size').first();
     await expect(size).toBeVisible();
     await expect(size).not.toHaveText('0 B');
@@ -213,7 +258,6 @@ test('a letibot message saved before P2 renders through the same parts as a new 
   const fresh = s.page;
   try {
     // A new turn on the same fence.
-    await pickLevel(fresh, /^Detailed/);
     const freshRow = fresh.getByTestId('tool-call').first();
     await expect(freshRow).toBeVisible();
     const freshShape = await skeleton(fresh.getByTestId('message-body').last());
@@ -232,7 +276,6 @@ test('a letibot message saved before P2 renders through the same parts as a new 
     expect(reply?.content?.map((part) => part.type)).toEqual(['text', 'tool_call', 'text']);
 
     await openChat(s, OLD_CHAT);
-    await pickLevel(fresh, /^Detailed/);
     const oldRow = fresh.getByTestId('tool-call').first();
     await expect(oldRow).toBeVisible();
     expect(await skeleton(fresh.getByTestId('message-body').last()), 'the same parts').toEqual(
