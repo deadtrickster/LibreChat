@@ -124,3 +124,17 @@ export const canSaveAsProject = (check: {
   project: string | null;
   registered: boolean;
 }) => check.ok && (!check.project || !check.registered);
+
+/** A package's name as its branch `pk/<id>/<name>` spells it. */
+export const PACKAGE_NAME = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/;
+
+/** The repo folders a package may be cut from: the project's folder on each of its boxes. */
+export function packageRepos(project: LetibotProject): { box: string; path: string }[] {
+  return projectBoxes(project)
+    .map((box) => ({ box, path: startFolder(project, box) }))
+    .filter((repo) => repo.path !== '');
+}
+
+/** A package takes the project's mode, except `allow-all`, which it takes only when chosen. */
+export const packageMode = (project: LetibotProject): string =>
+  project.mode === 'allow-all' ? '' : project.mode;

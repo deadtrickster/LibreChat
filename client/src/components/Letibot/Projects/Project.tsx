@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import type { ReactNode } from 'react';
-import { useSetAtom } from 'jotai';
-import { ArrowLeft, Plus } from 'lucide-react';
+import { useAtom, useSetAtom } from 'jotai';
+import { ArrowLeft, GitBranch, Plus, X } from 'lucide-react';
 import { Skeleton } from '@librechat/client';
 import { PanelContent, PanelHeader } from '~/components/ui';
 import { useLocalize } from '~/hooks';
@@ -9,7 +9,11 @@ import { cn } from '~/utils';
 import { activePanelAtom } from '~/Providers/ActivePanelContext';
 import { seatRefusal } from '~/data-provider/Letibot/seats';
 import { useLetibotProjectQuery } from '~/data-provider/Letibot/projects';
-import type { LetibotProject, LetibotProjectRoom } from '~/data-provider/Letibot/projects';
+import type {
+  LetibotPackageStarted,
+  LetibotProject,
+  LetibotProjectRoom,
+} from '~/data-provider/Letibot/projects';
 import type { LetibotSeat as WhoSeat } from '~/data-provider/Letibot/rooms';
 import { SessionRow } from '../Sessions';
 import BoardRow from '../Boards/BoardRow';
@@ -22,6 +26,11 @@ import { letibotOpenRoomAtom } from '../Rooms/state';
 import { roomName, roomUnread, unreadBadge } from '../Rooms/model';
 import { claudeSeats, projectSessions, seatBoardId, seatPresence } from './model';
 import NewSession from './NewSession';
+import NewPackage from './NewPackage';
+import { letibotStartedPackagesAtom } from './state';
+
+const OPEN_FORM =
+  'text-text-primary hover:bg-surface-hover border-border-medium focus-visible:ring-text-primary inline-flex min-h-10 min-w-0 flex-1 basis-40 items-center justify-center gap-1 rounded-lg border px-3 text-sm font-medium outline-hidden focus-visible:ring-2';
 
 const ROW =
   'hover:bg-surface-hover focus-visible:ring-text-primary flex min-h-10 w-full items-center gap-2 rounded-lg px-2 py-1.5 text-left outline-hidden focus-visible:ring-2';
@@ -113,6 +122,53 @@ function RoomRow({ room, project }: { room: LetibotProjectRoom; project: string 
   );
 }
 
+/** The package just started: its branch and worktree, until dismissed. */
+function PackageStarted({
+  started,
+  onDismiss,
+}: {
+  started: LetibotPackageStarted;
+  onDismiss: () => void;
+}) {
+  const localize = useLocalize();
+  const { package: pkg } = started;
+  return (
+    <div
+      data-testid="letibot-project-package-started"
+      data-package={pkg.package}
+      role="status"
+      className="border-border-light mx-2 mb-2 flex items-start gap-2 rounded-lg border p-2"
+    >
+      <GitBranch className="text-text-secondary mt-0.5 size-4 shrink-0" aria-hidden="true" />
+      <div className="min-w-0 flex-1 space-y-0.5">
+        <p className="text-text-primary text-sm">
+          {localize('com_ui_letibot_projects_package_started', { package: pkg.package })}
+        </p>
+        <p
+          data-testid="letibot-project-package-branch"
+          className="text-text-primary font-mono text-xs break-all"
+        >
+          {pkg.branch}
+        </p>
+        {pkg.worktree !== '' && (
+          <p className="text-text-secondary text-xs break-all" title={pkg.worktree}>
+            {pkg.worktree}
+          </p>
+        )}
+      </div>
+      <button
+        type="button"
+        data-testid="letibot-project-package-dismiss"
+        onClick={onDismiss}
+        aria-label={localize('com_ui_close')}
+        className="text-text-secondary hover:bg-surface-hover hover:text-text-primary focus-visible:ring-text-primary -m-1 inline-flex min-h-10 min-w-10 shrink-0 items-center justify-center rounded-md outline-hidden focus-visible:ring-2"
+      >
+        <X className="size-4" aria-hidden="true" />
+      </button>
+    </div>
+  );
+}
+
 function PageSkeleton() {
   return (
     <div aria-hidden="true" className="space-y-2 px-3 py-2">
@@ -143,7 +199,15 @@ export default function ProjectView({
   onBack: () => void;
 }) {
   const localize = useLocalize();
-  const [starting, setStarting] = useState(false);
+  const [starting, setStarting] = useState<'session' | 'package' | null>(null);
+  const [startedPackages, setStartedPackages] = useAtom(letibotStartedPackagesAtom);
+  const started = startedPackages[name] ?? null;
+  const setStarted = (next: LetibotPackageStarted | null) =>
+    setStartedPackages((all) => {
+      const rest = { ...all };
+      delete rest[name];
+      return next == null ? rest : { ...rest, [name]: next };
+    });
   const { data, isLoading, isError, error, refetch } = useLetibotProjectQuery(endpoint, name);
   const project = data ?? row;
   const refusal = isError ? seatRefusal(error) : null;
@@ -201,21 +265,44 @@ export default function ProjectView({
               </button>
             </div>
           )}
-          {project != null && folders.length > 0 && !starting && (
-            <div className="px-2 pb-2">
+          {started != null && (
+            <PackageStarted started={started} onDismiss={() => setStarted(null)} />
+          )}
+          {project != null && folders.length > 0 && starting == null && (
+            <div className="flex flex-wrap gap-2 px-2 pb-2">
               <button
                 type="button"
                 data-testid="letibot-project-new"
-                onClick={() => setStarting(true)}
-                className="text-text-primary hover:bg-surface-hover border-border-medium focus-visible:ring-text-primary inline-flex min-h-10 w-full items-center justify-center gap-1 rounded-lg border px-3 text-sm font-medium outline-hidden focus-visible:ring-2"
+                onClick={() => setStarting('session')}
+                className={OPEN_FORM}
               >
-                <Plus className="size-4" aria-hidden="true" />
-                {localize('com_ui_letibot_projects_new_session')}
+                <Plus className="size-4 shrink-0" aria-hidden="true" />
+                <span className="truncate">{localize('com_ui_letibot_projects_new_session')}</span>
+              </button>
+              <button
+                type="button"
+                data-testid="letibot-project-new-package-open"
+                onClick={() => setStarting('package')}
+                className={OPEN_FORM}
+              >
+                <GitBranch className="size-4 shrink-0" aria-hidden="true" />
+                <span className="truncate">{localize('com_ui_letibot_projects_new_package')}</span>
               </button>
             </div>
           )}
-          {project != null && starting && (
-            <NewSession endpoint={endpoint} project={project} onDone={() => setStarting(false)} />
+          {project != null && starting === 'session' && (
+            <NewSession endpoint={endpoint} project={project} onDone={() => setStarting(null)} />
+          )}
+          {project != null && starting === 'package' && (
+            <NewPackage
+              endpoint={endpoint}
+              project={project}
+              onStarted={(next) => {
+                setStarted(next);
+                setStarting(null);
+              }}
+              onDone={() => setStarting(null)}
+            />
           )}
           {data?.rooms_error != null && (
             <p

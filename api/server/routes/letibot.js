@@ -39,6 +39,7 @@ const {
   fetchLetibotSessions,
   wakeLetibotSession,
   startLetibotSession,
+  startLetibotPackage,
   fetchLetibotProjects,
   fetchLetibotProject,
   checkLetibotFolder,
@@ -1162,6 +1163,28 @@ router.post('/sessions', requireJwtAuth, configMiddleware, async (req, res) => {
     return headFailure(res, result);
   }
   return res.status(201).json({ session: result.session });
+});
+
+/**
+ * Start a package: a session in a worktree and branch of its own, cut from the folder's repository.
+ * Answers the session's row and the package's branch; `package_unsupported` is an older head.
+ */
+router.post('/packages', requireJwtAuth, configMiddleware, async (req, res) => {
+  const body = req.body ?? {};
+  const result = await startLetibotPackage(letibotDeps(), {
+    appConfig: req.config,
+    userId: req.user.id,
+    endpoint: typeof body.endpoint === 'string' ? body.endpoint.trim() : '',
+    package: body.package,
+    folder: body.folder,
+    brief: body.brief,
+    model: body.model,
+    mode: body.mode,
+  });
+  if (!result.ok) {
+    return headFailure(res, result);
+  }
+  return res.status(201).json({ session: result.session, package: result.package });
 });
 
 /**

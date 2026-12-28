@@ -165,6 +165,63 @@ export function useStartLetibotSessionMutation(endpoint: string, project: string
   );
 }
 
+/** A package: a session in a worktree and on a branch of its own, cut from the folder's repo. */
+export type LetibotPackageStart = {
+  package: string;
+  folder: string;
+  brief: string;
+  model?: string;
+  mode?: string;
+};
+
+/** The worktree and branch head-api cut for a package. */
+export type LetibotPackage = {
+  package: string;
+  worktree: string;
+  branch: string;
+  base_sha: string;
+  base_from: string;
+};
+
+export type LetibotPackageStarted = { session: LetibotSession; package: LetibotPackage };
+
+export const letibotPackageUrl = () => `${apiBaseUrl()}/api/letibot/packages`;
+
+export async function startLetibotPackage(
+  endpoint: string,
+  start: LetibotPackageStart,
+): Promise<LetibotPackageStarted> {
+  const body: Record<string, string> = {
+    endpoint,
+    package: start.package.trim(),
+    folder: start.folder,
+    brief: start.brief,
+  };
+  for (const key of ['model', 'mode'] as const) {
+    const value = start[key];
+    if (value != null && value.trim() !== '') {
+      body[key] = value.trim();
+    }
+  }
+  return request.post(letibotPackageUrl(), body);
+}
+
+/** Starts a package; the sessions, the models and the project are read again, as for a start. */
+export function useStartLetibotPackageMutation(endpoint: string, project: string) {
+  const queryClient = useQueryClient();
+  return useMutation<LetibotPackageStarted, unknown, LetibotPackageStart>(
+    (start) => startLetibotPackage(endpoint, start),
+    {
+      onSuccess: () => {
+        void queryClient.invalidateQueries(letibotSessionsKey(endpoint));
+        void queryClient.invalidateQueries(letibotProjectsKey(endpoint));
+        void queryClient.invalidateQueries(letibotProjectKey(endpoint, project));
+        void refreshEndpointModels(queryClient, endpoint);
+      },
+    },
+  );
+}
+
 /** What head-api found at a folder on a box. */
 export type LetibotFolderCheck = {
   host: string;

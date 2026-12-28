@@ -324,3 +324,119 @@ export async function startLetibotSession(
   }
   return { ok: true, session };
 }
+
+/** A package's name as head-api's branch spells it: what `pk/<id>/<name>` may hold. */
+export const PACKAGE_NAME: RegExp = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/;
+
+/** A package start: its name, a folder in a repository on the head's box, and the brief. */
+export interface LetibotPackageRequest extends LetibotRequest {
+  package?: unknown;
+  folder?: unknown;
+  brief?: unknown;
+  model?: unknown;
+  mode?: unknown;
+}
+
+/** The worktree and branch head-api cut for a package, beside its session's row. */
+export type LetibotPackage = {
+  package: string;
+  worktree: string;
+  branch: string;
+  base_sha: string;
+  base_from: string;
+};
+
+export type LetibotPackageResult =
+  | { ok: true; session: LetibotSession; package: LetibotPackage }
+  | LetibotSessionsFailure;
+
+const PACKAGE_UNSUPPORTED = 'this letibot does not start packages yet';
+
+/**
+ * Start a package (`POST /sessions` with `package` and `brief`). The body names the folder and
+ * never `host` or `project`: an older head ignores `package`, and with a host or a project it
+ * would start a plain session; without either it refuses `unknown_host`, read here as
+ * `package_unsupported`, and so is a 404 or a 201 without a branch.
+ */
+export async function startLetibotPackage(
+  deps: LetibotDeps,
+  request: LetibotPackageRequest,
+): Promise<LetibotPackageResult> {
+  const name = present(request.package) ? request.package.trim() : '';
+  if (!PACKAGE_NAME.test(name)) {
+    return failure(400, 'invalid_package', 'a package name is letters, digits, -, _ and .');
+  }
+  const folder = present(request.folder) ? request.folder.trim() : '';
+  if (folder === '' || folder.length > MAX_START_FOLDER_LENGTH) {
+    return failure(400, 'unknown_folder', 'a folder is required');
+  }
+  if (!present(request.brief) || request.brief.trim() === '') {
+    return failure(400, 'invalid_request', 'a package needs a brief');
+  }
+  if (request.brief.length > MAX_START_PROMPT_LENGTH) {
+    return failure(400, 'invalid_request', 'the brief is too long');
+  }
+  const body: Record<string, string> = { package: name, folder, brief: request.brief };
+  for (const key of ['model', 'mode'] as const) {
+    const value = request[key];
+    if (value === undefined || value === null || value === '') {
+      continue;
+    }
+    if (typeof value !== 'string' || value.trim().length > MAX_MODEL_LENGTH) {
+      return failure(400, 'invalid_request', `${key} must be a short string`);
+    }
+    if (value.trim() !== '') {
+      body[key] = value.trim();
+    }
+  }
+  const target = await resolveTarget(deps, request);
+  if (!target.ok) {
+    return targetFailure(target);
+  }
+  const answer = await headCall(
+    deps,
+    target.apiKey,
+    `${target.baseURL}/sessions`,
+    { method: 'POST', body },
+    deps.timeoutMs ?? START_TIMEOUT_MS,
+  );
+  if (answer === null) {
+    return failure(502, 'unreachable', 'letibot head-api is unreachable');
+  }
+  if (answer.status === 404) {
+    return failure(400, 'package_unsupported', PACKAGE_UNSUPPORTED);
+  }
+  if (answer.status !== 200 && answer.status !== 201) {
+    const refused = headFailure(
+      [400, 401, 403, 409].includes(answer.status) ? answer.status : 502,
+      answer.data,
+      answer.status === 502 ? 'start_failed' : 'head_error',
+      'letibot head-api could not start the package',
+    );
+    return refused.error.code === 'unknown_host'
+      ? failure(400, 'package_unsupported', PACKAGE_UNSUPPORTED)
+      : refused;
+  }
+  const session = parseSession(answer.data);
+  const row = (answer.data ?? {}) as Record<string, unknown>;
+  if (session === null) {
+    logger.warn('[letibot] head-api answered a package start without a session row');
+    return failure(502, 'head_error', 'letibot head-api answered a start without a session');
+  }
+  if (!present(row.branch)) {
+    logger.warn(`[letibot] head-api started ${session.id} without a package branch`);
+    return failure(502, 'package_unsupported', PACKAGE_UNSUPPORTED);
+  }
+  const text = (value: unknown) => (present(value) ? value.trim() : '');
+  return {
+    ok: true,
+    session,
+    package: {
+      package: text(row.package) || name,
+      worktree: text(row.worktree),
+      branch: text(row.branch),
+      base_sha: text(row.base_sha),
+      base_from: text(row.base_from),
+    },
+  };
+}

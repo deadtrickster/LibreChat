@@ -45,20 +45,20 @@ const SAVE_FAILURE: Record<string, TranslationKeys> = {
   not_owner: 'com_ui_letibot_sessions_not_owner',
 };
 
-const FIELD =
+export const FIELD =
   'border-border-light bg-surface-primary text-text-primary focus-visible:ring-text-primary min-h-10 w-full min-w-0 rounded-md border px-2 py-1.5 text-sm outline-hidden focus-visible:ring-2';
-const LABEL = 'text-text-secondary block text-xs font-medium';
-const QUIET_BUTTON =
+export const LABEL = 'text-text-secondary block text-xs font-medium';
+export const QUIET_BUTTON =
   'text-text-secondary hover:bg-surface-hover focus-visible:ring-text-primary inline-flex min-h-10 items-center rounded-md px-3 text-sm outline-hidden focus-visible:ring-2';
-const SUBMIT_BUTTON = cn(
+export const SUBMIT_BUTTON = cn(
   'bg-surface-submit hover:bg-surface-submit-hover focus-visible:ring-text-primary inline-flex min-h-10 items-center gap-1 rounded-md px-3 text-sm font-medium text-white outline-hidden focus-visible:ring-2 disabled:opacity-50',
   disabledFillClasses,
 );
 
-type Failure = { code: string; message: string };
+export type Failure = { code: string; message: string };
 
 /** The code and sentence of a refused call, as the routes answer them. */
-function failureOf(error: unknown): Failure {
+export function failureOf(error: unknown): Failure {
   const body = (error as { response?: { data?: { error?: { message?: string } } } })?.response?.data
     ?.error;
   return { code: letibotErrorCode(error), message: body?.message ?? '' };
