@@ -833,6 +833,8 @@ function PinnedCard({
           <div data-testid="card-rule" className="mt-2 flex flex-col gap-2">
             <label className="text-text-secondary flex flex-col gap-1 text-xs">
               {localize('com_ui_card_rule_label')}
+              {/* At rest the rule reads at the command's size. iOS zooms into a focused field
+                  under 16px, so the touch floor applies only while it is focused. */}
               <input
                 type="text"
                 data-testid="card-rule-input"
@@ -849,7 +851,7 @@ function PinnedCard({
                     sendRule();
                   }
                 }}
-                className={cn(fieldInput, 'font-mono text-xs')}
+                className={cn(fieldInput, 'font-mono text-xs not-focus:text-xs!')}
               />
             </label>
             <div className="flex flex-wrap items-center gap-2">
