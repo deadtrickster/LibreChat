@@ -519,7 +519,16 @@ test('a diff card shows what the golden says, and its summary jumps back to it',
         const atEnd =
           scroller != null &&
           scroller.scrollTop + scroller.clientHeight >= scroller.scrollHeight - 2;
-        return gap >= 0 && (gap <= 16 || atEnd);
+        // Its bottom clears the bottom stack (notice, cards, composer) whenever the card fits.
+        const stackTop = Math.min(
+          ...[...document.querySelectorAll('[data-composer-band] *')]
+            .map((e) => e.getBoundingClientRect())
+            .filter((b) => b.width > 0 && b.height > 0)
+            .map((b) => b.top),
+        );
+        const rect = el.getBoundingClientRect();
+        const clear = rect.height > stackTop - bottom || rect.bottom <= stackTop;
+        return gap >= 0 && (gap <= 16 || atEnd) && clear;
       });
     await expect.poll(landed, { timeout: 5_000 }).toBe(true);
     for (const viewport of [
