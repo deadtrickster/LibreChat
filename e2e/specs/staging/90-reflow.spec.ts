@@ -3725,7 +3725,8 @@ test.beforeAll(async ({ browser }) => {
   const existing: APIResponse[] = saved
     ? await Promise.all(Object.values(saved).map((id) => api.get(`/api/convos/${id}`)))
     : [];
-  if (saved && existing.length === 44 && existing.every((res) => res.ok())) {
+  // The file lives in this run's report directory, so it never holds an older spec's seats.
+  if (saved && existing.length > 0 && existing.every((res) => res.ok())) {
     seats = saved;
     return;
   }
