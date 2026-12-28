@@ -368,6 +368,8 @@ function PinnedCard({
   /* One sticky foot at a time: the reply holds the foot only when nothing else answers the card,
      so it never covers the options or an open editor's actions on a short screen. */
   const replyIsOnlyAction = editing == null && ruleFor == null && options.length === 0;
+  /* A permission's few options are its answer: they hold the foot until an editor takes it. */
+  const optionsAreFoot = card.kind === 'permission' && editing == null && ruleFor == null;
   const editArgs = editing != null ? parseArgs(editing) : null;
 
   const canResolve = !busy && !settled && onResolve != null;
@@ -747,7 +749,13 @@ function PinnedCard({
         )}
         {isValue && valueInput}
         {(!isValue || activeCall != null) && activeQuestion == null && options.length > 0 && (
-          <div data-testid="card-options" className="mt-2 flex flex-wrap gap-2">
+          <div
+            data-testid="card-options"
+            className={cn(
+              optionsAreFoot ? cn(stickyActions, 'pt-2') : 'mt-2',
+              'flex flex-wrap gap-2',
+            )}
+          >
             {options.map((option, position) => (
               <button
                 key={option.number}
