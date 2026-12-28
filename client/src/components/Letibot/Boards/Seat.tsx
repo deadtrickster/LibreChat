@@ -1,6 +1,7 @@
 import { useTranslation } from 'react-i18next';
 import { ArrowLeft, Maximize2 } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
+import { LiveState } from './List';
 import { PanelContent, PanelHeader } from '~/components/ui';
 import { useLocalize } from '~/hooks';
 import { seatRefusal, useLetibotSeatMessagesQuery } from '~/data-provider/Letibot/seats';
@@ -79,6 +80,7 @@ export default function SeatView({
   box = '',
   remote = false,
   headingId,
+  live,
   onBack,
   onOpenSeat,
 }: {
@@ -89,6 +91,8 @@ export default function SeatView({
   box?: string;
   /** head-api already said this store holds no board for the seat: none is asked for. */
   remote?: boolean;
+  /** Whether the coordinator holds a connection to the seat; unknown leaves the dot out. */
+  live?: boolean;
   headingId: string;
   onBack: () => void;
   onOpenSeat: (seat: string) => void;
@@ -106,6 +110,8 @@ export default function SeatView({
       <PanelHeader
         title={title}
         titleId={headingId}
+        page
+        meta={live != null ? <LiveState live={live} /> : undefined}
         action={
           <span className="flex shrink-0 items-center">
             {!remote && (

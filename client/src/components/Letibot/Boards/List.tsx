@@ -21,7 +21,7 @@ export function SeatListSkeleton() {
 }
 
 /** The live dot and its word: a seat the coordinator holds a connection to, or one it does not. */
-function LiveState({ live }: { live: boolean }) {
+export function LiveState({ live }: { live: boolean }) {
   const localize = useLocalize();
   return (
     <span

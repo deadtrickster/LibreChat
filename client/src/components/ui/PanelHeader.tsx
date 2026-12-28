@@ -23,6 +23,7 @@ export default function PanelHeader({
   children,
   className,
   page = false,
+  meta,
 }: {
   title: string;
   /** Pass the id the surrounding region references, so the two cannot drift. */
@@ -35,6 +36,8 @@ export default function PanelHeader({
   /** A page inside the panel (one project, one seat): the switcher names only the panel, so the
    *  page's own title stays visible in the phone drawer too. */
   page?: boolean;
+  /** What stands beside a page's title, such as a seat's live state. */
+  meta?: ReactNode;
 }) {
   const fallbackId = useId();
   /* In the phone drawer the switcher above already names the panel: the heading stays for
@@ -49,12 +52,12 @@ export default function PanelHeader({
           inDrawer && action == null ? 'h-0' : 'h-9',
         )}
       >
-        <h2
-          id={titleId ?? fallbackId}
-          className={cn('text-text-primary truncate text-sm font-medium', inDrawer && 'sr-only')}
-        >
-          {title}
-        </h2>
+        <div className={cn('flex min-w-0 items-center gap-2', inDrawer && 'sr-only')}>
+          <h2 id={titleId ?? fallbackId} className="text-text-primary truncate text-sm font-medium">
+            {title}
+          </h2>
+          {meta}
+        </div>
         {action}
       </div>
       {search}
