@@ -12,6 +12,9 @@ import {
   sortProjects,
   startFolder,
   togglePin,
+  PACKAGE_NAME,
+  packageMode,
+  packageRepos,
 } from '../Projects/model';
 
 const project = (over: Partial<LetibotProject>): LetibotProject => ({
@@ -143,5 +146,46 @@ describe('slice 2 starts', () => {
     expect(canSaveAsProject({ ok: true, project: 'auto-label', registered: false })).toBe(true);
     expect(canSaveAsProject({ ok: true, project: 'stroppy', registered: true })).toBe(false);
     expect(canSaveAsProject({ ok: false, project: '', registered: false })).toBe(false);
+  });
+});
+
+describe('package starts', () => {
+  const two = project({
+    folders: { box1: '~/Projects/app', box2: '/srv/app' },
+    default_box: 'box2',
+    prefer: ['box2', 'box1'],
+    boxes: [
+      { box: 'box2', folder: '/srv/app', path: '/srv/app', key: 'k2', rank: 0 },
+      {
+        box: 'box1',
+        folder: '~/Projects/app',
+        path: '/home/alex/Projects/app',
+        key: 'k1',
+        rank: 1,
+      },
+    ],
+    mode: 'automode',
+  });
+
+  it('offers each box of the project with its resolved folder, best box first', () => {
+    expect(packageRepos(two)).toEqual([
+      { box: 'box2', path: '/srv/app' },
+      { box: 'box1', path: '/home/alex/Projects/app' },
+    ]);
+    expect(packageRepos(project({ folders: {} }))).toEqual([]);
+  });
+
+  it("takes the project's mode, but never allow-all unasked", () => {
+    expect(packageMode(two)).toBe('automode');
+    expect(packageMode({ ...two, mode: 'allow-all' })).toBe('');
+  });
+
+  it('names a package as its branch can spell it', () => {
+    for (const ok of ['fix-login', 'v2.1', 'a_b', 'X']) {
+      expect(PACKAGE_NAME.test(ok)).toBe(true);
+    }
+    for (const bad of ['', '-x', '.x', 'fix login', 'a/b', 'x'.repeat(65)]) {
+      expect(PACKAGE_NAME.test(bad)).toBe(false);
+    }
   });
 });

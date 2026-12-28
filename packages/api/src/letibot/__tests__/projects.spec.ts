@@ -13,7 +13,7 @@ import {
   projectNameRefusal,
   saveLetibotProject,
 } from '../projects';
-import { fetchLetibotSessions, startLetibotSession } from '../sessions';
+import { fetchLetibotSessions, startLetibotPackage, startLetibotSession } from '../sessions';
 
 const USER = 'user-0001';
 const ENDPOINT = 'letibot';
@@ -366,6 +366,90 @@ describe('POST /v1/sessions with a project', () => {
   ])('passes %s through with its sentence', async (code, message) => {
     head(400, { error: { code, message } });
     expect(await startLetibotSession(deps(), request({ project: 'stroppy', host: 'b' }))).toEqual({
+      ok: false,
+      status: 400,
+      error: { code, message },
+    });
+  });
+});
+
+describe('POST /v1/sessions with a package', () => {
+  const STARTED = {
+    ...SESSION,
+    package: 'fix-login',
+    worktree: '/gc/box1/s-1/wt/fix-login',
+    branch: 'pk/s1abcdef/fix-login',
+    base_sha: 'abc123',
+    base_from: 'origin/main',
+  };
+  const ask = { package: ' fix-login ', folder: ' /w/app ', brief: 'clear the cookie' };
+
+  it('sends the package, folder and brief, never a host, and answers the row and the branch', async () => {
+    head(201, STARTED);
+    const result = await startLetibotPackage(
+      deps(),
+      request({ ...ask, model: 'darwin', mode: 'automode' }),
+    );
+    expect(result).toEqual({
+      ok: true,
+      session: SESSION,
+      package: {
+        package: 'fix-login',
+        worktree: '/gc/box1/s-1/wt/fix-login',
+        branch: 'pk/s1abcdef/fix-login',
+        base_sha: 'abc123',
+        base_from: 'origin/main',
+      },
+    });
+    expect(calledUrl()).toBe(`${HEAD}/sessions`);
+    expect(JSON.parse(calledInit().body as string)).toEqual({
+      package: 'fix-login',
+      folder: '/w/app',
+      brief: 'clear the cookie',
+      model: 'darwin',
+      mode: 'automode',
+    });
+  });
+
+  it('refuses a bad name, a missing folder or brief before asking', async () => {
+    for (const [over, code] of [
+      [{ package: 'fix login' }, 'invalid_package'],
+      [{ package: '' }, 'invalid_package'],
+      [{ folder: '' }, 'unknown_folder'],
+      [{ brief: ' ' }, 'invalid_request'],
+      [{ model: 3 }, 'invalid_request'],
+    ] as const) {
+      expect(await startLetibotPackage(deps(), request({ ...ask, ...over }))).toMatchObject({
+        status: 400,
+        error: { code },
+      });
+    }
+    expect(fetchImpl).not.toHaveBeenCalled();
+  });
+
+  it('reads an older head as package_unsupported: its unknown_host, a 404, a row with no branch', async () => {
+    const unsupported = {
+      ok: false,
+      status: 400,
+      error: { code: 'package_unsupported', message: 'this letibot does not start packages yet' },
+    };
+    head(400, { error: { code: 'unknown_host', message: '`host` is required' } });
+    expect(await startLetibotPackage(deps(), request(ask))).toEqual(unsupported);
+    head(404, { error: 'not found' });
+    expect(await startLetibotPackage(deps(), request(ask))).toEqual(unsupported);
+    head(201, SESSION);
+    expect(await startLetibotPackage(deps(), request(ask))).toMatchObject({
+      status: 502,
+      error: { code: 'package_unsupported' },
+    });
+  });
+
+  it.each([
+    ['not_a_repository', '`/w/app` is not in a git repository on this box'],
+    ['mode_not_asked', 'the project row says `allow-all`'],
+  ])("passes a newer head's %s through with its sentence", async (code, message) => {
+    head(400, { error: { code, message } });
+    expect(await startLetibotPackage(deps(), request(ask))).toEqual({
       ok: false,
       status: 400,
       error: { code, message },

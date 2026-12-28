@@ -220,6 +220,43 @@ describe('POST /api/letibot/sessions', () => {
   });
 });
 
+describe('POST /api/letibot/packages', () => {
+  test('starts a package and answers 201 with the session and its branch', async () => {
+    await storeKey();
+    headAnswers(201, {
+      ...SESSION,
+      package: 'fix-login',
+      worktree: '/gc/box1/s-1/wt/fix-login',
+      branch: 'pk/s1abcdef/fix-login',
+      base_sha: 'abc123',
+      base_from: 'origin/main',
+    });
+    const res = await request(app)
+      .post('/api/letibot/packages')
+      .send({ endpoint: ENDPOINT, package: 'fix-login', folder: '/w/app', brief: 'go' })
+      .expect(201);
+    expect(res.body.session).toEqual(SESSION);
+    expect(res.body.package.branch).toBe('pk/s1abcdef/fix-login');
+    expect(calledUrl()).toBe(`${HEAD}/sessions`);
+    expect(calledInit().headers.authorization).toBe(`Bearer ${USER_TOKEN}`);
+    expect(JSON.parse(calledInit().body)).toEqual({
+      package: 'fix-login',
+      folder: '/w/app',
+      brief: 'go',
+    });
+  });
+
+  test("answers package_unsupported for an older head's unknown_host", async () => {
+    await storeKey();
+    headAnswers(400, { error: { code: 'unknown_host', message: '`host` is required' } });
+    const res = await request(app)
+      .post('/api/letibot/packages')
+      .send({ endpoint: ENDPOINT, package: 'fix-login', folder: '/w/app', brief: 'go' })
+      .expect(400);
+    expect(res.body.error.code).toBe('package_unsupported');
+  });
+});
+
 describe('slice 2: project starts, folder checks and new projects', () => {
   test('starts a session in a project by name', async () => {
     await storeKey();

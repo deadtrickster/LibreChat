@@ -3015,6 +3015,8 @@ def seed_head_sessions(rows):
 HEAD_PROJECTS = []
 HEAD_STARTS = []
 HEAD_START_REFUSAL = {}
+# A head that knows `package` starts: off is an older head, which ignores `package` and `brief`.
+HEAD_PACKAGES = False
 PROJECT_LISTS = ("sessions", "seats", "rooms", "board", "rooms_error")
 
 
@@ -3047,9 +3049,10 @@ def head_project_detail(name):
 
 
 def seed_head_projects(payload):
-    global HEAD_START_REFUSAL
+    global HEAD_START_REFUSAL, HEAD_PACKAGES
     HEAD_PROJECTS[:] = [dict(p) for p in (payload or {}).get("projects") or [] if p.get("name")]
     HEAD_START_REFUSAL = dict((payload or {}).get("start_refusal") or {})
+    HEAD_PACKAGES = bool((payload or {}).get("packages"))
     HEAD_DIRS.clear()
     for d in (payload or {}).get("dirs") or []:
         HEAD_DIRS[(d["box"], head_resolve(d["path"]))] = {"git": bool(d.get("git"))}
@@ -3066,10 +3069,16 @@ def head_start_session(body):
     project_name = (body.get("project") or "").strip()
     host = (body.get("host") or "").strip()
     HEAD_STARTS.append(
-        {key: body.get(key) for key in ("project", "folder", "host", "model", "mode", "prompt") if key in body}
+        {
+            key: body.get(key)
+            for key in ("project", "folder", "host", "model", "mode", "prompt", "package", "brief")
+            if key in body
+        }
     )
     if HEAD_START_REFUSAL:
         return HEAD_START_REFUSAL.get("status", 400), {"error": HEAD_START_REFUSAL.get("error")}
+    if HEAD_PACKAGES and body.get("package") is not None:
+        return head_start_package(body)
     if folder and project_name:
         return 400, {"error": {"code": "invalid_request", "message": "give `folder` or `project`, not both"}}
     if project_name:
@@ -3117,6 +3126,53 @@ def head_start_session(body):
         if row["model_id"] not in HEAD_MODELS:
             HEAD_MODELS.append(row["model_id"])
         return 201, head_session_row(row)
+
+
+def head_start_package(body):
+    """A newer head's package start: a worktree and branch `pk/<id>/<name>` cut from the folder."""
+    name = re.sub(r"[^A-Za-z0-9._-]", "-", (body.get("package") or "").strip()).strip("-.")
+    folder = (body.get("folder") or "").strip()
+    brief = (body.get("brief") or "").strip()
+    if not name:
+        return 400, {"error": {"code": "invalid_request", "message": "`package` is not a name a directory can be made of"}}
+    if not brief or body.get("prompt"):
+        return 400, {"error": {"code": "invalid_request", "message": "a `package` start takes its first prompt as `brief`, which is required, and no `prompt`"}}
+    project = next(
+        (p for p in HEAD_PROJECTS if any(b.get("path") == folder for b in head_project_boxes(p))),
+        None,
+    )
+    if project is None:
+        return 400, {"error": {"code": "not_a_repository", "message": f"`{folder}` is not in a git repository on this box"}}
+    host = next(b["box"] for b in head_project_boxes(project) if b.get("path") == folder)
+    with SESSIONS_LOCK:
+        session_id = f"s-pkg-{len(HEAD_STARTS)}"
+        worktree = f"/home/alex/.local/share/letibot/gc/{host}/{session_id}/wt/{name}"
+        row = head_session(
+            session_id,
+            f"{name}@{host}",
+            title=name,
+            llm=body.get("model") or project.get("model") or "mock-llm",
+            workspace=worktree,
+            host=host,
+            state="running",
+            live=True,
+            remote_control=True,
+        )
+        row["project"] = project["name"]
+        HEAD_SESSIONS[session_id] = row
+        if row["model_id"] not in HEAD_MODELS:
+            HEAD_MODELS.append(row["model_id"])
+        answer = head_session_row(row)
+    answer.update(
+        {
+            "package": name,
+            "worktree": worktree,
+            "branch": f"pk/{session_id[-8:]}/{name}",
+            "base_sha": "4b825dc642cb6eb9a060e54bf8d69288fbee4904",
+            "base_from": "origin/main",
+        }
+    )
+    return 201, answer
 
 
 # Folders a spec put on its boxes for `POST /v1/folders/check`: (box, absolute path) -> {"git": bool}.
