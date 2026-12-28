@@ -506,6 +506,32 @@ function coveredCardButtons(): string[] {
   return failures;
 }
 
+/** Each control is drawn whole on screen and nothing else takes a press at its centre. */
+export async function expectReachable(controls: Locator[]): Promise<void> {
+  for (const control of controls) {
+    const state = await control.evaluate((el) => {
+      const r = el.getBoundingClientRect();
+      let [t, b] = [Math.max(r.top, 0), Math.min(r.bottom, innerHeight)];
+      for (let a = el.parentElement; a != null && a !== document.body; a = a.parentElement) {
+        const cs = getComputedStyle(a);
+        if (cs.overflowY !== 'visible') {
+          const ar = a.getBoundingClientRect();
+          [t, b] = [Math.max(t, ar.top), Math.min(b, ar.bottom)];
+        }
+      }
+      const hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+      return {
+        name: el.getAttribute('data-testid') ?? el.tagName,
+        shown: Math.round(Math.max(b - t, 0)),
+        height: Math.round(r.height),
+        onTop: hit != null && el.contains(hit),
+      };
+    });
+    expect(state.shown, `${state.name}: px of its height on screen`).toBe(state.height);
+    expect(state.onTop, `${state.name}: takes a press at its centre`).toBe(true);
+  }
+}
+
 /** One sticky foot at a time: no part of a card draws over one of its own buttons. */
 export async function checkCardFeet(page: Page, feature: string): Promise<void> {
   const failures = await page.evaluate(coveredCardButtons);

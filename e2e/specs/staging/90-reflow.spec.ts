@@ -24,7 +24,7 @@ import {
   unfoldDock,
 } from './helpers';
 import type { Session, Who } from './helpers';
-import { checkCardFeet, checkReflow, settleMediaRows, shoot } from './reflow';
+import { checkCardFeet, checkReflow, expectReachable, settleMediaRows, shoot } from './reflow';
 
 /**
  * The reflow gate: every letibot UI surface at every viewport and in both themes, each pairing
@@ -2014,6 +2014,11 @@ const FEATURES: Feature[] = [
     surface: dock,
     layers: chatLayers,
     check: async (page) => {
+      // The rule's actions stay at the card's foot however long the command above them is.
+      await expectReachable([
+        dock(page).getByTestId('card-rule-send'),
+        dock(page).getByTestId('card-rule-cancel'),
+      ]);
       const input = page.getByTestId('card-rule-input');
       const fontSize = (locator: Locator) =>
         locator.evaluate((el) => parseFloat(getComputedStyle(el).fontSize));
