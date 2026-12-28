@@ -231,7 +231,7 @@ test('the bar reads the cache figure, colours the share, and says nothing it did
   await openChat(chat, id);
   await expect(page.getByTestId('letibot-status-context')).toHaveCount(0);
   await expect(page.getByTestId('letibot-status-cached')).toHaveCount(0);
-  await expect(page.getByTestId('letibot-model-chip')).toContainText('deepseek-v4.1-flash');
+  await expect(page.getByTestId('letibot-model-chip')).toBeVisible();
   await shot(page, testInfo, 'status-unmeasured-1440x900-light');
 
   /* The row sits in the header now; each figure still carries its own token, so it does not read

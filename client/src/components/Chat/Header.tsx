@@ -208,7 +208,7 @@ function Header({
           <ConversationTitle
             conversationId={routeConversationId}
             twoLines={compact}
-            yields={isLetibotSession && compact}
+            yields={isLetibotSession}
             className={isLetibotSession && !compact ? SESSION_TITLE : undefined}
           />
         )}

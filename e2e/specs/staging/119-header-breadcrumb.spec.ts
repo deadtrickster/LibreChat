@@ -185,7 +185,8 @@ function visibleFacts(page: Page): Promise<string[]> {
         continue;
       }
       const box = el.getBoundingClientRect();
-      if (box.width > 0 && box.top < top + 4) {
+      /* A clipped fact sits on the hidden second line, a full row height down. */
+      if (box.width > 0 && box.top < top + 16) {
         out.push(name);
       }
     }

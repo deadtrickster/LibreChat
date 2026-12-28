@@ -196,8 +196,10 @@ describe('header at a narrow pane', () => {
       /* The chips ask for their natural width and fold from there; the figures take the rest. */
       expect(screen.getByTestId('header-session-chips')).toHaveClass('contents');
       const title = screen.getByTestId('header-conversation-title');
-      expect(title).toHaveClass('flex-none', 'max-w-[12rem]');
+      /* Bounded, and the first to give way: the TUI keeps the model ahead of the title. */
+      expect(title).toHaveClass('max-w-[12rem]', 'min-w-0', 'flex-[0_1000_auto]');
       expect(title).not.toHaveClass('flex-1');
+      expect(title).not.toHaveClass('min-w-[7.5rem]');
     } finally {
       delete mockConversation.current?.endpoint;
       delete mockConversation.current?.model;
