@@ -60,6 +60,10 @@ const fieldButton =
   'border-border-medium bg-surface-primary text-text-primary hover:bg-surface-tertiary min-h-10 rounded-lg border px-2.5 py-1 text-sm md:[@media(pointer:fine)]:min-h-0';
 const primaryButton =
   'bg-surface-inverted text-text-inverted hover:bg-surface-inverted-hover min-h-10 rounded-lg px-3 py-1 text-sm font-medium md:[@media(pointer:fine)]:min-h-0';
+
+/** Stays at the foot of a pinned card's scrolling body; its fill hides what scrolls under. */
+const stickyActions = 'bg-surface-secondary sticky bottom-0 z-10';
+
 const fieldInput =
   'border-border-medium bg-surface-primary text-text-primary placeholder:text-text-secondary min-h-10 min-w-0 flex-1 rounded-lg border px-2.5 py-1 text-sm md:[@media(pointer:fine)]:min-h-0';
 
@@ -361,6 +365,9 @@ function PinnedCard({
   );
   const otherLabel = activeQuestion?.otherLabel ?? card.otherLabel;
   const offersReply = activeCall != null ? activeCall.reply : card.reply;
+  /* One sticky foot at a time: the reply holds the foot only when nothing else answers the card,
+     so it never covers the options or an open editor's actions on a short screen. */
+  const replyIsOnlyAction = editing == null && ruleFor == null && options.length === 0;
   const editArgs = editing != null ? parseArgs(editing) : null;
 
   const canResolve = !busy && !settled && onResolve != null;
@@ -807,7 +814,7 @@ function PinnedCard({
                 {localize('com_ui_invalid_json')}
               </p>
             )}
-            <div className="flex flex-wrap items-center gap-2">
+            <div className={cn(stickyActions, 'flex flex-wrap items-center gap-2')}>
               <button
                 type="button"
                 data-testid="card-edit-send"
@@ -854,7 +861,7 @@ function PinnedCard({
                 className={cn(fieldInput, 'font-mono text-xs not-focus:text-xs!')}
               />
             </label>
-            <div className="flex flex-wrap items-center gap-2">
+            <div className={cn(stickyActions, 'flex flex-wrap items-center gap-2')}>
               <button
                 type="button"
                 data-testid="card-rule-send"
@@ -882,7 +889,7 @@ function PinnedCard({
           </p>
         )}
         {!isValue && !settled && (activeQuestion != null || offersReply) && (
-          <div className="mt-2 flex items-center gap-2">
+          <div className={cn(replyIsOnlyAction && stickyActions, 'mt-2 flex items-center gap-2')}>
             <input
               type="text"
               data-testid="card-reply-input"
