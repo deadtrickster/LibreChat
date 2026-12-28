@@ -94,6 +94,18 @@ function renderRow(
 }
 
 describe('ContentRow', () => {
+  describe('a quiet turn', () => {
+    it('draws no footer and no actions under notices', () => {
+      renderRow({ quiet: true, isLatestMessage: false, isLast: false });
+      expect(screen.queryByText('Copy to clipboard')).not.toBeInTheDocument();
+    });
+
+    it('keeps the footer on a reply', () => {
+      renderRow({ isLatestMessage: false, isLast: false });
+      expect(screen.getByText('Copy to clipboard')).toBeInTheDocument();
+    });
+  });
+
   describe('the author the model selector already shows', () => {
     const agent = { id: 'agent-1', name: 'Research Agent' } as Agent;
     const convo = { ...conversation, agent_id: 'agent-1' } as TConversation;

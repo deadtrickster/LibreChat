@@ -53,6 +53,25 @@ describe('MessageFooter', () => {
     expect(status.parentElement).toHaveClass('min-h-[1.9375rem]');
   });
 
+  it("floats an earlier row's actions out of the flow on a wide pointer screen", () => {
+    renderFooter({ siblingCount: 1 });
+    const row = screen.getByText('Copy to clipboard').parentElement as HTMLElement;
+    expect(row).toHaveClass('lg:no-touch:absolute');
+    expect(row).toHaveClass('lg:no-touch:min-h-0');
+  });
+
+  it("keeps the latest row's actions and visible sibling arrows in place", () => {
+    renderFooter({ siblingCount: 1, isLatestMessage: true });
+    expect(screen.getByText('Copy to clipboard').parentElement).not.toHaveClass(
+      'lg:no-touch:absolute',
+    );
+  });
+
+  it('keeps a row with sibling arrows in place', () => {
+    const siblings = renderFooter();
+    expect(siblings.parentElement).not.toHaveClass('lg:no-touch:absolute');
+  });
+
   it('drops the stream status once the reply is done', () => {
     renderFooter({ status: <span data-testid="status">Reading the prompt</span> });
     expect(screen.queryByTestId('status')).toBeNull();
