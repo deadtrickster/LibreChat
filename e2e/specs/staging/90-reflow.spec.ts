@@ -3089,6 +3089,14 @@ const FEATURES: Feature[] = [
     },
     surface: boardsPanel,
     layers: chatLayers,
+    // The seat's page names the seat and says whether it is live, at every width.
+    check: async (page) => {
+      const row = boardsPanel(page);
+      const heading = row.getByRole('heading', { level: 2 }).first();
+      await expect(heading).toBeVisible();
+      await expect(heading).not.toHaveText('');
+      await expect(row.getByTestId('letibot-seat-live').first()).toBeVisible();
+    },
   },
   {
     // The guard's verdict, opened: a long basis, long cites and a non-answer inside the dock.

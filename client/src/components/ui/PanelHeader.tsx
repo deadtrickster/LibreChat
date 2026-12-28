@@ -32,6 +32,7 @@ export default function PanelHeader({
   children,
   className,
   page = false,
+  meta,
 }: {
   title: string;
   /** Pass the id the surrounding region references, so the two cannot drift. */
@@ -47,6 +48,8 @@ export default function PanelHeader({
   /** A page inside the panel (one project, one seat): the switcher names only the panel, so the
    *  page's own title stays visible in the phone drawer too. */
   page?: boolean;
+  /** What stands beside a page's title, such as a seat's live state. */
+  meta?: ReactNode;
 }) {
   const fallbackId = useId();
   const workspace = useWorkspace();
@@ -58,10 +61,23 @@ export default function PanelHeader({
     return (
       <>
         {/* The page's h1 is the header bar's; this only names the region. Kept outside
-          the controls wrapper so a panel without controls adds no gap above its list. */}
-        <span id={titleId ?? fallbackId} className="sr-only">
-          {title}
-        </span>
+          the controls wrapper so a panel without controls adds no gap above its list. A page
+          inside the section (one seat) is not named by the bar, so its title shows. */}
+        {page ? (
+          <div className="flex min-w-0 shrink-0 items-center gap-2 px-3 pb-2">
+            <h2
+              id={titleId ?? fallbackId}
+              className="text-text-primary min-w-0 truncate text-sm font-medium"
+            >
+              {title}
+            </h2>
+            {meta}
+          </div>
+        ) : (
+          <span id={titleId ?? fallbackId} className="sr-only">
+            {title}
+          </span>
+        )}
         <WorkspaceActions>
           {admin}
           {action}
@@ -79,12 +95,12 @@ export default function PanelHeader({
   }
 
   const heading = (
-    <h2
-      id={titleId ?? fallbackId}
-      className={cn('text-text-primary truncate text-sm font-medium', inDrawer && 'sr-only')}
-    >
-      {title}
-    </h2>
+    <div className={cn('flex min-w-0 items-center gap-2', inDrawer && 'sr-only')}>
+      <h2 id={titleId ?? fallbackId} className="text-text-primary truncate text-sm font-medium">
+        {title}
+      </h2>
+      {meta}
+    </div>
   );
 
   return (

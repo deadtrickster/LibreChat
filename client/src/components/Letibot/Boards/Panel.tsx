@@ -133,6 +133,7 @@ export default function LetibotBoardsPanel() {
           title={selected?.name || open}
           box={selected != null ? boardsSeatBox(selected) : ''}
           remote={selected != null && !boardHere(selected)}
+          live={selected?.live}
           headingId={headingId}
           onBack={() => setOpen(null)}
           onOpenSeat={(seat) =>
