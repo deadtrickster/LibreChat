@@ -618,14 +618,16 @@ p > small {
   line-height: 1.2;
   margin-top: 0.8571429em;
 }
+/* Inline code is another face, not a chip: a smaller mono in a dimmer ink than the prose, a barely-there
+ * tint, a hairline of padding. Code blocks set their own size and ground. */
 .prose :where(code):not(:where([class~='not-prose'] *)) {
-  color: var(--tw-prose-code);
-  font-size: 0.88em;
+  color: rgb(var(--text-secondary-alt));
+  font-size: 0.85em;
   font-weight: var(--theme-inline-code-weight, 400);
   line-height: 1;
-  background-color: rgb(var(--surface-code-inline));
-  padding: 0.15em 0.35em;
-  border-radius: 0.3em;
+  background-color: rgb(var(--surface-code-inline) / 0.35);
+  padding: 0 0.1em;
+  border-radius: 0.2em;
   box-decoration-break: clone;
   -webkit-box-decoration-break: clone;
 }
@@ -1278,13 +1280,13 @@ html:not(.high-contrast) .markdown :is(th, td):last-child {
  * typography rules below stop. The `.markdown` rules above still size its headings, lists and
  * tables; an inline code chip was a `.prose` rule alone, so the pane asks for it by its own class. */
 .markdown-pane :where(code):not(pre code) {
-  color: var(--tw-prose-code);
-  font-size: 0.88em;
+  color: rgb(var(--text-secondary-alt));
+  font-size: 0.85em;
   font-weight: var(--theme-inline-code-weight, 400);
   line-height: 1;
-  background-color: rgb(var(--surface-code-inline));
-  padding: 0.15em 0.35em;
-  border-radius: 0.3em;
+  background-color: rgb(var(--surface-code-inline) / 0.35);
+  padding: 0 0.1em;
+  border-radius: 0.2em;
   box-decoration-break: clone;
   -webkit-box-decoration-break: clone;
   direction: ltr;
@@ -1943,7 +1945,7 @@ html[data-input-modality='keyboard']
 
 .popover-ui:where(.dark, .dark *) {
   background-color: rgb(var(--surface-popover));
-  color: rgb(var(--text-secondary));
+  color: rgb(var(--text-secondary-alt));
   box-shadow: var(
     --theme-menu-shadow,
     0 10px 15px -3px rgb(var(--black) / 0.25),
