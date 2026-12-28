@@ -531,6 +531,18 @@ test('a diff card shows what the golden says, and its summary jumps back to it',
       await expect.poll(landed, { timeout: 5_000 }).toBe(true);
       await shoot(s.page, 'diff-jump', 'after-jump', testInfo);
     }
+    // A phone on its side has less room than the chat is tall: the card's top must reach the header.
+    await s.page.setViewportSize({ width: 844, height: 390 });
+    await s.page.getByTestId('file-changes').scrollIntoViewIfNeeded();
+    await s.page.getByTestId('file-change-row').first().click();
+    const gap = () =>
+      target.evaluate((el) => {
+        const chat = document.querySelector('[data-testid="chat-header"]');
+        return Math.round(el.getBoundingClientRect().top - (chat?.getBoundingClientRect().bottom ?? 0));
+      });
+    await expect.poll(gap, { timeout: 5_000 }).toBeGreaterThanOrEqual(0);
+    await expect.poll(gap, { timeout: 5_000 }).toBeLessThanOrEqual(16);
+    await shoot(s.page, 'diff-jump', 'after-jump', testInfo);
     await expectAlive(s);
   } finally {
     await mock.dispose();
