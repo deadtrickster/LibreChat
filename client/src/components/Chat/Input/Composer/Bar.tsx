@@ -1,4 +1,4 @@
-import React, { memo, useMemo, useState, useCallback } from 'react';
+import React, { memo, useMemo, useState, useEffect, useCallback } from 'react';
 import * as Ariakit from '@ariakit/react';
 import { useElementSize } from '@librechat/chat/react';
 import { ComposerChip as Chip } from '@librechat/chat/components';
@@ -313,6 +313,18 @@ function Bar({
     setRestingInline(inlineChips);
   }
   const chipsInline = dictating ? restingInline : inlineChips;
+  /* The rows move with a transition only around a recording. A width change that moves the chips,
+     the first measure after load among them, jumps, so a row is never drawn half open. */
+  const [settlingMotion, setSettlingMotion] = useState(false);
+  useEffect(() => {
+    if (dictating) {
+      setSettlingMotion(true);
+      return;
+    }
+    const timer = setTimeout(() => setSettlingMotion(false), 500);
+    return () => clearTimeout(timer);
+  }, [dictating]);
+  const rowsMotion = dictating || settlingMotion;
   const above = chipsInline ? EMPTY_ENTRIES : packedEntries;
   const inline = chipsInline ? packedEntries : EMPTY_ENTRIES;
 
@@ -382,7 +394,8 @@ function Bar({
         aria-hidden={above.length === 0 || dictating}
         {...(above.length === 0 || dictating ? { inert: '' } : {})}
         className={cn(
-          'grid transition-all duration-200 ease-out motion-reduce:transition-none',
+          'grid motion-reduce:transition-none',
+          rowsMotion ? 'transition-all duration-200 ease-out' : 'transition-none',
           above.length > 0 && !dictating
             ? 'grid-rows-[1fr] opacity-100'
             : 'grid-rows-[0fr] opacity-0',
@@ -399,7 +412,8 @@ function Bar({
             aria-label={localize('com_ui_composer_tools')}
             className={cn(
               rowClass,
-              'pb-1.5 transition-transform duration-200 ease-out',
+              'pb-1.5',
+              rowsMotion ? 'transition-transform duration-200 ease-out' : 'transition-none',
               'max-md:pt-[5px]',
               dictating ? 'translate-y-3' : 'translate-y-0',
             )}
