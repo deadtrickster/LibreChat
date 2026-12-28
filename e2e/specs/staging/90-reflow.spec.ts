@@ -24,7 +24,7 @@ import {
   unfoldDock,
 } from './helpers';
 import type { Session, Who } from './helpers';
-import { checkReflow, settleMediaRows, shoot } from './reflow';
+import { checkCardFeet, checkReflow, settleMediaRows, shoot } from './reflow';
 
 /**
  * The reflow gate: every letibot UI surface at every viewport and in both themes, each pairing
@@ -1724,6 +1724,8 @@ type Feature = {
   unfold?: boolean;
   /** False when the surface is a line of plain text: nothing in it is a Tab stop. */
   focus?: boolean;
+  /** Assertions of this row's own, after the shot and the reflow checks. */
+  check?: (page: Page) => Promise<void>;
 };
 
 const FEATURES: Feature[] = [
@@ -1755,6 +1757,27 @@ const FEATURES: Feature[] = [
           'Pick the build target for the quarterly release checklist, then confirm the checksum before signoff.',
           TWELVE,
         ),
+      ],
+    },
+    surface: dock,
+    layers: chatLayers,
+  },
+  {
+    // Twelve options and a reply: the reply row scrolls with the options, never over them.
+    id: 'dock-12-options-reply',
+    chat: 'line',
+    live: true,
+    cards: {
+      [DOCK]: [
+        {
+          ...card(
+            'req-long-reply',
+            TITLE_200,
+            'Pick the build target for the quarterly release checklist, then confirm the checksum before signoff.',
+            TWELVE,
+          ),
+          free_reply: true,
+        },
       ],
     },
     surface: dock,
@@ -1990,6 +2013,21 @@ const FEATURES: Feature[] = [
     },
     surface: dock,
     layers: chatLayers,
+    check: async (page) => {
+      const input = page.getByTestId('card-rule-input');
+      const fontSize = (locator: Locator) =>
+        locator.evaluate((el) => parseFloat(getComputedStyle(el).fontSize));
+      // At rest the rule reads at the command's size; a touch screen's 16px floor is for typing.
+      expect(await fontSize(input), 'rule field at rest').toBe(
+        await fontSize(dock(page).getByTestId('card-body')),
+      );
+      await input.focus();
+      if (await page.evaluate(() => matchMedia('(any-pointer: coarse)').matches)) {
+        expect(await fontSize(input), 'rule field while typing on touch').toBeGreaterThanOrEqual(
+          16,
+        );
+      }
+    },
   },
   {
     id: 'island-long-title',
@@ -4058,6 +4096,8 @@ for (const [width, height] of [...VIEWPORTS, ...FOLD_VIEWPORTS]) {
               minWidth: feature.minWidth,
               focus: feature.focus,
             });
+            await checkCardFeet(s.page, feature.id);
+            await feature.check?.(s.page);
           } finally {
             await close(s);
             await mock.dispose();

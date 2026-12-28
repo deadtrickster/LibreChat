@@ -449,6 +449,75 @@ export async function checkReflow(page: Page, opts: ReflowOptions): Promise<void
   }
 }
 
+/** Runs in the page: each card button another part of its own card draws over, by name. */
+function coveredCardButtons(): string[] {
+  const failures: string[] = [];
+  const shown = (el: Element) => {
+    const r = el.getBoundingClientRect();
+    return r.width > 2 && r.height > 2 && r.bottom > 0 && r.top < innerHeight && r.right > 0;
+  };
+  const name = (el: Element) =>
+    el.getAttribute('data-testid') ?? el.textContent?.trim().slice(0, 30) ?? el.tagName;
+  /** The part of an element its clipping ancestors and the viewport leave visible. */
+  const visibleBox = (el: Element) => {
+    const r = el.getBoundingClientRect();
+    let [l, t, rr, b] = [r.left, r.top, r.right, r.bottom];
+    for (let a = el.parentElement; a != null && a !== document.body; a = a.parentElement) {
+      const cs = getComputedStyle(a);
+      if (cs.overflowX !== 'visible' || cs.overflowY !== 'visible') {
+        const ar = a.getBoundingClientRect();
+        [l, t, rr, b] = [
+          Math.max(l, ar.left),
+          Math.max(t, ar.top),
+          Math.min(rr, ar.right),
+          Math.min(b, ar.bottom),
+        ];
+      }
+    }
+    [l, t, rr, b] = [
+      Math.max(l, 0),
+      Math.max(t, 0),
+      Math.min(rr, innerWidth),
+      Math.min(b, innerHeight),
+    ];
+    return { l, t, w: rr - l, h: b - t };
+  };
+  const cards = [...document.querySelectorAll('[data-testid="card-dock"], [data-testid="card"]')];
+  for (const card of cards.filter((c) => !cards.some((o) => o !== c && o.contains(c)))) {
+    for (const button of card.querySelectorAll('button')) {
+      const box = shown(button) ? visibleBox(button) : null;
+      if (box == null || box.w < 6 || box.h < 6) {
+        continue;
+      }
+      let hit: Element | null = null;
+      for (const fx of [0.15, 0.5, 0.85]) {
+        for (const fy of [0.15, 0.5, 0.85]) {
+          const at = document.elementFromPoint(box.l + box.w * fx, box.t + box.h * fy);
+          if (at != null && !button.contains(at) && !at.contains(button) && card.contains(at)) {
+            hit ??= at;
+          }
+        }
+      }
+      if (hit != null) {
+        failures.push(`card: [${name(button)}] is under [${name(hit)}]`);
+      }
+    }
+  }
+  return failures;
+}
+
+/** One sticky foot at a time: no part of a card draws over one of its own buttons. */
+export async function checkCardFeet(page: Page, feature: string): Promise<void> {
+  const failures = await page.evaluate(coveredCardButtons);
+  if (failures.length > 0) {
+    const { width, height } = page.viewportSize() ?? { width: 0, height: 0 };
+    throw new Error(
+      `${feature}: ${failures.length} card button(s) covered at ${width}x${height}:\n` +
+        failures.join('\n'),
+    );
+  }
+}
+
 /**
  * A viewport shot of the surface, `<feature>/<state>-<width>x<height>-<theme>.png`, under the
  * test's output path, and under E2E_SHOTS_DIR as well when a run passes one in.
