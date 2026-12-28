@@ -634,3 +634,95 @@ export async function settleMediaRows(page: Page): Promise<void> {
     )
     .toBe(true);
 }
+
+/** Runs in the page: what the reflow pass does not see, as lines naming the element and pixels. */
+function alignmentInPage(): string[] {
+  const failures: string[] = [];
+  const px = (n: number) => Math.round(n);
+  const shown = (el: Element) => {
+    const r = el.getBoundingClientRect();
+    return r.width > 2 && r.height > 2 && r.bottom > 0 && r.top < innerHeight && r.right > 0;
+  };
+
+  /* A tool row's time and chevron end where the column ends, unless the message rail is drawn
+     over that end. */
+  const rail = document.querySelector('nav[data-message-rail]');
+  if (rail == null || getComputedStyle(rail).display === 'none') {
+    for (const row of document.querySelectorAll('[data-testid="tool-call"]')) {
+      const end = row.querySelector('.progress-text-content button > span:last-child');
+      if (!shown(row) || end == null || !shown(end)) {
+        continue;
+      }
+      const gap = row.getBoundingClientRect().right - end.getBoundingClientRect().right;
+      if (Math.abs(gap) > 4) {
+        failures.push(
+          `tool row: its end ${px(end.getBoundingClientRect().right)} is ${px(gap)}px short of the column ${px(row.getBoundingClientRect().right)}`,
+        );
+      }
+    }
+  }
+  return failures;
+}
+
+/** Tool rows end at the column while no message rail is drawn over their end. */
+export async function checkAlignment(page: Page, feature: string): Promise<void> {
+  const failures = await page.evaluate(alignmentInPage);
+  if (failures.length > 0) {
+    const { width, height } = page.viewportSize() ?? { width: 0, height: 0 };
+    throw new Error(
+      `${feature}: ${failures.length} alignment check(s) failed at ${width}x${height}:\n` +
+        failures.join('\n'),
+    );
+  }
+}
+
+/** Watches the composer for a while after a load: every frame's chips and chip row are whole. */
+export async function chipFramesClipped(page: Page): Promise<string[]> {
+  return page.evaluate(async () => {
+    const seen: string[] = [];
+    const visible = (el: Element) => {
+      const r = el.getBoundingClientRect();
+      let [l, t, rr, b] = [r.left, r.top, r.right, r.bottom];
+      for (let a = el.parentElement; a != null && a !== document.body; a = a.parentElement) {
+        const cs = getComputedStyle(a);
+        if (cs.overflowX !== 'visible' || cs.overflowY !== 'visible') {
+          const ar = a.getBoundingClientRect();
+          [l, t, rr, b] = [
+            Math.max(l, ar.left),
+            Math.max(t, ar.top),
+            Math.min(rr, ar.right),
+            Math.min(b, ar.bottom),
+          ];
+        }
+      }
+      return { w: Math.min(rr, innerWidth) - l, h: b - t, rw: r.width, rh: r.height };
+    };
+    const until = performance.now() + 15_000;
+    let first = 0;
+    while (performance.now() < until && (first === 0 || performance.now() - first < 2_000)) {
+      await new Promise((done) => requestAnimationFrame(done));
+      const chips = document.querySelectorAll(
+        '[data-composer-bar] [role="list"]:not([aria-hidden="true"]) [role="listitem"]',
+      );
+      if (chips.length === 0) {
+        continue;
+      }
+      first ||= performance.now();
+      /* The row above the buttons moves only around a recording: a frame of it in motion is a row
+         half open, whether its chips are arriving or leaving. */
+      const row = document.querySelector('[data-composer-bar]')?.firstElementChild;
+      if (row != null && row.getAnimations().some((a) => a.playState === 'running')) {
+        seen.push(`chip row: moving, ${Math.round(row.getBoundingClientRect().height)}px open`);
+      }
+      for (const chip of chips) {
+        const v = visible(chip);
+        if (v.rw > 0 && v.rh > 0 && (v.w < v.rw - 1 || v.h < v.rh - 1)) {
+          seen.push(
+            `${chip.getAttribute('aria-label')}: ${Math.round(v.w)}x${Math.round(v.h)} of ${Math.round(v.rw)}x${Math.round(v.rh)}`,
+          );
+        }
+      }
+    }
+    return seen;
+  });
+}

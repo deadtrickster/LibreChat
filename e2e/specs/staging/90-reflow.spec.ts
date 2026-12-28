@@ -22,9 +22,18 @@ import {
   strandPrompt,
   testPng,
   unfoldDock,
+  viewports,
 } from './helpers';
 import type { Session, Who } from './helpers';
-import { checkCardFeet, checkReflow, expectReachable, settleMediaRows, shoot } from './reflow';
+import {
+  checkAlignment,
+  checkCardFeet,
+  checkReflow,
+  chipFramesClipped,
+  expectReachable,
+  settleMediaRows,
+  shoot,
+} from './reflow';
 
 /**
  * The reflow gate: every letibot UI surface at every viewport and in both themes, each pairing
@@ -248,7 +257,8 @@ const LONG_CARD = {
   note: '',
 };
 
-const VIEWPORTS: [number, number][] = [
+/** E2E_VIEWPORTS runs a round at other sizes than the gate's. */
+const VIEWPORTS: [number, number][] = viewports(process.env.E2E_VIEWPORTS) ?? [
   [320, 640],
   [375, 667],
   [390, 844],
@@ -3100,6 +3110,16 @@ const FEATURES: Feature[] = [
     },
     surface: boardsPanel,
     layers: chatLayers,
+    // The seat's page names the seat and says whether it is live, at every width.
+    check: async (page) => {
+      const panel = boardsPanel(page);
+      const heading = panel.getByRole('heading', { level: 2 }).first();
+      await expect(heading).toBeVisible();
+      await expect(heading).not.toHaveText('');
+      // A screen-reader-only heading is a 1px box: the name has to be drawn.
+      expect((await heading.boundingBox())?.width ?? 0, 'seat name width').toBeGreaterThan(8);
+      await expect(panel.getByTestId('letibot-seat-live').first()).toBeVisible();
+    },
   },
   {
     // The guard's verdict, opened: a long basis, long cites and a non-answer inside the dock.
@@ -3113,12 +3133,16 @@ const FEATURES: Feature[] = [
     },
     surface: dock,
     layers: chatLayers,
-    // A long verdict above them never pushes Yes and Always off a short screen.
-    check: (page) =>
-      expectReachable([
+    // A long verdict above them never pushes Yes and Always off a short screen. Reloaded, the
+    // composer places its tool chips once: no frame draws a chip row half open.
+    check: async (page) => {
+      await expectReachable([
         dock(page).getByTestId('card-choice-1'),
         dock(page).getByTestId('card-choice-2'),
-      ]),
+      ]);
+      await page.reload();
+      expect(await chipFramesClipped(page), 'composer chips drawn clipped').toEqual([]);
+    },
   },
   {
     // A room with two pins folded, refs, reactions and a filed row on its lines, a line menu open.
@@ -4109,6 +4133,7 @@ for (const [width, height] of [...VIEWPORTS, ...FOLD_VIEWPORTS]) {
               focus: feature.focus,
             });
             await checkCardFeet(s.page, feature.id);
+            await checkAlignment(s.page, feature.id);
             await feature.check?.(s.page);
           } finally {
             await close(s);
