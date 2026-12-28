@@ -3113,6 +3113,12 @@ const FEATURES: Feature[] = [
     },
     surface: dock,
     layers: chatLayers,
+    // A long verdict above them never pushes Yes and Always off a short screen.
+    check: (page) =>
+      expectReachable([
+        dock(page).getByTestId('card-choice-1'),
+        dock(page).getByTestId('card-choice-2'),
+      ]),
   },
   {
     // A room with two pins folded, refs, reactions and a filed row on its lines, a line menu open.
