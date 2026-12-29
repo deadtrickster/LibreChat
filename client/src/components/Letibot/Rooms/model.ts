@@ -172,6 +172,37 @@ export function dmThreads(
   return threads.sort((a, b) => b.last.seq - a.last.seq);
 }
 
+/** Two reads of one room as one, oldest first; a line in both is taken from `newer`. */
+export function mergeLines(
+  older: LetibotRoomMessage[],
+  newer: LetibotRoomMessage[],
+): LetibotRoomMessage[] {
+  if (older.length === 0) {
+    return newer;
+  }
+  const bySeq = new Map<number, LetibotRoomMessage>();
+  for (const line of older) {
+    bySeq.set(line.seq, line);
+  }
+  for (const line of newer) {
+    bySeq.set(line.seq, line);
+  }
+  return [...bySeq.values()].sort((a, b) => a.seq - b.seq);
+}
+
+/**
+ * What one page read with `before: cursor` adds. A head that ignores `before` answers the newest
+ * lines again: nothing under the cursor, so that page ends the history instead of repeating it.
+ */
+export function olderPage(
+  page: LetibotRoomMessage[],
+  cursor: number,
+  size: number,
+): { lines: LetibotRoomMessage[]; end: boolean } {
+  const lines = page.filter((line) => line.seq < cursor);
+  return { lines, end: lines.length === 0 || page.length < size };
+}
+
 /** The lines of one dm conversation, oldest first. */
 export function dmLines(
   messages: LetibotRoomMessage[],

@@ -230,18 +230,151 @@ test('a reply carries its thread root, and its root opens that thread', async ()
   expect(screen.getByTestId('letibot-room-composer')).toHaveAttribute('data-room', ROOM);
 });
 
-test('reading older widens the window it was given', async () => {
-  const filled = Array.from({ length: 50 }, (_, index) => line({ seq: index + 1 }));
-  answer([room()], filled);
+/** A head that pages: `before` reads the newest `last` lines under it, as head-api does. */
+function answerPaged(
+  rooms: LetibotRoom[],
+  lines: { room: string; all: LetibotRoomMessage[] },
+  extra: {
+    who?: { you: string; seats: LetibotSeat[] };
+    older?: 'empty' | 'ignored' | 'fails';
+  } = {},
+) {
+  mockGet.mockImplementation((url: string) => {
+    if (url.includes('/rooms/read')) {
+      return Promise.reject({
+        response: { status: 404, data: { error: { code: 'no_read_marks' } } },
+      });
+    }
+    if (url.includes('/rooms/who')) {
+      return extra.who == null ? Promise.reject(NO_WHO) : Promise.resolve(extra.who);
+    }
+    if (!url.includes('/messages')) {
+      return Promise.resolve({ rooms });
+    }
+    const query = new URL(url, 'http://x').searchParams;
+    const room = decodeURIComponent(url.split('/rooms/')[1].split('/messages')[0]);
+    const all = room === lines.room ? lines.all : [];
+    const last = Number(query.get('last') ?? 200);
+    const before = query.get('before');
+    const lastSeq = all[all.length - 1]?.seq ?? 0;
+    if (before != null && extra.older === 'fails') {
+      return Promise.reject({ response: { status: 502, data: {} } });
+    }
+    if (before != null && extra.older === 'empty') {
+      return Promise.resolve({ messages: [], last_seq: lastSeq });
+    }
+    const under =
+      before == null || extra.older === 'ignored'
+        ? all
+        : all.filter((line) => line.seq < Number(before));
+    return Promise.resolve({ messages: under.slice(-last), last_seq: lastSeq });
+  });
+}
+
+const seqsOnScreen = () =>
+  screen.getAllByTestId('letibot-room-message').map((row) => Number(row.getAttribute('data-seq')));
+
+test('reading older pages back under the oldest line and keeps the lines it had', async () => {
+  const all = Array.from({ length: 70 }, (_, index) => line({ seq: index + 1 }));
+  answerPaged([room()], { room: ROOM, all });
   renderPanel();
   fireEvent.click(await screen.findByRole('button', { name: new RegExp(ROOM) }));
+  await screen.findAllByTestId('letibot-room-message');
+  expect(seqsOnScreen()).toEqual(all.slice(20).map((l) => l.seq));
 
   fireEvent.click(await screen.findByTestId('letibot-room-older'));
-  await waitFor(() =>
-    expect(mockGet).toHaveBeenCalledWith(
-      letibotRoomMessagesUrl('letibot', ROOM, { last: 100, thread: null }),
-    ),
+  await waitFor(() => expect(seqsOnScreen()).toHaveLength(70));
+  expect(seqsOnScreen()).toEqual(all.map((l) => l.seq));
+  expect(mockGet).toHaveBeenCalledWith(
+    letibotRoomMessagesUrl('letibot', ROOM, { last: 50, thread: null, before: 21 }),
   );
+  /* A short page is the start of the room. */
+  expect(screen.queryByTestId('letibot-room-older')).toBeNull();
+});
+
+/** A dm with letibot@box1 among another seat's dms: 260 lines in the dm room, ours every third. */
+function dmRoom(): LetibotRoomMessage[] {
+  return Array.from({ length: 260 }, (_, index) => {
+    const seq = 10_600 + index;
+    if (index % 3 !== 0) {
+      return line({ seq, author: 'other@box2', to: 'operator', text: `other ${seq}` });
+    }
+    return index % 2 === 0
+      ? line({ seq, author: 'letibot@box1', to: 'operator', text: `from letibot ${seq}` })
+      : line({ seq, author: 'operator', kind: 'operator', to: 'letibot@box1', text: `to ${seq}` });
+  });
+}
+
+function openDm() {
+  getDefaultStore().set(letibotOpenRoomAtom, { room: 'dm', thread: null, peer: 'letibot@box1' });
+  renderPanel();
+}
+
+const DM_WHO = { you: 'operator', seats: [seat({ name: 'letibot@box1' })] };
+
+test('a dm with more than one page reads its earlier lines and loses none of the ones shown', async () => {
+  const all = dmRoom();
+  const ours = all.filter((l) => l.text.includes('letibot') || l.text.startsWith('to '));
+  answerPaged([room()], { room: 'dm', all }, { who: DM_WHO });
+  openDm();
+
+  await screen.findAllByTestId('letibot-room-message');
+  const first = seqsOnScreen();
+  expect(first).toEqual(ours.filter((l) => l.seq >= 10_660).map((l) => l.seq));
+
+  fireEvent.click(await screen.findByTestId('letibot-room-older'));
+  await waitFor(() => expect(seqsOnScreen().length).toBeGreaterThan(first.length));
+  expect(seqsOnScreen()).toEqual(ours.map((l) => l.seq));
+  expect(screen.queryByTestId('letibot-room-empty')).toBeNull();
+  expect(mockGet).toHaveBeenCalledWith(
+    letibotRoomMessagesUrl('letibot', 'dm', { last: 200, thread: null, before: 10_660 }),
+  );
+  /* Nothing ever asks for a window wider than the room hands out. */
+  const windows = (mockGet.mock.calls as [string][])
+    .map(([url]) => new URL(url, 'http://x').searchParams.get('last'))
+    .filter((last): last is string => last != null)
+    .map(Number);
+  expect(Math.max(...windows)).toBe(200);
+});
+
+test('an empty older page keeps every line and only takes the button away', async () => {
+  const all = dmRoom();
+  answerPaged([room()], { room: 'dm', all }, { who: DM_WHO, older: 'empty' });
+  openDm();
+
+  await screen.findAllByTestId('letibot-room-message');
+  const first = seqsOnScreen();
+  fireEvent.click(await screen.findByTestId('letibot-room-older'));
+  await waitFor(() => expect(screen.queryByTestId('letibot-room-older')).toBeNull());
+  expect(seqsOnScreen()).toEqual(first);
+  expect(screen.queryByTestId('letibot-room-empty')).toBeNull();
+});
+
+test('a head that ignores `before` repeats nothing and ends the history', async () => {
+  const all = dmRoom();
+  answerPaged([room()], { room: 'dm', all }, { who: DM_WHO, older: 'ignored' });
+  openDm();
+
+  await screen.findAllByTestId('letibot-room-message');
+  const first = seqsOnScreen();
+  fireEvent.click(await screen.findByTestId('letibot-room-older'));
+  await waitFor(() => expect(screen.queryByTestId('letibot-room-older')).toBeNull());
+  expect(seqsOnScreen()).toEqual(first);
+});
+
+test('an older page that fails keeps the lines and says so beside the button', async () => {
+  const all = dmRoom();
+  answerPaged([room()], { room: 'dm', all }, { who: DM_WHO, older: 'fails' });
+  openDm();
+
+  await screen.findAllByTestId('letibot-room-message');
+  const first = seqsOnScreen();
+  fireEvent.click(await screen.findByTestId('letibot-room-older'));
+  expect(await screen.findByTestId('letibot-room-older-failed')).toHaveTextContent(
+    'Older lines could not be read.',
+  );
+  expect(seqsOnScreen()).toEqual(first);
+  expect(screen.getByTestId('letibot-room-older')).toBeEnabled();
 });
 
 test('a room with no lines yet says so, and offers the composer anyway', async () => {

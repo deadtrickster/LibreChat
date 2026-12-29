@@ -143,6 +143,25 @@ class RoomsShape(unittest.TestCase):
         _, whole = call("/head/v1/rooms/host/messages?last=4")
         self.assertEqual([row["seq"] for row in whole["messages"]], [7, 8, 9, 10])
 
+    def test_before_reads_the_newest_page_under_a_seq(self):
+        seed([{"room": "host", "members": 1, "lines": room_lines(10, unread=False)}])
+        _, page = call("/head/v1/rooms/host/messages?before=7&last=3")
+        self.assertEqual([row["seq"] for row in page["messages"]], [4, 5, 6])
+        self.assertEqual(page["last_seq"], 10)
+        _, top = call("/head/v1/rooms/host/messages?before=1&last=3")
+        self.assertEqual(top["messages"], [])
+
+    def test_an_older_head_answers_the_newest_lines_whatever_before_says(self):
+        status, _ = call(
+            "/_mock/head/rooms",
+            method="POST",
+            auth=None,
+            body={"rooms": [{"room": "host", "lines": room_lines(10)}], "no_before": True},
+        )
+        self.assertEqual(status, 200)
+        _, page = call("/head/v1/rooms/host/messages?before=7&last=3")
+        self.assertEqual([row["seq"] for row in page["messages"]], [8, 9, 10])
+
     def test_a_thread_is_the_root_and_the_replies_under_it(self):
         seed(
             [

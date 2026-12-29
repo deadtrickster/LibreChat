@@ -3487,6 +3487,8 @@ HEAD_ROOM_SPOKEN = []
 # head-api gives for a route it does not have.
 HEAD_ROOM_SEATS = []
 HEAD_ROOM_WHO = True
+# An older head-api reads `before` as nothing and answers the newest lines.
+HEAD_ROOM_NO_BEFORE = False
 # Where every dm lives, whichever room it was addressed from: the room reads it back by name.
 DM_ROOM = "dm"
 # The most `unread_since_read` counts: a badge past 99 reads the same.
@@ -3593,14 +3595,21 @@ def read_marks(query):
     return marks
 
 
-def head_room_read(room, since=0, last=None, thread=None):
-    """A room's lines, oldest first: those said after `since`, the newest `last` of them, and one
-    `thread` by its root `seq` when named. Reading marks nothing seen."""
+def head_room_read(room, since=0, last=None, thread=None, before=None):
+    """A room's lines, oldest first: those said after `since` and before `before`, the newest `last`
+    of them, and one `thread` by its root `seq` when named. Reading marks nothing seen. With
+    HEAD_ROOM_NO_BEFORE the mock is an older head-api that ignores `before`."""
+    if HEAD_ROOM_NO_BEFORE:
+        before = None
     with ROOMS_LOCK:
         state = HEAD_ROOMS.get(room)
         if state is None:
             return None
-        rows = [line for line in state["lines"] if line["seq"] > since]
+        rows = [
+            line
+            for line in state["lines"]
+            if line["seq"] > since and (before is None or line["seq"] < before)
+        ]
         if thread is not None:
             rows = [line for line in rows if line["seq"] == thread or line["thread"] == thread]
         if last is not None:
@@ -4036,7 +4045,7 @@ def new_room_state(members=3):
 def seed_head_rooms(payload):
     """The spec seeds the rooms it wants to read: the rooms, their members and their lines, the
     live seats `who` lists, and whether this head has `who` at all."""
-    global HEAD_ROOM_UNREACHABLE, HEAD_ROOM_WHO
+    global HEAD_ROOM_UNREACHABLE, HEAD_ROOM_WHO, HEAD_ROOM_NO_BEFORE
     with ROOMS_LOCK:
         HEAD_ROOMS.clear()
         HEAD_ROOM_FOREIGN.clear()
@@ -4048,6 +4057,7 @@ def seed_head_rooms(payload):
         HEAD_ROOMS[DM_ROOM] = new_room_state()
         HEAD_ROOM_UNREACHABLE = bool((payload or {}).get("unreachable"))
         HEAD_ROOM_WHO = not (payload or {}).get("no_who")
+        HEAD_ROOM_NO_BEFORE = bool((payload or {}).get("no_before"))
         for seat in (payload or {}).get("seats") or []:
             if isinstance(seat, dict) and seat.get("name"):
                 HEAD_ROOM_SEATS.append(head_seat_row(seat))
@@ -5861,6 +5871,7 @@ class Handler(BaseHTTPRequestHandler):
                 room_int(query, "since") or 0,
                 room_int(query, "last"),
                 room_int(query, "thread"),
+                room_int(query, "before"),
             )
         )
 
@@ -6919,8 +6930,9 @@ class Handler(BaseHTTPRequestHandler):
                 HEAD_ROOMS[DM_ROOM] = new_room_state()
                 for inbox in ROOM_SUBSCRIBERS:
                     inbox.put(None)
-                global HEAD_ROOM_UNREACHABLE, HEAD_ROOM_WHO
+                global HEAD_ROOM_UNREACHABLE, HEAD_ROOM_WHO, HEAD_ROOM_NO_BEFORE
                 HEAD_ROOM_UNREACHABLE = False
+                HEAD_ROOM_NO_BEFORE = False
                 HEAD_ROOM_REPLAY = False
                 HEAD_ROOM_WHO = True
                 HEAD_KEY_REJECTED = False
