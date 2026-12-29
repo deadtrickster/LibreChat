@@ -38,7 +38,12 @@ type ContentRenderProps = {
   latestMessageDepth?: number;
 } & Pick<
   TMessageProps,
-  'currentEditId' | 'setCurrentEditId' | 'siblingIdx' | 'setSiblingIdx' | 'siblingCount'
+  | 'currentEditId'
+  | 'setCurrentEditId'
+  | 'siblingIdx'
+  | 'setSiblingIdx'
+  | 'siblingCount'
+  | 'continuesAuthor'
 >;
 
 /**
@@ -67,6 +72,9 @@ function areContentRenderPropsEqual(prev: ContentRenderProps, next: ContentRende
   if (prev.setCurrentEditId !== next.setCurrentEditId) {
     return false;
   }
+  if (prev.continuesAuthor !== next.continuesAuthor) {
+    return false;
+  }
 
   return areMessageFieldsEqual(prev.message, next.message) && isSameTailRelation(prev, next);
 }
@@ -82,6 +90,7 @@ const ContentRender: NamedExoticComponent<ContentRenderProps> = memo(function Co
   chatContext,
   latestMessageId,
   latestMessageDepth,
+  continuesAuthor = false,
 }: ContentRenderProps) {
   const { attachments, searchResults } = useAttachments({
     messageId: msg?.messageId,
@@ -179,6 +188,7 @@ const ContentRender: NamedExoticComponent<ContentRenderProps> = memo(function Co
       assistant={assistant}
       hasConfiguredSender={hasConfiguredSender}
       hideSelectedAuthor={hideSelectedAuthor}
+      continuesAuthor={continuesAuthor && !edit}
       isLast={isLast}
       isLatestMessage={isLatestMessage}
       isSubmitting={isSubmitting}

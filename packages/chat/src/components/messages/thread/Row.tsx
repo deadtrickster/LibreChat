@@ -9,12 +9,15 @@ import { siblingIdxFamily } from '../../../react/thread';
 import { hasParallelLanes } from '../../../core/lanes';
 import ThreadMessage from './Message';
 
-type RowProps = Pick<ThreadMessageProps, 'currentEditId' | 'setCurrentEditId'> & {
+type RowProps = Pick<
+  ThreadMessageProps,
+  'currentEditId' | 'setCurrentEditId' | 'continuesAuthor'
+> & {
   row: ThreadRow;
 };
 
 /** One visible row of the flat thread: the message plus its activity group. */
-function Row({ row, currentEditId, setCurrentEditId }: RowProps): ReactElement {
+function Row({ row, currentEditId, setCurrentEditId, continuesAuthor }: RowProps): ReactElement {
   const { renderActivity } = useMessagesHost();
   const { message, siblingIdx, siblingCount, parentKey } = row;
   const setSiblingIdx = useSetAtom(siblingIdxFamily(parentKey));
@@ -37,6 +40,7 @@ function Row({ row, currentEditId, setCurrentEditId }: RowProps): ReactElement {
         siblingIdx={siblingCount - siblingIdx - 1}
         siblingCount={siblingCount}
         setSiblingIdx={setSiblingIdxRev}
+        continuesAuthor={continuesAuthor}
       />
       {activityIds.length > 0 ? (
         <div className="w-full border-0 bg-transparent">

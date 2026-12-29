@@ -3,6 +3,7 @@ import type { NamedExoticComponent, ReactElement } from 'react';
 import type { ThreadMessageProps } from '../../../react/messages/types';
 import type { ThreadRow } from '../../../core/thread';
 import { useRowMountWindow } from '../../../react/messages/useProgressiveRowMount';
+import { continuesAuthor } from '../quiet';
 import Row from './Row';
 
 type ListProps = Pick<ThreadMessageProps, 'currentEditId' | 'setCurrentEditId'> & {
@@ -19,11 +20,12 @@ function List({ rows, currentEditId, setCurrentEditId }: ListProps): ReactElemen
   const mountWindow = useRowMountWindow();
   return (
     <>
-      {rows.map((row) =>
+      {rows.map((row, index) =>
         mountWindow == null || (row.depth >= mountWindow.start && row.depth <= mountWindow.end) ? (
           <Row
             key={row.depth}
             row={row}
+            continuesAuthor={continuesAuthor(rows[index - 1]?.message, row.message)}
             currentEditId={currentEditId}
             setCurrentEditId={setCurrentEditId}
           />

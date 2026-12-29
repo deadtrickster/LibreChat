@@ -44,3 +44,24 @@ export function isQuietTurn(message: TMessage | null | undefined): boolean {
     kinds.every((kind) => kind === 'note' || kind === 'text')
   );
 }
+
+/**
+ * A wake turn right after a reply by the same session continues it, as the TUI draws a run of
+ * deliveries: one author header over the run.
+ */
+export function continuesAuthor(
+  previous: TMessage | null | undefined,
+  message: TMessage | null | undefined,
+): boolean {
+  if (previous == null || message == null) {
+    return false;
+  }
+  return (
+    message.metadata?.letibotWake === true &&
+    previous.isCreatedByUser !== true &&
+    message.isCreatedByUser !== true &&
+    previous.sender != null &&
+    previous.sender === message.sender &&
+    (previous.endpoint ?? '') === (message.endpoint ?? '')
+  );
+}

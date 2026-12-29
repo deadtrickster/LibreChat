@@ -1,6 +1,6 @@
 import { ContentTypes } from 'librechat-data-provider';
 import type { TMessage, TMessageContentParts } from 'librechat-data-provider';
-import { isQuietTurn } from '../quiet';
+import { continuesAuthor, isQuietTurn } from '../quiet';
 
 const text = (value: string) => ({ type: ContentTypes.TEXT, text: value }) as TMessageContentParts;
 const notice = (kind: string, level = 'info') =>
@@ -36,5 +36,22 @@ describe('isQuietTurn', () => {
   it('never holds a person’s turn', () => {
     const own = { ...turn([notice('restart')]), isCreatedByUser: true } as TMessage;
     expect(isQuietTurn(own)).toBe(false);
+  });
+});
+
+describe('continuesAuthor', () => {
+  const from = (sender: string, extra: Partial<TMessage> = {}): TMessage =>
+    ({ ...turn([notice('restart')], true), sender, endpoint: 'letibot', ...extra }) as TMessage;
+
+  it("joins a wake turn to the same session's row above", () => {
+    expect(continuesAuthor(from('s@box', { metadata: undefined }), from('s@box'))).toBe(true);
+    expect(continuesAuthor(from('s@box'), from('s@box'))).toBe(true);
+  });
+
+  it('keeps a header after a prompt, another author or for a reply', () => {
+    expect(continuesAuthor(undefined, from('s@box'))).toBe(false);
+    expect(continuesAuthor(from('s@box', { isCreatedByUser: true }), from('s@box'))).toBe(false);
+    expect(continuesAuthor(from('t@box'), from('s@box'))).toBe(false);
+    expect(continuesAuthor(from('s@box'), from('s@box', { metadata: undefined }))).toBe(false);
   });
 });
