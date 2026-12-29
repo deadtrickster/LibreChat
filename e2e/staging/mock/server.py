@@ -2074,6 +2074,27 @@ LONG_EDIT_STEPS = (
 )
 
 
+def room_note(text):
+    """A room line the session read mid-turn, as head-api writes it into the reply."""
+    note = {"version": 1, "level": "info", "kind": "room", "label": "#dm · letibot@staging", "text": text}
+    return "\n".join(["```letibot-notice", json.dumps(note), "```", ""])
+
+
+def matrix_steps():
+    """One reply with every row kind the detail levels decide (`e2e-matrix-turn`): text, a room line,
+    an edit call, a plain call, a second room line."""
+    return (
+        ("text", "Asked letibot@staging whether anything is unmerged. Waiting on its answer.\n\n"),
+        ("text", room_note("letibot@staging answered your ask #9246: Landed: main is green.")),
+        ("text", lone_notes_edit("call_mt_1", "/home/alex/.local/share/letibot/notes/artifactd-viewer-identity-through-caddy.md")),
+        ("text", "letibot@staging landed main; nothing of ours is left unmerged.\n\n"),
+        ("text", mixed_run("call_mt_2", "git status --short", "clean\n")),
+        ("text", "The tree is clean.\n\n"),
+        ("text", room_note("re #9246 (answered via room_answer): landed, main is green.")),
+        ("text", "No action left; main is at the new tip.\n"),
+    )
+
+
 def mixed_run(call_id, command, output):
     contract = {"version": 2, "id": call_id, "name": "bash", "target": command, "outcome": "ok",
                 "summary": output.splitlines()[0], "output": output, "args": {"command": command},
@@ -6322,6 +6343,9 @@ class Handler(BaseHTTPRequestHandler):
             if path.startswith("/head") and "e2e-lone-edit" in last_user_text(body.get("messages")):
                 if body.get("stream"):
                     return self.stream(mixed_turn_chunks(model, LONE_EDIT_STEPS))
+            if path.startswith("/head") and "e2e-matrix-turn" in last_user_text(body.get("messages")):
+                if body.get("stream"):
+                    return self.stream(mixed_turn_chunks(model, matrix_steps()))
             if path.startswith("/head") and "e2e-long-edit" in last_user_text(body.get("messages")):
                 if body.get("stream"):
                     return self.stream(mixed_turn_chunks(model, LONG_EDIT_STEPS))
