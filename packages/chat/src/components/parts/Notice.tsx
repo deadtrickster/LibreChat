@@ -256,10 +256,12 @@ function TranscriptNote({
       onToggle={(event) => setOpen((event.currentTarget as HTMLDetailsElement).open)}
       className={cn(line, 'group/note', className)}
     >
+      {/* On touch the tap area grows past the line, not the line: a 40px row left a wide gap
+          under the note and none over it. It lies over the text after it, which paints later. */}
       <summary
         className={cn(
           ROW,
-          'touch:min-h-10 cursor-pointer list-none [&::-webkit-details-marker]:hidden',
+          "touch:after:absolute touch:after:inset-x-0 touch:after:-inset-y-2.5 touch:after:z-[1] touch:after:content-[''] relative cursor-pointer list-none [&::-webkit-details-marker]:hidden",
         )}
       >
         {chips}
