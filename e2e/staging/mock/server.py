@@ -2065,6 +2065,14 @@ LONE_EDIT_STEPS = (
     ("text", "Main is at the new tip and nothing of ours is left unmerged.\n"),
 )
 
+# The same edit to a long-named note outside the session's worktree (`e2e-long-edit`): the header's
+# name has to give way before the counts and the "outside" chip on a phone.
+LONG_EDIT_STEPS = (
+    ("text", "Landed main; writing it down.\n\n"),
+    ("text", lone_notes_edit("call_le_2", "/home/alex/.local/share/letibot/notes/artifactd-viewer-identity-through-caddy.md")),
+    ("text", "Main is at the new tip and nothing of ours is left unmerged.\n"),
+)
+
 
 def mixed_run(call_id, command, output):
     contract = {"version": 2, "id": call_id, "name": "bash", "target": command, "outcome": "ok",
@@ -6314,6 +6322,9 @@ class Handler(BaseHTTPRequestHandler):
             if path.startswith("/head") and "e2e-lone-edit" in last_user_text(body.get("messages")):
                 if body.get("stream"):
                     return self.stream(mixed_turn_chunks(model, LONE_EDIT_STEPS))
+            if path.startswith("/head") and "e2e-long-edit" in last_user_text(body.get("messages")):
+                if body.get("stream"):
+                    return self.stream(mixed_turn_chunks(model, LONG_EDIT_STEPS))
             if path.startswith("/head") and "e2e-mixed-turn" in last_user_text(body.get("messages")):
                 if body.get("stream"):
                     record_media(model, mixed_turn_content())
