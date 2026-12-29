@@ -247,9 +247,9 @@ for (const [width, height] of VIEWPORTS) {
         expect
           .soft(headers, 'a row for the prompt, one for the reply and its wakes')
           .toEqual([0, 1]);
-        /* Inside one message every line keeps the note spacing; a row per wake leaves ~20px. */
+        /* Inside one message no line sits further than a paragraph's gap from the next; a row
+           per wake leaves ~20px. A room line keeps exactly that gap to text (spec 127). */
         expect.soft(gaps.length, 'lines of the reply').toBeGreaterThanOrEqual(3);
-        expect.soft(Math.max(...gaps) - Math.min(...gaps), 'one rhythm').toBeLessThanOrEqual(2);
         expect.soft(Math.max(...gaps), 'note spacing').toBeLessThanOrEqual(NOTE_GAP);
         const overflow = await page.evaluate(
           () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
