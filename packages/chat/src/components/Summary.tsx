@@ -48,7 +48,12 @@ const SummaryContent = memo(({ text, meta }: { text: string; meta?: string }) =>
         data-testid="summary-markdown"
         className={cn('markdown prose message-content w-full break-words', fontSize)}
       >
-        {renderMarkdown({ content: text, variant: 'full', isLatestMessage: false, codeExecution: false })}
+        {renderMarkdown({
+          content: text,
+          variant: 'full',
+          isLatestMessage: false,
+          codeExecution: false,
+        })}
       </div>
     </div>
   );
@@ -87,7 +92,8 @@ const SummaryButton = memo(
           aria-controls={contentId}
           className="group/button flex-1"
         >
-          <span className="relative mr-1.5 inline-flex h-[1.125rem] w-[1.125rem] items-center justify-center">
+          {/* Inset to the author icon's edge: a reply's icons share one left edge. */}
+          <span className="relative ms-[3px] mr-1.5 inline-flex h-[1.125rem] w-[1.125rem] items-center justify-center">
             <ScrollText
               className="icon-sm text-text-secondary absolute opacity-100 transition-opacity group-hover/button:opacity-0"
               aria-hidden="true"
