@@ -40,6 +40,8 @@ export type TMessageProps = {
   siblingCount?: number;
   setCurrentEditId?: Dispatch<SetStateAction<string | number | null>> | null;
   setSiblingIdx?: ((value: number) => void | Dispatch<SetStateAction<number>>) | null;
+  /** The row goes on from the same author's row above it: no author header of its own. */
+  continuesAuthor?: boolean;
 };
 
 /** What the thread renders one visible row from. */
@@ -52,4 +54,5 @@ export type ThreadMessageProps = {
   setSiblingIdx: (value: number) => void;
   currentEditId: string | number | null;
   setCurrentEditId: Dispatch<SetStateAction<string | number | null>>;
+  continuesAuthor?: boolean;
 };

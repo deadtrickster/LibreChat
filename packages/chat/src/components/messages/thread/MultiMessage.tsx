@@ -8,12 +8,15 @@ import { siblingIdxFamily, siblingKey } from '../../../react/thread';
 import { activityParentMessageIds } from '../../../core/activity';
 import { useMessagesHost } from '../../../react/messages/host';
 import { hasParallelLanes } from '../../../core/lanes';
+import { continuesAuthor } from '../quiet';
 import ThreadMessage from './Message';
 
 type MultiMessageProps = Pick<ThreadMessageProps, 'currentEditId' | 'setCurrentEditId'> & {
   /** The parent whose children this level picks one of; the conversation id at the root. */
   messageId?: string | null;
   messagesTree?: TMessage[];
+  /** The row drawn above this level, if any. */
+  previous?: TMessage;
 };
 
 /** First-run sentinel for `parentRef`: `messageId` itself may legitimately be
@@ -24,6 +27,7 @@ function MultiMessage({
   // messageId is used recursively here
   messageId,
   messagesTree,
+  previous,
   currentEditId,
   setCurrentEditId,
 }: MultiMessageProps): ReactElement | null {
@@ -172,6 +176,7 @@ function MultiMessage({
     siblingIdx: currentSiblingIdx,
     siblingCount: messagesTree.length,
     setSiblingIdx: setSiblingIdxRev,
+    continuesAuthor: continuesAuthor(previous, message),
   };
 
   /** A row outside the progressive mount window renders nothing while the
@@ -211,6 +216,7 @@ function MultiMessage({
       <MemoizedMultiMessage
         messageId={message.messageId}
         messagesTree={message.children ?? []}
+        previous={message}
         currentEditId={currentEditId}
         setCurrentEditId={setCurrentEditId}
       />

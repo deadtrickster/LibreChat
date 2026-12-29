@@ -64,6 +64,8 @@ export type ContentRowProps = {
   notice?: ReactNode;
   /** Notices or a folded background run: no footer, so no action row under them. */
   quiet?: boolean;
+  /** Goes on from the same author's row above: the header is read, not drawn. */
+  continuesAuthor?: boolean;
 };
 
 /** A letibot session's turn runs long quiet tool loops and says its own stalls in notices. */
@@ -129,6 +131,7 @@ export default function ContentRow({
   body,
   notice,
   quiet = false,
+  continuesAuthor = false,
 }: ContentRowProps): ReactNode {
   const localize = useLocalize();
   const host = useMessagePartsHost();
@@ -138,11 +141,12 @@ export default function ContentRow({
   /** A turn by another agent keeps its author, and so does a subagent's read-only thread, whose
    *  header has no selector. */
   const authorHidden =
-    hideSelectedAuthor &&
-    !isCreatedByUser &&
-    agent != null &&
-    agent.id === conversation?.agent_id &&
-    conversation.subagentThread == null;
+    (continuesAuthor && !isCreatedByUser) ||
+    (hideSelectedAuthor &&
+      !isCreatedByUser &&
+      agent != null &&
+      agent.id === conversation?.agent_id &&
+      conversation.subagentThread == null);
 
   const author = useMemo(
     () => ({

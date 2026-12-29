@@ -1,8 +1,9 @@
-import { memo } from 'react';
+import { memo, useMemo } from 'react';
 import type { NamedExoticComponent, ReactElement } from 'react';
 import type { ThreadMessageProps } from '../../../react/messages/types';
 import type { ThreadRow } from '../../../core/thread';
 import { useRowMountWindow } from '../../../react/messages/useProgressiveRowMount';
+import { foldWakeRuns } from '../quiet';
 import Row from './Row';
 
 type ListProps = Pick<ThreadMessageProps, 'currentEditId' | 'setCurrentEditId'> & {
@@ -17,13 +18,16 @@ type ListProps = Pick<ThreadMessageProps, 'currentEditId' | 'setCurrentEditId'> 
  */
 function List({ rows, currentEditId, setCurrentEditId }: ListProps): ReactElement {
   const mountWindow = useRowMountWindow();
+  /** A run of wake turns draws inside the reply it continues, as one message. */
+  const shown = useMemo(() => foldWakeRuns(rows, currentEditId), [rows, currentEditId]);
   return (
     <>
-      {rows.map((row) =>
+      {rows.map((row, index) =>
         mountWindow == null || (row.depth >= mountWindow.start && row.depth <= mountWindow.end) ? (
           <Row
             key={row.depth}
-            row={row}
+            row={shown[index] ?? row}
+            folded={shown[index] == null}
             currentEditId={currentEditId}
             setCurrentEditId={setCurrentEditId}
           />

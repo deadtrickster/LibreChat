@@ -2,7 +2,7 @@
  * @jest-environment jsdom
  */
 import { Provider, createStore } from 'jotai';
-import { EModelEndpoint } from 'librechat-data-provider';
+import { ContentTypes, EModelEndpoint } from 'librechat-data-provider';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { fireEvent, render, screen, within } from '@testing-library/react';
 import type { TFile, TMessage } from 'librechat-data-provider';
@@ -272,5 +272,122 @@ describe('MessagesView default thread', () => {
     );
 
     expect(rows()).toEqual(['older-root']);
+  });
+
+  describe('a run of wake turns', () => {
+    const SESSION = 'notes-session@box1';
+    const notice = (kind: string, text: string) => ({
+      type: ContentTypes.NOTICE,
+      [ContentTypes.NOTICE]: { version: 1, level: 'info', kind, text },
+    });
+    const reply = (id: string, parent: string, extra: Partial<TMessage> = {}) =>
+      message(id, parent, {
+        sender: SESSION,
+        endpoint: 'letibot',
+        text: '',
+        content: [{ type: ContentTypes.TEXT, text: 'Landed main.' }],
+        ...extra,
+      } as Partial<TMessage>);
+    const wake = (id: string, parent: string, kind: string, text: string) =>
+      reply(id, parent, {
+        content: [notice(kind, text)],
+        metadata: { letibotWake: true, letibotTurnId: `t#${id}` },
+      } as Partial<TMessage>);
+    /** u1 -> a1 -> four wake turns: a background run, a restart, a reseat, an offer. */
+    const run = (): TMessage[] => [
+      message('u1', ROOT),
+      reply('a1', 'u1'),
+      wake('w1', 'a1', 'room', '1 background update'),
+      wake('w2', 'w1', 'restart', 'The daemon restarted (down 1s).'),
+      wake('w3', 'w2', 'reseat', 'Your system prompt and tools were updated.'),
+      wake('w4', 'w3', 'offer', 'A package can start.'),
+    ];
+    const nest = (messages: TMessage[]): TMessage[] => {
+      const byId = new Map(
+        messages.map((m) => [m.messageId, { ...m, children: [] as TMessage[] }]),
+      );
+      const roots: TMessage[] = [];
+      for (const m of byId.values()) {
+        const parent = byId.get(m.parentMessageId ?? '');
+        (parent ? parent.children : roots).push(m);
+      }
+      return roots;
+    };
+    /** Author headers a sighted reader sees, per row. */
+    const shownHeaders = (id: string) =>
+      Array.from(row(id).querySelectorAll('h2')).filter((h) => !h.classList.contains('sr-only'))
+        .length;
+
+    /** The notice texts a row's parts carry, in order, as the parts slot is handed them. */
+    const drawnNotes = (id: string) =>
+      Array.from(row(id).querySelectorAll('[data-testid="part-note"]')).map((n) => n.textContent);
+
+    beforeEach(() => {
+      jest.spyOn(partsHost, 'renderContentParts').mockImplementation(({ content }) =>
+        (content ?? []).map((part, index) =>
+          part?.type === ContentTypes.NOTICE ? (
+            <p key={index} data-testid="part-note">
+              {(part as { notice?: { text?: string } }).notice?.text}
+            </p>
+          ) : null,
+        ),
+      );
+    });
+    afterEach(() => jest.restoreAllMocks());
+
+    it('draws the run inside the reply it continues, as one message (flat)', () => {
+      const messages = run();
+      renderThread({ messages });
+      /** The wakes stay apart as messages; they are drawn inside the reply. */
+      expect(rows()).toEqual(['u1', 'a1']);
+      expect(shownHeaders('a1')).toBe(1);
+      expect(drawnNotes('a1')).toEqual([
+        '1 background update',
+        'The daemon restarted (down 1s).',
+        'Your system prompt and tools were updated.',
+        'A package can start.',
+      ]);
+    });
+
+    it('draws one author header over the run (recursive)', () => {
+      const messages = run();
+      renderThread({ flatThread: false, messages, messagesTree: nest(messages) });
+      expect(rows()).toEqual(['u1', 'a1', 'w1', 'w2', 'w3', 'w4']);
+      expect(['a1', 'w1', 'w2', 'w3', 'w4'].map(shownHeaders)).toEqual([1, 0, 0, 0, 0]);
+      /** The author is still read out on every row. */
+      for (const id of ['w1', 'w2', 'w3', 'w4']) {
+        expect(row(id).querySelector('h2.sr-only')).not.toBeNull();
+      }
+    });
+
+    it.each([true, false])('a wake after a prompt keeps its header (flat %s)', (flatThread) => {
+      const messages = [
+        message('u1', ROOT),
+        wake('w1', 'u1', 'restart', 'The daemon restarted (down 1s).'),
+        wake('w2', 'w1', 'reseat', 'Your system prompt and tools were updated.'),
+      ];
+      renderThread({ flatThread, messages, messagesTree: nest(messages) });
+      if (flatThread) {
+        expect(rows()).toEqual(['u1', 'w1']);
+        expect(shownHeaders('w1')).toBe(1);
+        expect(drawnNotes('w1')).toHaveLength(2);
+      } else {
+        expect(['w1', 'w2'].map(shownHeaders)).toEqual([1, 0]);
+      }
+    });
+
+    it("another author's wake keeps its header", () => {
+      const messages = [
+        message('u1', ROOT),
+        reply('a1', 'u1'),
+        {
+          ...wake('w1', 'a1', 'restart', 'The daemon restarted.'),
+          sender: 'other@box',
+        } as TMessage,
+      ];
+      renderThread({ messages });
+      expect(rows()).toEqual(['u1', 'a1', 'w1']);
+      expect(['a1', 'w1'].map(shownHeaders)).toEqual([1, 1]);
+    });
   });
 });

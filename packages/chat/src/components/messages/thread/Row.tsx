@@ -11,10 +11,12 @@ import ThreadMessage from './Message';
 
 type RowProps = Pick<ThreadMessageProps, 'currentEditId' | 'setCurrentEditId'> & {
   row: ThreadRow;
+  /** Drawn inside the reply it continues: only its activity is drawn here. */
+  folded?: boolean;
 };
 
 /** One visible row of the flat thread: the message plus its activity group. */
-function Row({ row, currentEditId, setCurrentEditId }: RowProps): ReactElement {
+function Row({ row, currentEditId, setCurrentEditId, folded = false }: RowProps): ReactElement {
   const { renderActivity } = useMessagesHost();
   const { message, siblingIdx, siblingCount, parentKey } = row;
   const setSiblingIdx = useSetAtom(siblingIdxFamily(parentKey));
@@ -30,14 +32,16 @@ function Row({ row, currentEditId, setCurrentEditId }: RowProps): ReactElement {
 
   return (
     <>
-      <ThreadMessage
-        message={message}
-        currentEditId={currentEditId}
-        setCurrentEditId={setCurrentEditId}
-        siblingIdx={siblingCount - siblingIdx - 1}
-        siblingCount={siblingCount}
-        setSiblingIdx={setSiblingIdxRev}
-      />
+      {!folded && (
+        <ThreadMessage
+          message={message}
+          currentEditId={currentEditId}
+          setCurrentEditId={setCurrentEditId}
+          siblingIdx={siblingCount - siblingIdx - 1}
+          siblingCount={siblingCount}
+          setSiblingIdx={setSiblingIdxRev}
+        />
+      )}
       {activityIds.length > 0 ? (
         <div className="w-full border-0 bg-transparent">
           {renderActivity({

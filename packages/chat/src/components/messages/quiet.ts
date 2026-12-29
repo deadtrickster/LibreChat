@@ -44,3 +44,63 @@ export function isQuietTurn(message: TMessage | null | undefined): boolean {
     kinds.every((kind) => kind === 'note' || kind === 'text')
   );
 }
+
+/**
+ * A wake turn right after a reply by the same session continues it, as the TUI draws a run of
+ * deliveries: one author header over the run.
+ */
+export function continuesAuthor(
+  previous: TMessage | null | undefined,
+  message: TMessage | null | undefined,
+): boolean {
+  if (previous == null || message == null) {
+    return false;
+  }
+  return (
+    message.metadata?.letibotWake === true &&
+    previous.isCreatedByUser !== true &&
+    message.isCreatedByUser !== true &&
+    previous.sender != null &&
+    previous.sender === message.sender &&
+    (previous.endpoint ?? '') === (message.endpoint ?? '')
+  );
+}
+
+/**
+ * A reply and the wake turns that continue it, drawn as the one message they were before each wake
+ * was stored on its own: the anchor carries the run's parts in order, the rows it took draw nothing.
+ * The messages themselves stay apart; only what is drawn changes.
+ */
+export function foldWakeRuns<T extends { message: TMessage }>(
+  rows: readonly T[],
+  editingId?: string | number | null,
+): (T | null)[] {
+  const out: (T | null)[] = [...rows];
+  let i = 0;
+  while (i < rows.length) {
+    const anchor = rows[i];
+    let end = i + 1;
+    while (
+      end < rows.length &&
+      continuesAuthor(rows[end - 1].message, rows[end].message) &&
+      Array.isArray(rows[end].message.content)
+    ) {
+      end += 1;
+    }
+    const content = anchor.message.content;
+    if (end > i + 1 && Array.isArray(content) && anchor.message.messageId !== editingId) {
+      out[i] = {
+        ...anchor,
+        message: {
+          ...anchor.message,
+          content: rows.slice(i, end).flatMap((row) => row.message.content ?? []),
+        },
+      };
+      for (let k = i + 1; k < end; k += 1) {
+        out[k] = null;
+      }
+    }
+    i = end;
+  }
+  return out;
+}

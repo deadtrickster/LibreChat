@@ -99,6 +99,7 @@ export function areMessageRowPropsEqual(prev: TMessageProps, next: TMessageProps
     prev.setSiblingIdx === next.setSiblingIdx &&
     prev.isSearchView === next.isSearchView &&
     prev.conversation === next.conversation &&
+    prev.continuesAuthor === next.continuesAuthor &&
     areMessageFieldsEqual(prev.message, next.message)
   );
 }
