@@ -151,7 +151,9 @@ export default function MessageRow({
       <div
         data-system-turn={isSystem || undefined}
         className={cn(
-          'relative flex min-w-0 flex-col',
+          /* A pointer screen floats an earlier row's actions under it: the margin is the room they
+             float in, so they never cover the next message. */
+          'lg:no-touch:mb-5 relative flex min-w-0 flex-col',
           isUserSide && 'user-turn',
           !isUserSide && !isSystem && 'agent-turn',
           (hasParallelContent || isEditing) && 'w-full',
