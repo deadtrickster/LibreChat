@@ -243,10 +243,11 @@ for (const [width, height] of VIEWPORTS) {
         const gaps = await runGaps(page);
         test.info().annotations.push({ type: 'headers', description: JSON.stringify(headers) });
         test.info().annotations.push({ type: 'gaps', description: JSON.stringify(gaps) });
-        /* The prompt, then the reply with its four wakes inside it under one header. */
+        /* The prompt, then the reply with its four wakes inside it as one row. A person-to-session
+           chat draws no author header (spec 127). */
         expect
           .soft(headers, 'a row for the prompt, one for the reply and its wakes')
-          .toEqual([0, 1]);
+          .toEqual([0, 0]);
         /* Inside one message no line sits further than a paragraph's gap from the next; a row
            per wake leaves ~20px. A room line keeps exactly that gap to text (spec 127). */
         expect.soft(gaps.length, 'lines of the reply').toBeGreaterThanOrEqual(3);

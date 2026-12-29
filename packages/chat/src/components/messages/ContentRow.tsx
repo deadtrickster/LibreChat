@@ -73,6 +73,15 @@ function isRemoteSession(message: TMessage, conversation: TConversation | null):
   return ((message.endpoint ?? conversation?.endpoint ?? '') as string) === 'letibot';
 }
 
+/** One person and the session the chat talks to: every agent turn is that session's, so its
+ *  header names nothing the reader does not know. Another session's turn keeps its header. */
+function isOwnSessionTurn(message: TMessage, conversation: TConversation | null): boolean {
+  if (conversation?.endpoint !== 'letibot' || conversation.collabOwner) {
+    return false;
+  }
+  return message.model == null || message.model === '' || message.model === conversation.model;
+}
+
 /** How much of a streaming reply has arrived, and whether a tool call is still running. */
 export function streamProgress(message: TMessage): StreamProgress {
   const parts = message.content ?? [];
@@ -142,6 +151,7 @@ export default function ContentRow({
    *  header has no selector. */
   const authorHidden =
     (continuesAuthor && !isCreatedByUser) ||
+    (!isCreatedByUser && isOwnSessionTurn(message, conversation ?? null)) ||
     (hideSelectedAuthor &&
       !isCreatedByUser &&
       agent != null &&
