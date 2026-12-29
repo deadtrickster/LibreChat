@@ -30,6 +30,21 @@ const NOTE_SKEW = 2;
 /** The clear space under a diff card before text, as spec 124 holds it. */
 const CARD_CLEAR = 16;
 const CARD_LOOSE = 24;
+/**
+ * The space each kind of block keeps [above, below], as style.css's `data-reply-flow` table holds it.
+ * Between two blocks the larger of the first's below and the second's above wins.
+ */
+const SPACE: Record<string, [number, number]> = {
+  text: [8, 8],
+  note: [8, 8],
+  diff: [8, 16],
+  media: [8, 16],
+  tool: [10, 10],
+  expand: [0, 10],
+  fold: [4, 16],
+  background: [8, 8],
+  other: [8, 8],
+};
 /** Icons of one reply share one left edge, to the pixel. */
 const EDGE = 1;
 
@@ -180,8 +195,10 @@ for (const [width, height] of VIEWPORTS) {
 
         const m = await reply.evaluate((el) => {
           const body = el.querySelector('[data-testid="message-body"]') as HTMLElement;
+          /* Blocks in the flow: drawn, and not lifted out of it (a screen-reader line, a float). */
           const blocks = Array.from(body.children).filter(
-            (n) => n.getBoundingClientRect().height > 0,
+            (n) =>
+              n.getBoundingClientRect().height > 0 && getComputedStyle(n).position !== 'absolute',
           );
           const isText = (n: Element | undefined) => n?.hasAttribute('data-message-text') === true;
           /* A note's own line, not its touch area or wrapper, against the text blocks beside it. */
@@ -221,7 +238,25 @@ for (const [width, height] of VIEWPORTS) {
                   : null,
               };
             });
-          return { notes, cards };
+          /* Every two neighbouring blocks, by kind, with the gap between their boxes. */
+          const kind = (n: Element) => {
+            if (n.hasAttribute('data-message-text')) return 'text';
+            if (n.hasAttribute('data-note-line')) return 'note';
+            if (n.matches('[data-testid="letibot-tool-diffs"]')) return 'diff';
+            if (n.matches('[data-testid="letibot-tool-media"]')) return 'media';
+            if (n.matches('[data-testid="tool-call"]')) return 'tool';
+            if (n.matches('[data-fold-root]')) return 'fold';
+            if (n.matches('[data-tool-panel]')) return 'expand';
+            if (n.matches('[data-testid="background-group"]')) return 'background';
+            return `other:${n.tagName.toLowerCase()}.${n.className.toString().split(' ')[0]}`;
+          };
+          const pairs = blocks.slice(1).map((next, i) => ({
+            pair: `${kind(blocks[i])}>${kind(next)}`,
+            gap: Math.round(
+              next.getBoundingClientRect().top - blocks[i].getBoundingClientRect().bottom,
+            ),
+          }));
+          return { notes, cards, pairs };
         });
         test.info().annotations.push({ type: 'gaps', description: JSON.stringify(m) });
         expect(m.notes.length, 'room lines measured').toBe(2);
@@ -240,6 +275,15 @@ for (const [width, height] of VIEWPORTS) {
                 .toBeLessThanOrEqual(NOTE_GAP + NOTE_SKEW);
             }
           }
+        }
+        for (const { pair, gap } of m.pairs) {
+          const [above, below] = pair.split('>');
+          /* A call's open panel sits right under its row and takes over the row's space below. */
+          const want =
+            pair === 'tool>expand'
+              ? 0
+              : Math.max(SPACE[above]?.[1] ?? SPACE.other[1], SPACE[below]?.[0] ?? SPACE.other[0]);
+          expect.soft(gap, `${pair}: the larger of the two blocks' space`).toBe(want);
         }
         for (const card of m.cards) {
           if (card.below != null) {
