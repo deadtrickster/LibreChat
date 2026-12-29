@@ -194,13 +194,17 @@ for (const [width, height] of VIEWPORTS) {
               ).getBoundingClientRect();
               const prev = blocks[i - 1];
               const next = blocks[i + 1];
+              /* A diff card straight under the line (read-edits drops the call's row) counts too. */
+              const card = next?.matches('[data-testid="letibot-tool-diffs"]') === true;
               return {
                 above: isText(prev)
                   ? Math.round(line.top - prev.getBoundingClientRect().bottom)
                   : null,
-                below: isText(next)
-                  ? Math.round(next.getBoundingClientRect().top - line.bottom)
-                  : null,
+                below:
+                  isText(next) || card
+                    ? Math.round(next.getBoundingClientRect().top - line.bottom)
+                    : null,
+                card,
               };
             });
           const cards = blocks
@@ -221,6 +225,10 @@ for (const [width, height] of VIEWPORTS) {
         });
         test.info().annotations.push({ type: 'gaps', description: JSON.stringify(m) });
         expect(m.notes.length, 'room lines measured').toBe(2);
+        /* At read-edits the first room line sits right over the edit's diff card. */
+        expect(m.notes[0].card, 'a diff card straight under the first room line').toBe(
+          level === 'read-edits',
+        );
         for (const note of m.notes) {
           for (const gap of [note.above, note.below]) {
             if (gap != null) {
