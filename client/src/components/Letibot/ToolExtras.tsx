@@ -121,15 +121,14 @@ export function LetibotToolPayload({
   return <ToolPayload tool={tool} endpoint={endpoint} model={model} />;
 }
 
-/** The diff cards a remote call's structured edits draw under its native row; text after them
- *  adds its own margin to `mb-2`, as after a tool run. */
+/** The diff cards a remote call's structured edits draw under its native row. */
 export function LetibotDiffCards({ edits }: { edits?: ToolEditDiff[] }): React.ReactElement | null {
   const cards = fileEditsFromPart({ edits });
   if (cards.length === 0) {
     return null;
   }
   return (
-    <div data-testid="letibot-tool-diffs" data-card="" className="mb-2 flex min-w-0 flex-col gap-2">
+    <div data-testid="letibot-tool-diffs" data-card="" className="flex min-w-0 flex-col gap-2">
       {cards.map((edit, index) => (
         <FileDiff key={`${edit.path}-${index}`} edit={edit} />
       ))}

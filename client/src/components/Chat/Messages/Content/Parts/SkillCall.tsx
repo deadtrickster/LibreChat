@@ -130,7 +130,7 @@ export default function SkillCall({
           />
         </div>
       )}
-      <div style={expandStyle}>
+      <div style={expandStyle} data-tool-panel="">
         <div className="min-h-0 overflow-hidden" ref={expandRef}>
           {hasOutput && (
             <div

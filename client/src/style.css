@@ -2482,3 +2482,47 @@ html[data-input-modality='keyboard']
     }
   }
 }
+
+/*
+ * The space each block of a reply keeps above and below it, in one table. A reply's body
+ * (`data-reply-flow`) is a block flow, so two neighbouring blocks' margins collapse: the gap is
+ * the larger of the first one's bottom and the second one's top, never their sum. A block not
+ * named here keeps a paragraph's 8px. Spec 127 checks every pair it draws against these numbers.
+ */
+[data-reply-flow] > * {
+  margin-block: 8px;
+}
+[data-reply-flow] > [data-message-text] {
+  margin-block: 8px;
+}
+[data-reply-flow] > [data-note-line] {
+  margin-block: 8px;
+}
+[data-reply-flow] > [data-testid='letibot-tool-diffs'],
+[data-reply-flow] > [data-testid='letibot-tool-media'] {
+  margin-block: 8px 16px;
+}
+[data-reply-flow] > [data-testid='tool-call'] {
+  margin-block: 10px;
+}
+/* A call's panel sits right under its row and carries the row's space below: a shut panel
+   (no height, but its own formatting context) would otherwise add its margins to the row's. */
+[data-reply-flow] > [data-testid='tool-call']:has(+ [data-tool-panel]) {
+  margin-bottom: 0;
+}
+[data-reply-flow] > [data-tool-panel] {
+  margin-block: 0 10px;
+}
+[data-reply-flow] > [data-fold-root] {
+  margin-block: 4px 16px;
+}
+[data-reply-flow] > [data-testid='background-group'] {
+  margin-block: 8px;
+}
+/* The reply's own edges: doubled so it outranks every row above. */
+[data-reply-flow][data-reply-flow] > div:first-of-type {
+  margin-top: 0;
+}
+[data-reply-flow][data-reply-flow] > div:last-of-type {
+  margin-bottom: 0;
+}

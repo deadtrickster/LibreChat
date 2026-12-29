@@ -123,8 +123,7 @@ function NoteView(props: NoticeProps) {
     );
   // Handles and box names keep the letters they were typed with (no Inter `x` alternate).
   return (
-    /* Between two blocks of text a note line keeps a paragraph's gap on both sides. */
-    <div className="letibot-ident [[data-message-text]+&]:pt-1.5" data-note-line="">
+    <div className="letibot-ident" data-note-line="">
       <Notice
         {...props}
         text={text}

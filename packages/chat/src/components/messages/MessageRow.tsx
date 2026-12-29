@@ -215,7 +215,10 @@ export default function MessageRow({
           {hasBody && (
             <div
               className={cn(
-                'flex min-h-[1.25rem] max-w-full grow flex-col gap-0',
+                'min-h-[1.25rem] max-w-full grow',
+                /* A reply's blocks space themselves from one table (style.css, `data-reply-flow`):
+                   in a block flow two neighbours' margins collapse to the larger. */
+                isUserSide || isEditing ? 'flex flex-col gap-0' : 'flow-root',
                 isUserSide && !isEditing
                   ? cn(
                       'rounded-theme-surface rounded-ee-theme-control px-theme-normal w-fit',
@@ -226,6 +229,7 @@ export default function MessageRow({
                   : 'w-full',
               )}
               data-testid="message-body"
+              data-reply-flow={isUserSide || isEditing ? undefined : ''}
             >
               {children}
             </div>

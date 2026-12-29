@@ -508,6 +508,7 @@ export default function ToolCall({
       )}
       <div
         className="tool-call-expand"
+        data-tool-panel=""
         style={
           {
             '--tool-expand-rows': expandStyle.gridTemplateRows,

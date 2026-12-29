@@ -316,7 +316,7 @@ export default function FileAuthoringCall({
           />
         </div>
       )}
-      <div style={expandStyle}>
+      <div style={expandStyle} data-tool-panel="">
         <div className="min-h-0 overflow-hidden" ref={expandRef}>
           {diffEdits.length > 0 && (
             <div className={cn(toolPanelSpacingClassName, 'flex min-w-0 flex-col gap-2')}>
