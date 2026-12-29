@@ -130,7 +130,10 @@ function SeatRow({
       data-seat={seat.name}
       data-kind={seat.kind}
       data-can-act={seat.can_act == null ? undefined : String(seat.can_act)}
-      className="flex min-w-0 items-center gap-2 px-2 py-1"
+      className={cn(
+        'flex min-w-0 items-center gap-2 px-2 py-1',
+        onMessage != null && 'hover:bg-surface-hover relative rounded-lg',
+      )}
     >
       <span className="min-w-0 flex-1">
         <span className="text-text-primary block truncate text-sm font-medium" title={seat.name}>
@@ -154,7 +157,8 @@ function SeatRow({
           data-testid="letibot-seat-message"
           onClick={() => onMessage(seat.name)}
           aria-label={localize('com_ui_letibot_rooms_message_seat', { seat: seat.name })}
-          className="border-border-medium text-text-primary hover:bg-surface-hover focus-visible:ring-text-primary inline-flex min-h-10 min-w-10 shrink-0 items-center justify-center gap-1 rounded-lg border px-2 text-xs font-medium outline-hidden focus-visible:ring-2"
+          /* Its tap area covers the row: a tap anywhere on the seat opens the dm. */
+          className="border-border-medium text-text-primary hover:bg-surface-hover focus-visible:ring-text-primary inline-flex min-h-10 min-w-10 shrink-0 items-center justify-center gap-1 rounded-lg border px-2 text-xs font-medium outline-hidden after:absolute after:inset-0 after:content-[''] focus-visible:ring-2"
         >
           <MessageSquare className="size-3.5" aria-hidden="true" />
           <span className="hidden sm:inline">{localize('com_ui_letibot_rooms_message')}</span>
