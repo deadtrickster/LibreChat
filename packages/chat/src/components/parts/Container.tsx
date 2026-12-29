@@ -2,7 +2,7 @@ import type { TMessage } from 'librechat-data-provider';
 import MessageQuotes from './MessageQuotes';
 import SkillPills from './SkillPills';
 
-/** Text after a tool run or a media card adds to the card's own bottom margin, so the two never touch. */
+/** Text after a tool run or a card (media, diffs) adds to the card's own bottom margin, so the two never touch. */
 const Container = ({
   children,
   message,
