@@ -1,6 +1,6 @@
 import React, { useContext, useMemo } from 'react';
-import { toolOutputFormat } from '@librechat/chat';
-import { ChatContext } from '@librechat/chat/react';
+import { shows, toolOutputFormat } from '@librechat/chat';
+import { ChatContext, useMessageContext } from '@librechat/chat/react';
 import type {
   Agents,
   PartMetadata,
@@ -10,6 +10,7 @@ import type {
 import type { LetibotFileDiffContract, LetibotToolContract } from 'librechat-data-provider';
 import ToolPayload from './ToolPayload';
 import FileDiff, { fileEditsFromPart } from '~/components/Chat/Messages/Content/Parts/FileDiff';
+import { useVerbosityOf } from '~/store/verbosity';
 
 /**
  * What a remote session's tool call carries beyond a native one: the panel that reads the whole
@@ -147,9 +148,16 @@ export function WithLetibotExtras({
   toolCall: Agents.ToolCall & PartMetadata;
   children: React.ReactNode;
 }) {
+  const visibility = useVerbosityOf(useMessageContext().conversationId);
   const edits = toolCall.edits;
   if (edits == null || edits.length === 0 || DRAWS_OWN_EDITS.has(toolCall.name ?? '')) {
     return <>{children}</>;
+  }
+  /* Edits shown and tools not (read-edits): the edit is its diff, as the TUI draws it. A call
+     waiting on approval keeps its row, which carries the approval. */
+  const waiting = toolCall.approval != null && (toolCall.output?.length ?? 0) === 0;
+  if (!shows(visibility, 'tools') && !waiting) {
+    return <LetibotDiffCards edits={edits} />;
   }
   return (
     <>
