@@ -2038,6 +2038,34 @@ MIXED_TURN_STEPS = (
 )
 
 
+# One call with a diff and no reasoning around it (`e2e-lone-edit`): the call is not grouped, so its
+# diff card is the last thing above the text that follows.
+def lone_notes_edit(call_id, path):
+    lines = [
+        {"op": "context", "old": 17, "new": 17, "text": ""},
+        {"op": "context", "old": 18, "new": 18, "text": "## Appended (tag editing)"},
+        {"op": "add", "old": None, "new": 19, "text": ""},
+        {"op": "add", "old": None, "new": 20, "text": "## Appended (landed)"},
+        {"op": "add", "old": None, "new": 21, "text": "main landed as a fast-forward; tests green."},
+    ]
+    edit = {"path": path, "created": False, "added": 3, "removed": 0, "truncated": True,
+            "hunks": [{"old_start": 17, "old_lines": 2, "new_start": 17, "new_lines": 5, "lines": lines}]}
+    contract = {"version": 2, "id": call_id, "name": "notes", "target": "append landed",
+                "outcome": "ok", "summary": f"appended 238 B to `{path}`",
+                "output": f"appended 238 B to `{path}`\n",
+                "args": {"action": "append", "name": "landed", "text": "## Appended (landed)"},
+                "args_bytes": 64, "args_truncated": False, "output_bytes": 48,
+                "output_truncated": False, "edits": [edit]}
+    return mixed_fence("tool", contract, f"> notes: {path} - ok")
+
+
+LONE_EDIT_STEPS = (
+    ("text", "Landed main; writing it down.\n\n"),
+    ("text", lone_notes_edit("call_le_1", "notes/viewer-identity.md")),
+    ("text", "Main is at the new tip and nothing of ours is left unmerged.\n"),
+)
+
+
 def mixed_run(call_id, command, output):
     contract = {"version": 2, "id": call_id, "name": "bash", "target": command, "outcome": "ok",
                 "summary": output.splitlines()[0], "output": output, "args": {"command": command},
@@ -6283,6 +6311,9 @@ class Handler(BaseHTTPRequestHandler):
                 if body.get("stream"):
                     record_media(model, mixed_turn_content(EVERY_ROW_STEPS))
                     return self.stream(mixed_turn_chunks(model, EVERY_ROW_STEPS))
+            if path.startswith("/head") and "e2e-lone-edit" in last_user_text(body.get("messages")):
+                if body.get("stream"):
+                    return self.stream(mixed_turn_chunks(model, LONE_EDIT_STEPS))
             if path.startswith("/head") and "e2e-mixed-turn" in last_user_text(body.get("messages")):
                 if body.get("stream"):
                     record_media(model, mixed_turn_content())
