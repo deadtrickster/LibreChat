@@ -373,10 +373,11 @@ function FilePath({ path }: { path: string }) {
       className="text-text-secondary flex min-w-0 flex-1 items-center font-mono text-xs"
       dir="auto"
     >
-      <span data-testid="file-diff-dir" className="min-w-0 truncate">
+      {/* The folder gives way first, then the name ellipsizes: neither runs under the counts. */}
+      <span data-testid="file-diff-dir" className="min-w-0 shrink-[1000] truncate">
         {dir}
       </span>
-      <span data-testid="file-diff-name" className="text-text-primary shrink-0">
+      <span data-testid="file-diff-name" className="text-text-primary min-w-0 truncate">
         {name}
       </span>
       {shown.outside && (
