@@ -10,14 +10,23 @@ import {
   DM_PAGE,
   ROOM_PAGE,
   roomRefusal,
+  fetchLetibotRoomMessages,
   useLetibotRoomMessagesQuery,
 } from '~/data-provider/Letibot/rooms';
-import type { LetibotSeat } from '~/data-provider/Letibot/rooms';
+import type { LetibotRoomMessage, LetibotSeat } from '~/data-provider/Letibot/rooms';
 import RoomComposer from './Composer';
 import { AgentBadge, Facepile, RoomAvatar } from './Avatar';
 import { DaySeparator, RoomGroup } from './Lines';
 import { PinnedStrip, RoomSearch, SearchToggle } from './RoomTools';
-import { atEnd, dmLines, dmMarkKey, firstUnreadSeq, OPERATOR } from './model';
+import {
+  atEnd,
+  dmLines,
+  dmMarkKey,
+  firstUnreadSeq,
+  mergeLines,
+  olderPage,
+  OPERATOR,
+} from './model';
 import useReadMarks from './readMarks';
 import {
   buildTimeline,
@@ -43,6 +52,9 @@ function MessageSkeleton() {
     </li>
   );
 }
+
+/** How many dm room pages one "load older" reads looking for a line with this peer. */
+const DM_PAGES_PER_PRESS = 5;
 
 const PRESENCE_LABEL: Record<Presence, TranslationKeys> = {
   live: 'com_ui_letibot_rooms_presence_live',
@@ -134,9 +146,9 @@ function RoomHeader({
  * One room's lines, oldest first with the newest at the bottom, and the composer under them. With
  * `open.peer` it is one dm conversation: the `dm` room's lines with that seat, said back to it.
  *
- * `last` is the window: the read asks for the newest N lines, and "load older" is that window
- * widened, because `since` reads *after* a `seq` — it is how the tail arrives, not how history
- * does. A thread is the same list read with `thread=<root seq>`, replies indented under their root.
+ * `last` is the window the live stream fills. "load older" reads pages with `before` beside it and
+ * keeps them, so an empty or failed page never takes a line off the screen. A thread is the same
+ * list read with `thread=<root seq>`, replies indented under their root.
  */
 export default function RoomView({
   endpoint,
@@ -166,16 +178,34 @@ export default function RoomView({
   /* Pins, reactions, search and filing belong to a room's own lines, not to a dm conversation. */
   const marks = peer == null;
   const [searching, setSearching] = useState(false);
-  const [last, setLast] = useState(peer != null ? DM_PAGE : ROOM_PAGE);
+  const last = peer != null ? DM_PAGE : ROOM_PAGE;
   const { data, isLoading, isFetching, isError, error, refetch } = useLetibotRoomMessagesQuery(
     endpoint,
     open.room,
     { last, thread: open.thread },
   );
+  /** Pages read back from the window's oldest line; the dm room's raw lines, every peer's. */
+  const [older, setOlder] = useState<LetibotRoomMessage[]>([]);
+  const [olderEnd, setOlderEnd] = useState(false);
+  const [olderBusy, setOlderBusy] = useState(false);
+  const [olderFailed, setOlderFailed] = useState(false);
+  /* The window drops its oldest lines as new ones are pushed: once pages are loaded under it,
+   * those lines are kept with them, or a gap would open between the two. */
+  const windowBefore = useRef<LetibotRoomMessage[]>([]);
+  useEffect(() => {
+    const now = data?.messages ?? [];
+    const kept = new Set(now.map((line) => line.seq));
+    const slid = windowBefore.current.filter((line) => !kept.has(line.seq));
+    windowBefore.current = now;
+    if (slid.length > 0) {
+      setOlder((pages) => (pages.length === 0 ? pages : mergeLines(pages, slid)));
+    }
+  }, [data]);
   const announced = useAtomValue(letibotAnnouncementsAtom);
   // Its own memo: a fresh `?? []` each render would make every memo below it recompute each render.
+  const loaded = useMemo(() => mergeLines(older, data?.messages ?? []), [older, data]);
   const rows = useMemo(() => {
-    const all = data?.messages ?? [];
+    const all = loaded;
     if (peer != null) {
       return dmLines(all, peer, you);
     }
@@ -187,7 +217,7 @@ export default function RoomView({
           (line) =>
             pins.some((pin) => pin.seq === line.seq) || !repeatsAnnouncement(line.text, pins),
         );
-  }, [data, peer, you, announced, open.room]);
+  }, [loaded, peer, you, announced, open.room]);
 
   /* What is on screen is read: the mark moves to the newest line this view was handed, on the head
    * when it keeps marks, so the other devices of the account see it read too. */
@@ -317,16 +347,56 @@ export default function RoomView({
     heightBefore.current = null;
   }, [rows.length]);
 
-  const loadOlder = () => {
+  /*
+   * One page under the oldest loaded line. In a dm the page is the whole dm room's, so pages are
+   * read until one holds a line with this peer, a few at most per press.
+   */
+  const loadOlder = async () => {
+    const oldest = loaded[0]?.seq;
+    if (olderBusy || oldest == null) {
+      return;
+    }
     heightBefore.current = scroller.current?.scrollHeight ?? null;
-    setLast((size) => size + ROOM_PAGE);
+    setOlderBusy(true);
+    setOlderFailed(false);
+    const found: LetibotRoomMessage[] = [];
+    let cursor = oldest;
+    let end = false;
+    try {
+      for (let read = 0; read < (peer != null ? DM_PAGES_PER_PRESS : 1); read += 1) {
+        const page = await fetchLetibotRoomMessages(endpoint, open.room, {
+          last,
+          thread: open.thread,
+          before: cursor,
+        });
+        const step = olderPage(page.messages, cursor, last);
+        found.push(...step.lines);
+        end = step.end;
+        if (end || (peer != null && dmLines(step.lines, peer, you).length > 0)) {
+          break;
+        }
+        cursor = step.lines[0].seq;
+      }
+    } catch {
+      setOlderFailed(true);
+    }
+    const shown = peer != null ? dmLines(found, peer, you) : found;
+    if (shown.length === 0) {
+      heightBefore.current = null;
+    }
+    if (found.length > 0) {
+      setOlder((pages) => mergeLines(found, pages));
+    }
+    setOlderEnd(end);
+    setOlderBusy(false);
   };
 
   const refusal = isError ? roomRefusal(error) : null;
   const backLabel =
     open.thread == null ? 'com_ui_letibot_rooms_back' : 'com_ui_letibot_rooms_back_room';
-  /** A full window says the room had more lines than it could hand over. */
-  const olderPossible = !isError && (data?.messages.length ?? 0) >= last;
+  /** A full window says the room had more lines than it could hand over; an empty page says not. */
+  const olderPossible =
+    data != null && !olderEnd && (older.length > 0 || data.messages.length >= last);
 
   return (
     <>
@@ -383,13 +453,22 @@ export default function RoomView({
                   <button
                     type="button"
                     data-testid="letibot-room-older"
-                    onClick={loadOlder}
-                    disabled={isFetching}
+                    onClick={() => void loadOlder()}
+                    disabled={olderBusy}
                     className="text-text-secondary hover:text-text-primary inline-flex min-h-10 items-center gap-1 rounded-md text-xs font-medium underline"
                   >
-                    {isFetching && <Loader2 className="size-3 animate-spin" aria-hidden="true" />}
+                    {olderBusy && <Loader2 className="size-3 animate-spin" aria-hidden="true" />}
                     {localize('com_ui_letibot_rooms_load_older')}
                   </button>
+                  {olderFailed && (
+                    <span
+                      data-testid="letibot-room-older-failed"
+                      role="status"
+                      className="text-status-error ms-2 text-xs"
+                    >
+                      {localize('com_ui_letibot_rooms_older_failed')}
+                    </span>
+                  )}
                 </li>
               )}
               {timeline.map((item) =>

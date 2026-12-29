@@ -182,6 +182,8 @@ export interface LetibotRoomReadRequest extends LetibotRoomsRequest {
   last?: number | string;
   /** One thread, by its root `seq`. */
   thread?: number | string;
+  /** Only lines older than this `seq`: one page back. */
+  before?: number | string;
 }
 
 export interface LetibotRoomPostRequest extends LetibotRoomReadRequest {
@@ -569,13 +571,17 @@ export function roomPathRefusal(room: unknown): LetibotRoomsFailure | null {
 /** The room as the path names it, trimmed; `roomPathRefusal` has already said no when it is not. */
 const roomPath = (room: string): string => room.trim();
 
-/** The query's `since`, `last` and `thread`, or the refusal naming the one that is not a number. */
+const READ_KEYS = ['since', 'last', 'thread', 'before'] as const;
+type ReadWindow = Partial<Record<(typeof READ_KEYS)[number], number>>;
+
+/** The read query's numbers, or the refusal naming the one that is not a number. */
 export function readQueryRefusal(query: {
   since?: unknown;
   last?: unknown;
   thread?: unknown;
+  before?: unknown;
 }): LetibotRoomsFailure | null {
-  for (const key of ['since', 'last', 'thread'] as const) {
+  for (const key of READ_KEYS) {
     const value = query[key];
     if (value === undefined || value === '') {
       continue;
@@ -591,11 +597,7 @@ export function readQueryRefusal(query: {
   return null;
 }
 
-function messagesUrl(
-  baseURL: string,
-  room: string,
-  query: { since?: number; last?: number; thread?: number },
-): string {
+function messagesUrl(baseURL: string, room: string, query: ReadWindow): string {
   const params = new URLSearchParams();
   if (query.since != null) {
     params.set('since', String(query.since));
@@ -606,18 +608,19 @@ function messagesUrl(
   if (query.thread != null) {
     params.set('thread', String(query.thread));
   }
+  if (query.before != null) {
+    params.set('before', String(query.before));
+  }
   const tail = params.toString();
   return `${baseURL}/rooms/${encodeURIComponent(room)}/messages${tail === '' ? '' : `?${tail}`}`;
 }
 
 /** The read window as numbers, once `readQueryRefusal` has said the query is one. */
-function readWindow(query: {
-  since?: number | string;
-  last?: number | string;
-  thread?: number | string;
-}): { since?: number; last?: number; thread?: number } {
-  const window: { since?: number; last?: number; thread?: number } = {};
-  for (const key of ['since', 'last', 'thread'] as const) {
+function readWindow(
+  query: Partial<Record<(typeof READ_KEYS)[number], number | string>>,
+): ReadWindow {
+  const window: ReadWindow = {};
+  for (const key of READ_KEYS) {
     const value = query[key];
     if (value !== undefined && value !== '') {
       window[key] = wholeNumber(value) ?? undefined;
@@ -697,7 +700,7 @@ export async function fetchLetibotRoomWho(
 
 /**
  * One room's lines, oldest first. `since` reads after a `seq` (the tail), `last` keeps the newest N
- * (the window a chat opens with, and the one it widens to read older), `thread` one thread by its
+ * (the window a chat opens with), `before` pages back under a `seq`, `thread` one thread by its
  * root `seq`. Reading moves no cursor: the room's `unread` does not fall because a chat looked.
  */
 export async function readLetibotRoomMessages(
@@ -712,6 +715,7 @@ export async function readLetibotRoomMessages(
     since: request.since,
     last: request.last,
     thread: request.thread,
+    before: request.before,
   });
   if (query !== null) {
     return query;

@@ -285,6 +285,13 @@ describe('GET /api/letibot/rooms/{room}/messages', () => {
     expect(calledUrl()).toBe(`${HEAD}/rooms/host/messages?since=8&thread=4`);
   });
 
+  test('passes before through, so a dm pages back under the cap instead of widening', async () => {
+    await storeKey();
+    headAnswers(200, { messages: [], last_seq: 10831 });
+    await request(app).get(readUrl('dm', '&last=200&before=10781')).expect(200);
+    expect(calledUrl()).toBe(`${HEAD}/rooms/dm/messages?last=200&before=10781`);
+  });
+
   test('refuses a window value that is not a number and asks head-api nothing', async () => {
     await storeKey();
     const res = await request(app).get(readUrl('host', '&last=many')).expect(400);

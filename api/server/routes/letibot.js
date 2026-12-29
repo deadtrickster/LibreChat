@@ -1393,6 +1393,7 @@ router.get('/rooms/:room/messages', requireJwtAuth, configMiddleware, async (req
     since: req.query.since,
     last: req.query.last,
     thread: req.query.thread,
+    before: req.query.before,
   });
   return result.ok
     ? res.json({ messages: result.messages, last_seq: result.lastSeq })

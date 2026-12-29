@@ -131,7 +131,7 @@ export type LetibotRoomsResponse = { rooms: LetibotRoom[] };
 export type LetibotRoomMessagesResponse = { messages: LetibotRoomMessage[]; last_seq: number };
 export type LetibotRoomPosted = { seq: number };
 
-/** The window a room opens with, and how much wider "load older" makes it each time. */
+/** The window a room opens with, and one "load older" page. */
 export const ROOM_PAGE = 50;
 /** How often the room list is asked again while no live stream is open. */
 export const ROOM_POLL_MS = 60_000;
@@ -140,7 +140,13 @@ export const MAX_ROOM_TEXT_BYTES = 4000;
 /** The `kind` words a post may name, in the order the composer offers them. */
 export const ROOM_POST_KINDS = ['post', 'fyi', 'ask', 'blocker', 'decision', 'announce'] as const;
 
-export type LetibotRoomWindow = { since?: number; last?: number; thread?: number | null };
+export type LetibotRoomWindow = {
+  since?: number;
+  last?: number;
+  thread?: number | null;
+  /** Only lines older than this `seq`: one page back. A head that predates it ignores it. */
+  before?: number;
+};
 
 export const letibotRoomsKey = (endpoint: string) => ['letibotRooms', endpoint];
 
@@ -180,6 +186,9 @@ export const letibotRoomMessagesUrl = (
   }
   if (window.thread != null) {
     params.set('thread', String(window.thread));
+  }
+  if (window.before != null) {
+    params.set('before', String(window.before));
   }
   return `${apiBaseUrl()}/api/letibot/rooms/${encodeURIComponent(room)}/messages?${params.toString()}`;
 };
@@ -380,8 +389,8 @@ export function useLetibotRoomWhoQuery(
 }
 
 /**
- * One room's newest lines, oldest first. `last` is the window and "load older" is that window
- * widened: `since` reads after a `seq`, which is how the tail comes in, not how history does.
+ * One room's newest lines, oldest first. `last` is the window; "load older" pages back with
+ * `before` beside it, so this window stays the one the live stream fills.
  */
 export function useLetibotRoomMessagesQuery(
   endpoint: string | null | undefined,

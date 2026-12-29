@@ -217,6 +217,17 @@ describe('GET /v1/rooms/{room}/messages', () => {
     expect(calledUrl()).toBe(`${HEAD}/rooms/host/messages?since=410&last=20&thread=380`);
   });
 
+  it('passes `before` through, so a dm pages back instead of widening past the cap', async () => {
+    head(200, { messages: [], last_seq: 10831 });
+    await readLetibotRoomMessages(deps(), request({ room: 'dm', last: '200', before: '10781' }));
+    expect(calledUrl()).toBe(`${HEAD}/rooms/dm/messages?last=200&before=10781`);
+  });
+
+  it('refuses a `before` that is not a whole number before head-api is asked', async () => {
+    const result = await readLetibotRoomMessages(deps(), request({ room: 'dm', before: 'soon' }));
+    expect(result).toMatchObject({ ok: false, status: 400 });
+  });
+
   it('reads a reply row with its thread root and the seat it was addressed to', async () => {
     head(200, {
       messages: [
