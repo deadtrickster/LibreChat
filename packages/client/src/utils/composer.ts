@@ -21,10 +21,15 @@ export const composerSurfaceClasses = (): string =>
 /**
  * The composer's travel between placements: `margin-bottom` eases with `max-width`, carrying the
  * composer between the landing clearance and the conversation one on the same form node, so the
- * band slides instead of jumping. Reduced motion takes the new position outright.
+ * band slides instead of jumping. Only the app moves the composer — the breakpoints move it in CSS
+ * alone, with no render behind them, and a resize that eased the band arrived as the composer
+ * sliding across the screen for 300ms after every rotation. Reduced motion takes the new position
+ * outright.
  */
-export const composerPlacementTransition = (): string =>
-  cn('transition-[max-width,margin-bottom] duration-300 motion-reduce:transition-none');
+export const composerPlacementTransition = (sliding: boolean): string =>
+  sliding
+    ? cn('transition-[max-width,margin-bottom] duration-300 motion-reduce:transition-none')
+    : '';
 
 /** Elevation states for the composer surface. `within` is the CSS-only
  *  equivalent of the managed focused/blurred pair for surfaces that do not

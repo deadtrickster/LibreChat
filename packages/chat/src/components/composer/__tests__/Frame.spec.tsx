@@ -15,7 +15,7 @@ import ComposerFrame, { COMPOSER_FOCUS_OWNER_ATTRIBUTE } from '../Frame';
 const renderFrame = (props: Partial<ComposerFrameProps> = {}) => {
   const onFocusDraft = jest.fn();
   const onSubmit = jest.fn((event: React.FormEvent) => event.preventDefault());
-  const utils = render(
+  const frame = (over: Partial<ComposerFrameProps> = {}) => (
     <ComposerFrame
       onSubmit={onSubmit}
       direction="auto"
@@ -29,6 +29,7 @@ const renderFrame = (props: Partial<ComposerFrameProps> = {}) => {
       popovers={<span>popovers</span>}
       hints={<span>hints</span>}
       {...props}
+      {...over}
     >
       <span>draft</span>
       <button type="button">Send</button>
@@ -36,9 +37,10 @@ const renderFrame = (props: Partial<ComposerFrameProps> = {}) => {
         Tools
       </button>
       <span {...{ [COMPOSER_FOCUS_OWNER_ATTRIBUTE]: '' }}>Owned</span>
-    </ComposerFrame>,
+    </ComposerFrame>
   );
-  return { onFocusDraft, onSubmit, ...utils };
+  const utils = render(frame());
+  return { onFocusDraft, onSubmit, frame, ...utils };
 };
 
 describe('ComposerFrame', () => {
@@ -51,6 +53,27 @@ describe('ComposerFrame', () => {
     expect(order).toEqual([...order].sort((a, b) => a - b));
     expect(screen.getByTestId('composer-surface')).toHaveTextContent('draft');
     expect(screen.getByTestId('composer-context-rail')).toHaveTextContent('rail');
+  });
+
+  /* The band slides when the app moves the composer. A viewport resize changes the clearance and
+     the width in CSS alone, with no render behind it, and there the composer takes the new place
+     outright instead of easing to it for 300ms. */
+  it('eases the placement only while the app moves the composer', () => {
+    jest.useFakeTimers();
+    try {
+      const { container, rerender, frame } = renderFrame({ clearanceClassName: 'sm:mb-4' });
+      const form = container.querySelector('form') as HTMLFormElement;
+      expect(form.className).not.toContain('transition-');
+      rerender(frame({ clearanceClassName: 'sm:mb-28' }));
+      expect(form).toHaveClass('transition-[max-width,margin-bottom]', 'duration-300');
+      act(() => jest.advanceTimersByTime(400));
+      expect(form.className).not.toContain('transition-');
+      // A render that changes nothing about the placement does not start a slide either.
+      rerender(frame({ clearanceClassName: 'sm:mb-28', focused: true }));
+      expect(form.className).not.toContain('transition-');
+    } finally {
+      jest.useRealTimers();
+    }
   });
 
   it.each([undefined, null, false, true])('renders no rail for a %p slot', (contextRail) => {

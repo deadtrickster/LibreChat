@@ -1,4 +1,9 @@
-import { composerControlClasses, composerSubmitClasses, composerSurfaceClasses } from './composer';
+import {
+  composerControlClasses,
+  composerPlacementTransition,
+  composerSubmitClasses,
+  composerSurfaceClasses,
+} from './composer';
 
 describe('composerSurfaceClasses', () => {
   it('draws the composer surface from semantic roles', () => {
@@ -20,6 +25,19 @@ describe('composerSurfaceClasses', () => {
       'transition-[box-shadow,border-color,background-color,border-radius]',
     );
     expect(classes).toContain('duration-200');
+  });
+});
+
+describe('composerPlacementTransition', () => {
+  /* The clearance and the reading width move at the breakpoints in CSS, with no render behind
+     them: easing them carried the composer across the screen after every viewport resize. The
+     slide belongs to the app moving the composer, which is the only thing that asks for it. */
+  it('eases the band only when the app moves the composer', () => {
+    expect(composerPlacementTransition(false)).toBe('');
+    const classes = composerPlacementTransition(true);
+    expect(classes).toContain('transition-[max-width,margin-bottom]');
+    expect(classes).toContain('duration-300');
+    expect(classes).toContain('motion-reduce:transition-none');
   });
 });
 

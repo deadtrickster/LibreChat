@@ -4,7 +4,7 @@ import {
   composerSurfaceShadow,
   composerPlacementTransition,
 } from '@librechat/client';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { FormEventHandler, MouseEvent, ReactNode, RefObject } from 'react';
 
 /** Marks an element inside the composer surface that keeps focus when clicked, so the surface
@@ -106,6 +106,32 @@ function useLaidOutFocus(focused: boolean): boolean {
   return laidOut;
 }
 
+/** One motion window after which the composer stops treating its placement as moving. */
+const PLACEMENT_SLIDE_MS = 400;
+
+/**
+ * Whether the composer is travelling between placements. Only the app moves it: a viewport resize
+ * changes the clearance and the width in CSS, with no render behind it, and there the band has to
+ * land where the new layout put it instead of easing there. The signature changes exactly when the
+ * app moves the composer, so the slide belongs to that and to nothing else.
+ */
+function usePlacementSlide(signature: string): boolean {
+  const [sliding, setSliding] = useState(false);
+  const previous = useRef(signature);
+  /** Before paint, so the class and the new margin reach the browser in one style change and the
+   *  transition has something to travel from. */
+  useLayoutEffect(() => {
+    if (previous.current === signature) {
+      return undefined;
+    }
+    previous.current = signature;
+    setSliding(true);
+    const timer = setTimeout(() => setSliding(false), PLACEMENT_SLIDE_MS);
+    return () => clearTimeout(timer);
+  }, [signature]);
+  return sliding;
+}
+
 /** The composer's layout: the form, the column the queue and context rail stack in, the surface
  *  that holds the draft, and the hints under it. */
 export default function ComposerFrame({
@@ -126,6 +152,9 @@ export default function ComposerFrame({
   children,
 }: ComposerFrameProps): React.JSX.Element {
   const laidOutFocused = useLaidOutFocus(focused);
+  /* The two classes the form eases are these, and they change only when the app moves the
+     composer — which is why a viewport resize, changing them in CSS alone, lands in one step. */
+  const placementSlide = usePlacementSlide(`${clearanceClassName ?? ''}|${maximizeChatSpace}`);
   const handleSurfaceClick = (event: MouseEvent<HTMLDivElement>) => {
     const owner =
       event.target instanceof Element ? event.target.closest(FOCUS_OWNER_SELECTOR) : null;
@@ -141,7 +170,7 @@ export default function ComposerFrame({
       onSubmit={onSubmit}
       className={cn(
         'mx-auto flex w-full flex-row gap-3 sm:px-2',
-        composerPlacementTransition(),
+        composerPlacementTransition(placementSlide),
         maximizeChatSpace
           ? 'max-w-full'
           : /* The 3xl/4xl width where the column has room for it, and 1rem clear of each
