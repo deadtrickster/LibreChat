@@ -203,7 +203,11 @@ const useNavigateToConvo = (index = 0) => {
    * once the real record is in hand. Every later switch to this conversation
    * takes the instant path above.
    */
-  const navigateWithRecord = async (conversation: TConversation, generation: number) => {
+  const navigateWithRecord = async (
+    conversation: TConversation,
+    generation: number,
+    replace = false,
+  ) => {
     const conversationId = conversation.conversationId;
     if (!conversationId) {
       return;
@@ -243,20 +247,24 @@ const useNavigateToConvo = (index = 0) => {
       return;
     }
     applyConversation(record);
-    navigate(`/c/${conversationId}`);
+    navigate(`/c/${conversationId}`, { replace });
   };
 
   const navigateToConvo = (
     conversation?: TConversation | null,
     options?: {
       currentConvoId?: string;
+      /** Write over the entry the person is leaving instead of above it: a conversation tapped
+       *  inside the mobile drawer takes the entry the drawer opened, so Back walks the screens
+       *  they saw rather than an overlay they had already closed. */
+      replace?: boolean;
     },
   ) => {
     if (!conversation) {
       logger.warn('conversation', 'Conversation not provided to `navigateToConvo`');
       return;
     }
-    const { currentConvoId } = options || {};
+    const { currentConvoId, replace = false } = options || {};
     logger.log('conversation', 'Navigating to conversation', conversation);
     hasSetConversation.current = true;
     /** Claim this click's place in the order before any await, so a request
@@ -323,7 +331,7 @@ const useNavigateToConvo = (index = 0) => {
       ]);
       queryClient.invalidateQueries([QueryKeys.conversation, convo.conversationId]);
       if (!cachedConvo) {
-        navigateWithRecord(convo, generation);
+        navigateWithRecord(convo, generation, replace);
         return;
       }
       /** Route and conversation state change together, in the click's own
@@ -334,12 +342,12 @@ const useNavigateToConvo = (index = 0) => {
        * write this navigation makes — what the user sees now is what a send
        * will carry until they change it themselves. */
       applyConversation({ ...cachedConvo, ...convo });
-      navigate(`/c/${convo.conversationId}`);
+      navigate(`/c/${convo.conversationId}`, { replace });
       refreshConversationRecord(convo.conversationId);
     } else {
       setConversation(convo);
       requestChatFocus();
-      navigate(`/c/${convo.conversationId ?? Constants.NEW_CONVO}`);
+      navigate(`/c/${convo.conversationId ?? Constants.NEW_CONVO}`, { replace });
     }
   };
 

@@ -20,6 +20,8 @@ import { cn, logger, setDocumentTitle, isConversationUnseen, hasRealTitle } from
 import { isCodeConversation } from '~/components/Chat/PullRequest/code';
 import PullRequestRowMark from '~/components/Chat/PullRequest/RowMark';
 import { useNavigateToConvo, useLocalize, useShiftKey } from '~/hooks';
+import { overlayYieldsEntry } from '~/hooks/useBackCloses';
+import { MOBILE_DRAWER_ID } from '~/components/UnifiedSidebar/constants';
 import ConversationEndpointIcon from './ConversationEndpointIcon';
 import useDrawerViewport from '~/hooks/Nav/useDrawerViewport';
 import LetibotCardBadge from '~/components/Letibot/CardBadge';
@@ -304,11 +306,19 @@ function Conversation({
     /** The navigation rides `afterSlide`: run synchronously it flushes the
      * conversation-switch commit in the tap's task, stalling the drawer's
      * first frame — the exact delay the animated toggle exists to avoid. */
+    if (isSmallScreen) {
+      /* The drawer owns a history entry so Back closes it. A row tapped inside it is where the
+         person meant to go, so the navigation takes that entry instead of stacking above it, and
+         the hook is told not to pull it back: that pop races this navigation, and when the chat is
+         already cached the navigation lands first and the pop takes it away. */
+      overlayYieldsEntry(MOBILE_DRAWER_ID);
+    }
     toggleNav(() => {
       setDocumentTitle(title);
 
       navigateToConvo(conversation, {
         currentConvoId,
+        replace: isSmallScreen,
       });
     });
   };

@@ -5,6 +5,20 @@ export const OVERLAY_STATE_KEY = 'lcOverlay';
 
 type OverlayMark = { id: string; depth: number };
 
+/**
+ * Overlays that handed their entry to a navigation, by id. A drawer owns an entry so Back closes
+ * it; a row tapped inside it is the screen the person chose, so the navigation takes that entry
+ * (`replace`) instead of stacking above it. The hook must then not pull the entry back: popping
+ * races the navigation, and when the conversation is already cached the navigation lands first and
+ * the pop takes it away, leaving the person on the screen they were leaving.
+ */
+const yielding = new Set<string>();
+
+/** Tell an overlay, by id, that this close goes somewhere and the entry is the navigation's. */
+export function overlayYieldsEntry(id: string): void {
+  yielding.add(id);
+}
+
 export function overlayMark(state: unknown): OverlayMark | null {
   const mark = (state as Record<string, unknown> | null)?.[OVERLAY_STATE_KEY];
   if (mark == null || typeof mark !== 'object') {
@@ -32,6 +46,8 @@ export default function useBackCloses(id: string, depth: number, closeTo: (depth
   useEffect(() => {
     const have = pushed.current ?? 0;
     if (depth > have) {
+      /* Opening again: a handover left by a navigation that never came is stale. */
+      yielding.delete(id);
       for (let level = have + 1; level <= depth; level += 1) {
         const base = (window.history.state as Record<string, unknown> | null) ?? {};
         window.history.pushState(
@@ -45,6 +61,9 @@ export default function useBackCloses(id: string, depth: number, closeTo: (depth
     }
     if (depth < have) {
       pushed.current = depth;
+      if (yielding.delete(id)) {
+        return;
+      }
       const mark = overlayMark(window.history.state);
       if (mark?.id === id && mark.depth > depth) {
         window.history.go(depth - mark.depth);
@@ -59,13 +78,6 @@ export default function useBackCloses(id: string, depth: number, closeTo: (depth
       if (level < (pushed.current ?? 0)) {
         pushed.current = level;
         closeRef.current(level);
-        return;
-      }
-      /* A navigation can land on top of an entry pushed here — the overlay closed by going
-         somewhere rather than by Back — and that entry is a screen nobody saw. Step past it,
-         so Back keeps walking what the person did see instead of stopping on a dead press. */
-      if (mark?.id === id && mark.depth > 0 && (pushed.current ?? 0) === 0) {
-        window.history.go(-mark.depth);
       }
     };
     window.addEventListener('popstate', onPop);
