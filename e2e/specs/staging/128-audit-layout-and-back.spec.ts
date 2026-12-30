@@ -37,6 +37,8 @@ const PHONE = { width: 390, height: 844 };
 const DESKTOP = { width: 1280, height: 800 };
 /** The panel is 310px wide open; anything under this is a strip, not a column. */
 const COLUMN_MIN = 200;
+/** A scrollbar's worth of slack allowed between two readings of the same column. */
+const SCROLLBAR = 20;
 /** How long after a resize the layout may still be arriving. One frame of settling is honest. */
 const SETTLE_MS = 100;
 
@@ -60,6 +62,7 @@ const PANEL_TEXT = `(() => {
     ariaHidden: panel.getAttribute('aria-hidden'),
     pointerEvents: getComputedStyle(panel).pointerEvents,
     asideWidth: Math.round(asideBox.width),
+    panelWidth: Math.round(panelBox.width),
     panelRight: Math.round(panelBox.right),
     clipRight: Math.round(asideBox.right),
     texts: Array.from(panel.querySelectorAll('h1,h2,h3,h4,h5,h6,p,span,li,div'))
@@ -140,6 +143,19 @@ async function composerAcrossResize(page: Page, to: { width: number; height: num
 
 const sameBox = (a: number[] | null, b: number[] | null) => JSON.stringify(a) === JSON.stringify(b);
 
+/** What PANEL_TEXT answers: the panel's own box and every leaf of text laid out inside it. */
+type PanelProbe = {
+  found: boolean;
+  opacity?: string;
+  ariaHidden?: string | null;
+  pointerEvents?: string;
+  asideWidth?: number;
+  panelWidth?: number;
+  panelRight?: number;
+  clipRight?: number;
+  texts?: { tag: string; testid: string | null; text: string; width: number }[];
+};
+
 test('a folded panel keeps the width it has open (844x390)', async ({ browser }) => {
   test.setTimeout(180_000);
   const mock = await pwRequest.newContext({ baseURL: MOCK });
@@ -152,18 +168,31 @@ test('a folded panel keeps the width it has open (844x390)', async ({ browser })
     for (const where of ['chat', 'boards'] as const) {
       await s.page.goto(where === 'chat' ? `/c/${id}` : '/boards?seat=box1%2Fcc-1');
       await s.page.waitForTimeout(2000);
-      const probe = (await s.page.evaluate(PANEL_TEXT)) as {
-        found: boolean;
-        opacity: string;
-        texts: { tag: string; testid: string | null; text: string; width: number }[];
-      };
-      expect(probe.found, `${where}: the rail's panel is mounted`).toBe(true);
-      expect(Number(probe.opacity), `${where}: the panel is the folded one`).toBe(0);
-      seen[where] = probe;
-      /* The rail is 80px wide with its labels on; the panel beside it is 310px when open. Text
-         laid out under COLUMN_MIN is a heading or paragraph wrapped into a strip of one glyph. */
-      const strips = probe.texts.filter((t) => t.width < COLUMN_MIN);
-      expect(strips, `${where}: text laid out in a strip`).toEqual([]);
+      const folded = (await s.page.evaluate(PANEL_TEXT)) as PanelProbe;
+      expect(folded.found, `${where}: the rail's panel is mounted`).toBe(true);
+      expect(Number(folded.opacity), `${where}: the panel is the folded one`).toBe(0);
+      expect(folded.panelWidth, `${where}: the folded panel is a column`).toBeGreaterThanOrEqual(
+        COLUMN_MIN,
+      );
+
+      /* The width the claim is about is the one the same page has with the sidebar open, so the
+         two readings are compared rather than a number guessed at: a short label is legitimately
+         narrow, a heading wrapped into one glyph per line is not. */
+      await s.page.getByTestId('open-sidebar-button').click();
+      await s.page.waitForTimeout(800);
+      const open = (await s.page.evaluate(PANEL_TEXT)) as PanelProbe;
+      expect(Number(open.opacity), `${where}: the sidebar opened`).toBe(1);
+      const narrowed = (open.texts ?? [])
+        .filter((t) => t.width >= COLUMN_MIN)
+        .map((t) => {
+          const at = (folded.texts ?? []).find((f) => f.text === t.text);
+          return at != null && at.width < t.width - SCROLLBAR
+            ? { text: t.text, folded: at.width, open: t.width }
+            : null;
+        })
+        .filter((x): x is { text: string; folded: number; open: number } => x !== null);
+      expect(narrowed, `${where}: text laid out narrower than the panel has open`).toEqual([]);
+      seen[where] = { folded, open };
     }
     write('audit-128-folded-panel.json', seen);
   } finally {
