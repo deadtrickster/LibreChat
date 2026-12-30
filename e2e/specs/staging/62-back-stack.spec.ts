@@ -92,23 +92,24 @@ test('back on a phone closes what is open, then walks only the screens the perso
     const b = await firstTurn(s, 'back stack: pears');
     expect(await depth(page)).toBe(start + 1);
 
-    /* A chat opened from the drawer is one screen: the chat's entry over the drawer's, since the
-       drawer closed by going somewhere rather than by Back. Back steps past the drawer's entry, so
-       the walk below never stops on it. */
+    /* A chat opened from the drawer is one screen, not two: the navigation lands on top of the
+       entry the drawer had just pushed, and the hook steps past it — Back leaves the chat instead
+       of stopping on a drawer that is already closed. */
     await openDrawer(page);
     await page.locator(`[data-testid="convo-item"][data-conversation-id="${a}"]`).click();
     await page.waitForURL(new RegExp(`/c/${a}$`));
     await expect(drawerClose(page)).toBeHidden();
-    expect(await depth(page)).toBe(start + 3);
+    expect(await depth(page)).toBe(start + 2);
 
     // A dialog is not a screen either; Back closes it, then the drawer under it.
-    // Two entries deep at this point: the drawer's, and the dialog's above it.
+    // One entry above the chat — the drawer's. The dialog takes none, which is why Back closes it
+    // without moving through the history at all.
     await openDrawer(page);
     await page.getByTestId('nav-user').click();
     await page.getByTestId('nav-settings').click();
     const dialog = page.getByRole('dialog');
     await expect(dialog.getByRole('tablist')).toBeVisible();
-    expect(await depth(page)).toBe(start + 5);
+    expect(await depth(page)).toBe(start + 3);
     expect(await back(page)).toBe('closed');
     await expect(dialog).toHaveCount(0);
     // The account menu fades out after the dialog; until then Back would close it, not the drawer.
