@@ -39,6 +39,9 @@ const DESKTOP = { width: 1280, height: 800 };
 const COLUMN_MIN = 200;
 /** A scrollbar's worth of slack allowed between two readings of the same column. */
 const SCROLLBAR = 20;
+/** Rail entries for the panels the pass measured at 16 px, plus the chat history behind them. The
+ *  gallery is only in the rail when artifacts are enabled, so it is skipped when absent. */
+const PANELS = ['letibot-sessions', 'letibot-boards', 'artifacts-gallery', 'conversations'];
 /** How long after a resize the layout may still be arriving. One frame of settling is honest. */
 const SETTLE_MS = 100;
 
@@ -157,31 +160,38 @@ type PanelProbe = {
 };
 
 test('a folded panel keeps the width it has open (844x390)', async ({ browser }) => {
-  test.setTimeout(180_000);
+  test.setTimeout(240_000);
   const mock = await pwRequest.newContext({ baseURL: MOCK });
   const s = await open(browser, 'alex', { viewport: LANDSCAPE });
   const seen: Record<string, unknown> = {};
   try {
     const id = await ensureSessionChat(browser, mock, CHATS_FILE, notesHistory);
-    /* Both of the states the pass measured: a chat, with the history panel folded behind the
-       rail, and the boards page, which opens its own panel the same way. */
-    for (const where of ['chat', 'boards'] as const) {
-      await s.page.goto(where === 'chat' ? `/c/${id}` : '/boards?seat=box1%2Fcc-1');
-      await s.page.waitForTimeout(2000);
+    await s.page.goto(`/c/${id}`);
+    await s.page.waitForTimeout(2000);
+    /* The pass read these panels while the sidebar was folded, which is how a letibot panel sits
+       mounted behind the rail: opened once from the rail — a rail entry expands the sidebar — and
+       folded again with the panel still active. Each is read open and then folded on the same page,
+       so the claim is the difference between two readings of one layout rather than a width picked
+       from the air: a short label is legitimately narrow, a heading wrapped to one glyph is not. */
+    for (const panel of PANELS) {
+      const entry = s.page.getByTestId('nav-rail').getByTestId(`nav-panel-${panel}`);
+      if ((await entry.count()) === 0) {
+        continue;
+      }
+      await entry.click();
+      await s.page.waitForTimeout(900);
+      const open = (await s.page.evaluate(PANEL_TEXT)) as PanelProbe;
+      expect(open.found, `${panel}: the rail's panel is mounted`).toBe(true);
+      expect(Number(open.opacity), `${panel}: the rail entry opened the sidebar`).toBe(1);
+
+      await s.page.getByTestId('close-sidebar-button').click();
+      await s.page.waitForTimeout(700);
       const folded = (await s.page.evaluate(PANEL_TEXT)) as PanelProbe;
-      expect(folded.found, `${where}: the rail's panel is mounted`).toBe(true);
-      expect(Number(folded.opacity), `${where}: the panel is the folded one`).toBe(0);
-      expect(folded.panelWidth, `${where}: the folded panel is a column`).toBeGreaterThanOrEqual(
+      expect(Number(folded.opacity), `${panel}: the panel is the folded one`).toBe(0);
+      expect(folded.panelWidth, `${panel}: the folded panel is a column`).toBeGreaterThanOrEqual(
         COLUMN_MIN,
       );
 
-      /* The width the claim is about is the one the same page has with the sidebar open, so the
-         two readings are compared rather than a number guessed at: a short label is legitimately
-         narrow, a heading wrapped into one glyph per line is not. */
-      await s.page.getByTestId('open-sidebar-button').click();
-      await s.page.waitForTimeout(800);
-      const open = (await s.page.evaluate(PANEL_TEXT)) as PanelProbe;
-      expect(Number(open.opacity), `${where}: the sidebar opened`).toBe(1);
       const narrowed = (open.texts ?? [])
         .filter((t) => t.width >= COLUMN_MIN)
         .map((t) => {
@@ -191,10 +201,9 @@ test('a folded panel keeps the width it has open (844x390)', async ({ browser })
             : null;
         })
         .filter((x): x is { text: string; folded: number; open: number } => x !== null);
-      expect(narrowed, `${where}: text laid out narrower than the panel has open`).toEqual([]);
-      seen[where] = { folded, open };
+      expect(narrowed, `${panel}: text laid out narrower than the panel has open`).toEqual([]);
+      seen[panel] = { folded, open };
     }
-    write('audit-128-folded-panel.json', seen);
   } finally {
     write('audit-128-folded-panel.json', seen);
     await mock.dispose().catch(() => undefined);
