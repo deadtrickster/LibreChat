@@ -9,6 +9,14 @@ import MessageTimestamp from './MessageTimestamp';
 import { getMessageRowWidthClass } from './width';
 import HeaderLabel from './HeaderLabel';
 
+/**
+ * `sr-only` is absolute, and a turn that hides its author aligns its children to the inline end:
+ * left at its static position, the header's nowrap run starts at the row's right edge and its
+ * `<time>` is laid out past the viewport. Pinned to the inline start, every box of the turn stays
+ * inside it — clipped from sight either way, but inside the screen for anything that measures it.
+ */
+const SR_ONLY_HEADER = 'sr-only start-0';
+
 type MessageRowProps = {
   id?: string;
   message?: TMessage;
@@ -170,21 +178,21 @@ export default function MessageRow({
             {systemTime ? (
               <MessageTimestamp value={timestamp} className="ms-auto shrink-0" alwaysVisible />
             ) : (
-              <span className="sr-only">
+              <span className={SR_ONLY_HEADER}>
                 <MessageTimestamp value={timestamp} />
               </span>
             )}
           </h2>
         )}
         {!hasParallelContent && !isSystem && isCreatedByUser && !showAuthor && (
-          <h2 className="sr-only">
+          <h2 className={SR_ONLY_HEADER}>
             {headerPrefix}
             {label}
             <MessageTimestamp value={timestamp} />
           </h2>
         )}
         {!hasParallelContent && !isSystem && !isCreatedByUser && authorHidden && (
-          <h2 className="sr-only">
+          <h2 className={SR_ONLY_HEADER}>
             {headerPrefix}
             <HeaderLabel label={label} hoverLabel={hoverLabel} />
             <MessageTimestamp value={timestamp} />

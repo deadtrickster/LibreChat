@@ -42,6 +42,7 @@ const renderRow = ({
   systemLabel,
   systemTime,
   showAuthor,
+  authorHidden = false,
   outlined,
 }: {
   isCreatedByUser: boolean;
@@ -52,6 +53,7 @@ const renderRow = ({
   systemLabel?: string;
   systemTime?: boolean;
   showAuthor?: boolean;
+  authorHidden?: boolean;
   outlined?: boolean;
 }) =>
   render(
@@ -73,6 +75,7 @@ const renderRow = ({
         systemLabel={systemLabel}
         systemTime={systemTime}
         showAuthor={showAuthor}
+        authorHidden={authorHidden}
         outlined={outlined}
       >
         <p>{MESSAGE_BODY}</p>
@@ -130,6 +133,20 @@ describe('MessageRow', () => {
     expect(screen.queryByTestId('attached-file')).not.toBeInTheDocument();
     expect(screen.getByTestId('message-body')).toBeInTheDocument();
   });
+
+  /* The turn's who-and-when header is spoken, not seen. `sr-only` is absolute and a user turn
+     aligns its children to the inline end, so left at its static position the header's nowrap run
+     starts at the row's right edge and its timestamp lands outside the viewport. */
+  it.each([{ isCreatedByUser: true }, { isCreatedByUser: false, authorHidden: true }])(
+    'pins the hidden-author header to the inline start: %j',
+    (props) => {
+      renderRow({ ...props });
+
+      const header = screen.getByRole('heading', { level: 2 });
+      expect(header).toHaveClass('sr-only', 'start-0');
+      expect(screen.getByTestId('message-timestamp')).toBeInTheDocument();
+    },
+  );
 
   it('renders a system row in the transcript under a visible heading', () => {
     renderRow({ isCreatedByUser: true, systemLabel: 'System' });
