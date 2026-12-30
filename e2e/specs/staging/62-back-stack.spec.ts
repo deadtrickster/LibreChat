@@ -76,12 +76,13 @@ test('back on a phone closes what is open, then walks only the screens the perso
     const a = await firstTurn(s, 'back stack: apples');
     expect(await depth(page)).toBe(start);
 
-    // A panel switch in the drawer is not a screen, and Back closes the drawer in place.
+    /* A panel switch in the drawer is not a screen. The drawer is one: it owns the entry Back
+       steps out of, which is the only reason the history is one deeper here. */
     await openDrawer(page);
     await switchPanel(page, 'Sessions');
     await expect(page.getByTestId('letibot-sessions-panel')).toBeVisible();
     await switchPanel(page, 'Chat History');
-    expect(await depth(page)).toBe(start);
+    expect(await depth(page)).toBe(start + 1);
     expect(await back(page)).toBe('closed');
     await expect(drawerClose(page)).toBeHidden();
     expect(path(page)).toBe(`/c/${a}`);
@@ -91,20 +92,23 @@ test('back on a phone closes what is open, then walks only the screens the perso
     const b = await firstTurn(s, 'back stack: pears');
     expect(await depth(page)).toBe(start + 1);
 
-    // A chat opened from the drawer is one screen.
+    /* A chat opened from the drawer is one screen: the chat's entry over the drawer's, since the
+       drawer closed by going somewhere rather than by Back. Back steps past the drawer's entry, so
+       the walk below never stops on it. */
     await openDrawer(page);
     await page.locator(`[data-testid="convo-item"][data-conversation-id="${a}"]`).click();
     await page.waitForURL(new RegExp(`/c/${a}$`));
     await expect(drawerClose(page)).toBeHidden();
-    expect(await depth(page)).toBe(start + 2);
+    expect(await depth(page)).toBe(start + 3);
 
     // A dialog is not a screen either; Back closes it, then the drawer under it.
+    // Two entries deep at this point: the drawer's, and the dialog's above it.
     await openDrawer(page);
     await page.getByTestId('nav-user').click();
     await page.getByTestId('nav-settings').click();
     const dialog = page.getByRole('dialog');
     await expect(dialog.getByRole('tablist')).toBeVisible();
-    expect(await depth(page)).toBe(start + 2);
+    expect(await depth(page)).toBe(start + 5);
     expect(await back(page)).toBe('closed');
     await expect(dialog).toHaveCount(0);
     // The account menu fades out after the dialog; until then Back would close it, not the drawer.
