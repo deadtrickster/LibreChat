@@ -17,9 +17,9 @@ const SHOTS =
   process.env.E2E_SHOTS_DIR ?? path.join(process.env.E2E_REPORT_DIR ?? os.tmpdir(), 'density');
 const CHAT_FILE = path.join(process.env.E2E_REPORT_DIR ?? os.tmpdir(), 'density-chat.json');
 
-/** Bounds: about half of what the rows took before (up to 83px and 30px between turns on a
- *  pointer and a touch screen, 7px under a header). */
-const TURN_GAP = 40;
+/** Bounds: with the wake run folded into the reply it continues, the one gap between turns on a
+ *  pointer is the prompt to that reply (51px; the hover strip hidden under the bubble lies in it). */
+const TURN_GAP = 56;
 const TURN_GAP_TOUCH = 18;
 const HEADER_GAP = 4;
 const CHIP_PAD = 1.5;
@@ -181,7 +181,7 @@ async function measure(page: Page): Promise<Gaps> {
         return false;
       }
       const prose = body.querySelector('.markdown, [data-testid="text-part"]');
-      return prose == null || body.querySelector('[data-testid="background-group"]') != null;
+      return prose == null;
     });
     const quietActions = quiet.map((row) => row.querySelectorAll('.hover-button').length);
     const replyActions = rows
@@ -223,7 +223,7 @@ test.beforeAll(async ({ browser }) => {
     chatId = await deadlineChat(alex, prompt);
     await seed(mock, prompt);
     await alex.page.reload();
-    await expect(messageBodies(alex.page)).toHaveCount(6, { timeout: 30_000 });
+    await expect(messageBodies(alex.page)).toHaveCount(2, { timeout: 30_000 });
     fs.mkdirSync(path.dirname(CHAT_FILE), { recursive: true });
     fs.writeFileSync(CHAT_FILE, JSON.stringify({ id: chatId }));
   } finally {
@@ -242,7 +242,7 @@ for (const [width, height] of VIEWPORTS) {
         const page = s.page;
         await page.goto(`/c/${chatId}`);
         const bodies = messageBodies(page);
-        await expect(bodies).toHaveCount(6, { timeout: 30_000 });
+        await expect(bodies).toHaveCount(2, { timeout: 30_000 });
         const reply = bodies.nth(1);
         const chip = reply.locator('code', { hasText: '3deac6a' }).first();
         await expect(chip).toBeVisible();
@@ -291,11 +291,15 @@ for (const [width, height] of VIEWPORTS) {
         for (const gap of gaps.headers) {
           expect.soft(gap, 'header to first part').toBeLessThanOrEqual(HEADER_GAP);
         }
-        expect
-          .soft(gaps.quietActions.length, 'notice and background rows')
-          .toBeGreaterThanOrEqual(3);
-        for (const n of gaps.quietActions) {
-          expect.soft(n, 'a notice or background row has no action row').toBe(0);
+        const quietParts = page.locator(
+          '[data-testid="message-body"] [data-testid="notice"], [data-testid="message-body"] [data-testid="background-group"]',
+        );
+        const quietActions = await quietParts.evaluateAll((els) =>
+          els.map((el) => el.querySelectorAll('.hover-button').length),
+        );
+        expect.soft(quietActions.length, 'notice and background parts').toBeGreaterThanOrEqual(3);
+        for (const n of quietActions) {
+          expect.soft(n, 'a notice or a folded run has no action row').toBe(0);
         }
         for (const b of gaps.replyActions) {
           if (touch) {
