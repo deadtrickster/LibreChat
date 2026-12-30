@@ -355,7 +355,12 @@ describe('Conversation row activation', () => {
     expect(mockToggleNav).toHaveBeenCalledWith(expect.any(Function));
     expect(mockNavigate).not.toHaveBeenCalled();
     mockToggleNav.mock.calls[0][0]();
-    expect(mockNavigate).toHaveBeenCalledWith(conversation, { currentConvoId: 'other-convo' });
+    // `replace` is the handover: on a phone the row writes over the drawer's entry
+    // instead of adding one, so one Back lands on the chat it came from.
+    expect(mockNavigate).toHaveBeenCalledWith(conversation, {
+      currentConvoId: 'other-convo',
+      replace: true,
+    });
   });
 
   it.each(['ctrlKey', 'metaKey'])(
