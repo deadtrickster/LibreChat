@@ -10,7 +10,12 @@ import { cn } from './utils';
  */
 export const composerSurfaceClasses = (): string =>
   cn(
-    'border border-border-light bg-surface-composer text-text-primary transition-all duration-200',
+    /** Not `transition-all`: that set includes the surface's own position and size, so a viewport
+     *  resize eases the composer to wherever the new layout put it — one relayout arriving as
+     *  seven painted steps and seven layout shifts. Elevation, edge and accent are what change
+     *  on purpose here. */
+    'border border-border-light bg-surface-composer text-text-primary',
+    'transition-[box-shadow,border-color,background-color,border-radius] duration-200',
   );
 
 /**

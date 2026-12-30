@@ -8,6 +8,19 @@ describe('composerSurfaceClasses', () => {
     expect(classes).toContain('bg-surface-composer');
     expect(classes).toContain('text-text-primary');
   });
+
+  /* A viewport resize reflows the composer. `transition-all` puts its position and size in the
+     animated set, so the one relayout arrives as the band easing into place — seven shifts where
+     there should be none. Only elevation, edge and accent are meant to move. */
+  it('animates elevation and colour, never its own geometry', () => {
+    const classes = composerSurfaceClasses();
+
+    expect(classes).not.toContain('transition-all');
+    expect(classes).toContain(
+      'transition-[box-shadow,border-color,background-color,border-radius]',
+    );
+    expect(classes).toContain('duration-200');
+  });
 });
 
 describe('composerSubmitClasses', () => {
