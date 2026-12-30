@@ -29,6 +29,7 @@ import { ChatFormProvider, ActivePanelProvider, useActivePanel } from '~/Provide
 import { activePanelAtom } from '~/Providers/ActivePanelContext';
 import useSidebarToggle from '~/hooks/Nav/useSidebarToggle';
 import useSidebarState from '~/hooks/Nav/useSidebarState';
+import useBackCloses from '~/hooks/useBackCloses';
 import usePanelRestore from '~/hooks/Nav/usePanelRestore';
 import SidePanelNav from '~/components/SidePanel/Nav';
 import { createResizeMeasure } from './resize';
@@ -137,6 +138,12 @@ function UnifiedSidebar({
   const handleExpand = useCallback(() => {
     setSidebarOpen(true);
   }, [setSidebarOpen]);
+
+  /* A drawer as wide as the screen is a screen, so it owns a history entry: Back closes the
+     drawer and stays in the chat instead of leaving the conversation. The panels opened inside it
+     (rooms, a room, a project) push their own entries above this one, so Back steps out of those
+     first. Only drawer mode takes an entry: an expanded sidebar on a desktop is the layout. */
+  useBackCloses('mobile-drawer', isSmallScreen && expanded ? 1 : 0, () => handleCollapse());
 
   const handleLeaveInsights = useCallback(() => {
     navigate('/c/new');

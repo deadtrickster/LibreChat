@@ -59,6 +59,13 @@ export default function useBackCloses(id: string, depth: number, closeTo: (depth
       if (level < (pushed.current ?? 0)) {
         pushed.current = level;
         closeRef.current(level);
+        return;
+      }
+      /* A navigation can land on top of an entry pushed here — the overlay closed by going
+         somewhere rather than by Back — and that entry is a screen nobody saw. Step past it,
+         so Back keeps walking what the person did see instead of stopping on a dead press. */
+      if (mark?.id === id && mark.depth > 0 && (pushed.current ?? 0) === 0) {
+        window.history.go(-mark.depth);
       }
     };
     window.addEventListener('popstate', onPop);
