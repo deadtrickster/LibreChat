@@ -298,3 +298,56 @@ also requires the server's title-ownership capability; an old replica cannot adv
 With the fence off, running rows and unowned placeholder titles cannot be renamed.
 Other menu actions remain available. Settled non-placeholder chats retain Rename.
 The isolated mock profile enables the option because it contains no older replicas.
+
+## Back-stack specs
+
+Specs that assert on browser history — [`e2e/specs/staging/62-back-stack.spec.ts`](specs/staging/62-back-stack.spec.ts),
+[`e2e/specs/staging/128-audit-layout-and-back.spec.ts`](specs/staging/128-audit-layout-and-back.spec.ts) —
+have four traps that each read as a broken app when the app is fine.
+
+**`history.length` counts forward entries, not the depth you can go back to.** Pressing Back does
+not shrink it: from a fresh tab at `length = 1`, push two entries and press Back, and it stays `3`.
+It only drops when a push or `replaceState` lands on top of entries that were still ahead. So
+"length returned to where it started after Back" is always wrong, and "length grew by exactly one"
+fails whenever the app replaced instead of pushed. Pin the length only for a push you mean to
+prove, and otherwise assert the path plus where the next Back lands.
+
+**A navigation that closes an overlay takes the overlay's entry.** An overlay that registers one
+with `useBackCloses` pushes an entry so Back closes it. When the overlay closes because the app
+navigated instead — a chat row tapped inside the mobile drawer — the navigation writes _over_ that
+entry (`replace`) rather than the overlay swallowing the `popstate` and pushing a replacement of
+its own. Swallowing leaves the previous path on the stack, so Back from the new chat returns to the
+chat the user left, and two Backs are needed to leave a chat that was never visited twice. The
+handover is `overlayYieldsEntry(id)` plus `navigateToConvo(convo, { replace: true })`. The entry the
+drawer pushed is exactly what the router's own write needs when the conversation is not in the
+store yet, and exactly what a cold-vs-warm difference makes unpredictable if it is absorbed: a warm
+chat replaces in place, a cold one pushes, and a spec sees one or the other depending on whether
+the chat was opened earlier in the run.
+
+**Instrument history once, and clear the array rather than replacing it.** `page.addInitScript`
+wraps navigations _from then on_; adding it after a page load does not wrap the load being
+measured, so install it after login and only then navigate to the page under test. Reset the log by
+emptying it — `window.__hist.length = 0` — never by assigning a new array: the installed wrappers
+close over the original one, so `window.__hist = []` leaves them writing where nobody reads and
+every read comes back empty, which looks like the app never touched history.
+
+```ts
+await page.addInitScript(() => {
+  const hist = ((window as any).__hist ||= []) as string[];
+  const push = history.pushState.bind(history);
+  history.pushState = (state: any, title: string, url?: string | URL | null) => {
+    hist.push(`push ${url ?? 'null'}`);
+    return push(state, title, url);
+  };
+});
+// Before each measured sequence, on the page already loaded:
+await page.evaluate(() => {
+  (window as any).__hist.length = 0;
+});
+```
+
+In jsdom the same two rules bite differently. `history.go(-1)` and `history.back()` complete
+asynchronously, so a test that reads `history.length` straight after `act(() => history.back())`
+still sees the pre-traversal value — count `popstate` events instead. And the history object is
+shared across the tests in a file, so a marked entry an earlier test left can be the one `go(-1)`
+lands on; assert that _this_ overlay acted on a traversal, not that no marked entry survives.
