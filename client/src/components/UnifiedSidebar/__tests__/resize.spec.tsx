@@ -21,6 +21,7 @@ const renderSidebar = (direction: 'ltr' | 'rtl') => {
         links={[]}
         expanded
         width={400}
+        panelWidth={348}
         minWidth={360}
         maxWidth={600}
         onCollapse={jest.fn()}
@@ -36,6 +37,43 @@ const renderSidebar = (direction: 'ltr' | 'rtl') => {
   handle.style.direction = direction;
   return { handle, onResizeKeyboard };
 };
+
+describe('Sidebar panel width', () => {
+  /** A closed panel left to `flex-1` in a rail-wide aside is laid out at nil, and every heading
+   *  and paragraph inside it wraps into a strip of one glyph. It keeps the width it has open
+   *  instead and lets the rail clip it, the way the closed drawer keeps its width and slides. */
+  const renderPanel = (expanded: boolean) =>
+    render(
+      <Sidebar
+        links={[]}
+        expanded={expanded}
+        width={400}
+        panelWidth={348}
+        minWidth={360}
+        maxWidth={600}
+        onCollapse={jest.fn()}
+        onExpand={jest.fn()}
+        onLeaveInsights={jest.fn()}
+        switchToHistory={false}
+        onResizeStart={jest.fn()}
+        onResizeKeyboard={jest.fn()}
+      />,
+    );
+
+  it('lays the closed panel out at the width it has open', () => {
+    const { container } = renderPanel(false);
+    const panel = container.querySelector('nav');
+    expect(panel).toHaveStyle({ width: '21.75rem' });
+    expect(panel).toHaveClass('shrink-0');
+  });
+
+  it('leaves an open panel to take what the rail leaves it', () => {
+    const { container } = renderPanel(true);
+    const panel = container.querySelector('nav');
+    expect(panel).toHaveClass('flex-1');
+    expect(panel?.getAttribute('style') ?? '').not.toContain('width');
+  });
+});
 
 describe('Sidebar resize handle keyboard', () => {
   it('grows on ArrowRight and shrinks on ArrowLeft in LTR', () => {

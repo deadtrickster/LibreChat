@@ -1,4 +1,5 @@
 import { memo } from 'react';
+import { pxToRem } from '@librechat/client';
 import type { NavLink } from '~/common';
 import { isRtlElement } from '~/hooks/Nav/useDirection';
 import SidePanelNav from '~/components/SidePanel/Nav';
@@ -9,6 +10,7 @@ function Sidebar({
   links,
   expanded,
   width,
+  panelWidth,
   minWidth,
   maxWidth,
   onCollapse,
@@ -21,6 +23,8 @@ function Sidebar({
   links: NavLink[];
   expanded: boolean;
   width: number;
+  /** What this panel is wide when the sidebar is open, so a closed one can keep it. */
+  panelWidth: number;
   minWidth: number;
   maxWidth: number;
   onCollapse: () => void;
@@ -47,10 +51,19 @@ function Sidebar({
              *  the edge is drawn here. The panel and the content beside it now sit
              *  on the same surface, so the fill no longer separates them on its
              *  own and the boundary has to be a line in every theme. */
-            'border-border-light bg-surface-sidebar min-h-0 flex-1 overflow-hidden border-e',
-            expanded ? 'opacity-100' : 'pointer-events-none opacity-0',
+            'border-border-light bg-surface-sidebar min-h-0 overflow-hidden border-e',
+            /** A closed panel keeps the width it has open and lets the rail clip it, the way
+             *  the closed drawer keeps its width and slides out. Left to `flex-1` in a rail-wide
+             *  aside it is laid out at nil, and every heading and paragraph inside it then wraps
+             *  into a strip of one glyph. */
+            expanded
+              ? 'flex-1 opacity-100'
+              : 'pointer-events-none shrink-0 grow-0 basis-auto opacity-0',
           )}
-          style={{ transition: expanded ? 'opacity 200ms ease 80ms' : 'opacity 150ms ease' }}
+          style={{
+            width: expanded ? undefined : pxToRem(panelWidth),
+            transition: expanded ? 'opacity 200ms ease 80ms' : 'opacity 150ms ease',
+          }}
           aria-hidden={!expanded}
         >
           <SidePanelNav links={links} />

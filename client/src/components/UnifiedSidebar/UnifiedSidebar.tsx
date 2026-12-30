@@ -123,6 +123,9 @@ function UnifiedSidebar({
   const resizeNow = panelExpanded
     ? Math.min(Math.max(sidebarWidth, resizeMin), resizeMax)
     : COLLAPSED_WIDTH;
+  /** The panel's own share of the aside when the sidebar is open: the rail sits beside it
+   *  inside the same width, and its label row is already counted in both. */
+  const panelWidth = Math.max(sidebarWidth - COLLAPSED_WIDTH, 0);
 
   const handleCollapse = useCallback(
     (afterSlide?: () => void) => {
@@ -339,6 +342,7 @@ function UnifiedSidebar({
             links={links}
             expanded={panelExpanded}
             width={resizeNow}
+            panelWidth={panelWidth}
             minWidth={panelExpanded ? resizeMin : COLLAPSED_WIDTH}
             maxWidth={panelExpanded ? resizeMax : COLLAPSED_WIDTH}
             onCollapse={handleCollapse}
