@@ -101,12 +101,14 @@ fi
 
 log "running specs against $(staging_url), report in $REPORT"
 status=0
-# E2E_HEADED=1 runs the suite in a real browser under Xvfb inside the runner:
-# headless Chromium draws overlay scrollbars, which take no layout space, so a
-# spec that pins what a scrollbar costs can only be measured headful.
+# E2E_HEADED=1 runs the suite in a real browser on an Xvfb display inside the
+# runner: headless Chromium draws overlay scrollbars, which take no layout
+# space, so a spec that pins what a scrollbar costs can only be measured headful.
+# Xvfb is raised by hand: the image's xvfb-run waits for a ready signal Xvfb
+# never sends there, and hangs without ever starting its command.
 PW_PREFIX=()
 if [[ "${E2E_HEADED:-0}" == 1 ]]; then
-	PW_PREFIX=(xvfb-run -a)
+	PW_PREFIX=(sh -c 'Xvfb :99 -screen 0 2560x1440x24 -nolisten tcp >/tmp/xvfb.log 2>&1 & sleep 3; DISPLAY=:99 exec "$@"' --)
 fi
 docker run --rm --network host --ipc host -u "$(id -u):$(id -g)" -e HOME=/tmp \
 	-e E2E_BASE_URL="$(staging_url)" -e E2E_REPORT_DIR=/report -e E2E_PASSWORD="$E2E_PASSWORD" \
