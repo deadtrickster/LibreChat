@@ -199,10 +199,12 @@ HEAD_VERB_PATH = re.compile(r"^/head/v1/sessions/([^/]+)/(verbs|verb)$")
 
 # The streaming completions head-api answered a turn that changed files with, or a call that made
 # media, replayed for a prompt carrying the marker: an edit of an existing file, a new file, a
-# picture a `read` returned, a written .stl and .mp4. A spec seeds nothing.
+# picture a `read` returned, a written .stl and .mp4, and a two-file change whose lines carry
+# every syntax token the diff card colours. A spec seeds nothing.
 COMPLETION_GOLDENS = {
     "e2e-diff-edit": "completion-edit-diff.sse",
     "e2e-diff-write": "completion-write-new-file.sse",
+    "e2e-diff-palette": "completion-diff-palette.sse",
     "e2e-media-image": "completion-tool-media-image.sse",
     "e2e-media-files": "completion-tool-media-file.sse",
 }

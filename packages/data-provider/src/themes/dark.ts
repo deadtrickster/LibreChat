@@ -177,18 +177,17 @@ export const darkTheme: IThemeRGB = {
   'rgb-file-generic': '0 0 255', // #0000ff
   'rgb-file-ink': '255 255 255', // #ffffff
 
-  /** Code syntax highlighting, measured against the `surface-code` fill. The
-   *  comment and meta values are the flattened equivalents of the alpha-blended
-   *  whites this palette used before it was tokenized: 50% and 60% white over
-   *  the #212121 code surface. */
-  'rgb-syntax-text': '255 255 255', // #fff (white)
-  'rgb-syntax-comment': '144 144 144', // #909090
+  /** Code syntax highlighting, measured against the `surface-code` fill.
+   *  The house syntax palette (web-ui-look `tokens.css`, dark steps); builtin, attr and title
+   *  alias the tokens they were folded into, exactly as `defaults.css` declares them. */
+  'rgb-syntax-text': '228 231 235', // #e4e7eb
+  'rgb-syntax-comment': '163 172 184', // #a3acb8
   'rgb-syntax-meta': '166 166 166', // #a6a6a6
-  'rgb-syntax-builtin': '233 149 12', // #e9950c
-  'rgb-syntax-keyword': '46 149 211', // #2e95d3
-  'rgb-syntax-string': '0 166 125', // #00a67d
-  'rgb-syntax-attr': '223 48 121', // #df3079
-  'rgb-syntax-title': '242 44 61', // #f22c3d
+  'rgb-syntax-builtin': '134 207 221', // #86cfdd (== syntax-type)
+  'rgb-syntax-keyword': '143 188 255', // #8fbcff
+  'rgb-syntax-string': '229 189 124', // #e5bd7c
+  'rgb-syntax-attr': '203 172 247', // #cbacf7 (== syntax-number)
+  'rgb-syntax-title': '134 207 221', // #86cfdd (== syntax-type)
 
   /** Categorical series scale — the same eight hues stepped for the #212121
    *  surface: worst adjacent CVD ΔE 13.0, normal-vision ΔE 19.0, all ≥ 3:1.

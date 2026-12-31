@@ -166,15 +166,17 @@ export const defaultTheme: IThemeRGB = {
   'rgb-file-generic': '0 0 255', // #0000ff
   'rgb-file-ink': '255 255 255', // #ffffff
 
-  /** Code syntax highlighting, measured against the `surface-code` and `surface-code-body` fills. */
-  'rgb-syntax-text': '33 33 33', // #212121 (gray-800)
-  'rgb-syntax-comment': '89 89 89', // #595959 (gray-500)
+  /** Code syntax highlighting, measured against the `surface-code` and `surface-code-body` fills.
+   *  The house syntax palette (web-ui-look `tokens.css`, light steps); builtin, attr and title
+   *  alias the tokens they were folded into, exactly as `defaults.css` declares them. */
+  'rgb-syntax-text': '28 32 36', // #1c2024
+  'rgb-syntax-comment': '86 94 105', // #565e69
   'rgb-syntax-meta': '66 66 66', // #424242 (gray-600)
-  'rgb-syntax-builtin': '154 103 0', // #9a6700
-  'rgb-syntax-keyword': '5 80 174', // #0550ae
-  'rgb-syntax-string': '10 123 98', // #0a7b62
-  'rgb-syntax-attr': '154 47 106', // #9a2f6a
-  'rgb-syntax-title': '180 35 24', // #b42318
+  'rgb-syntax-builtin': '10 90 110', // #0a5a6e (== syntax-type)
+  'rgb-syntax-keyword': '11 79 163', // #0b4fa3
+  'rgb-syntax-string': '111 69 0', // #6f4500
+  'rgb-syntax-attr': '106 53 166', // #6a35a6 (== syntax-number)
+  'rgb-syntax-title': '10 90 110', // #0a5a6e (== syntax-type)
 
   /** Categorical series scale. Steps clear 3:1 against BOTH the popover surface
    *  and the #ececec meter track, with worst adjacent CVD ΔE 12.4 and worst

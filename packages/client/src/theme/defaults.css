@@ -237,15 +237,27 @@ html {
   --category-icon-6: var(--series-6);
   --category-icon-7: var(--series-7);
 
-  /* Code syntax highlighting */
-  --syntax-text: var(--gray-800);
-  --syntax-comment: var(--gray-500);
+  /* Code syntax highlighting. The house syntax palette (web-ui-look `tokens.css`):
+     keyword, string, number, type, comment over the code text; builtin, attr and title
+     alias the tokens they were folded into when the five became the set. */
+  --syntax-text: 28 32 36;
+  --syntax-comment: 86 94 105;
   --syntax-meta: var(--gray-600);
-  --syntax-builtin: 154 103 0;
-  --syntax-keyword: 5 80 174;
-  --syntax-string: 10 123 98;
-  --syntax-attr: 154 47 106;
-  --syntax-title: 180 35 24;
+  --syntax-builtin: var(--syntax-type);
+  --syntax-keyword: 11 79 163;
+  --syntax-string: 111 69 0;
+  --syntax-number: 106 53 166;
+  --syntax-type: 10 90 110;
+  --syntax-attr: var(--syntax-number);
+  --syntax-title: var(--syntax-type);
+
+  /* The house look for diff cards (web-ui-look `tokens.css`): the state hues, their tints as
+     a 12% mix over the code ground — never a band of its own hex — and the gutter's dim. */
+  --good: 26 127 55;
+  --bad: 198 40 40;
+  --dim: 92 100 112;
+  --add-bg: color-mix(in srgb, rgb(var(--good)) 12%, rgb(var(--surface-code-body)));
+  --del-bg: color-mix(in srgb, rgb(var(--bad)) 12%, rgb(var(--surface-code-body)));
 
   --surface-inverted: var(--gray-850);
   --surface-inverted-hover: var(--gray-700);
@@ -551,15 +563,26 @@ html {
   --category-icon-7: var(--series-7);
 
   /* Code syntax highlighting. Comment and meta are the flattened equivalents of
-     the 50% and 60% alpha whites this palette used before it was tokenized. */
-  --syntax-text: var(--white);
-  --syntax-comment: 144 144 144;
+     the 50% and 60% alpha whites this palette used before it was tokenized.
+     The house syntax palette, dark steps (web-ui-look `tokens.css`). */
+  --syntax-text: 228 231 235;
+  --syntax-comment: 163 172 184;
   --syntax-meta: 166 166 166;
-  --syntax-builtin: 233 149 12;
-  --syntax-keyword: 46 149 211;
-  --syntax-string: 0 166 125;
-  --syntax-attr: 223 48 121;
-  --syntax-title: 242 44 61;
+  --syntax-builtin: var(--syntax-type);
+  --syntax-keyword: 143 188 255;
+  --syntax-string: 229 189 124;
+  --syntax-number: 203 172 247;
+  --syntax-type: 134 207 221;
+  --syntax-attr: var(--syntax-number);
+  --syntax-title: var(--syntax-type);
+
+  /* The house look for diff cards, dark steps: the tint declarations resolve here
+     against the dark state hues and code ground. */
+  --good: 76 194 97;
+  --bad: 255 123 114;
+  --dim: 155 164 176;
+  --add-bg: color-mix(in srgb, rgb(var(--good)) 12%, rgb(var(--surface-code-body)));
+  --del-bg: color-mix(in srgb, rgb(var(--bad)) 12%, rgb(var(--surface-code-body)));
 
   --surface-inverted: var(--white);
   --surface-inverted-hover: var(--gray-100);

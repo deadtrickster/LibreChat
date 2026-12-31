@@ -901,6 +901,11 @@ pre[class*='language-'] {
   padding: 0.1em;
   white-space: normal;
 }
+/* The house syntax palette (web-ui-look `tokens.css`): five colours — keyword, string,
+   number, type, comment — over the code text, shared by code blocks and diff cards.
+   Classes the sheet used to fold together or leave uncoloured read their own token now:
+   number and type split out of attr, and the diff-grammar addition/deletion tokens take
+   the state hues. */
 .hljs-comment {
   color: rgb(var(--syntax-comment));
 }
@@ -917,20 +922,23 @@ pre[class*='language-'] {
 .hljs-literal {
   color: rgb(var(--syntax-keyword));
 }
-.hljs-addition,
 .hljs-attribute,
 .hljs-meta-string,
 .hljs-regexp,
 .hljs-string {
   color: rgb(var(--syntax-string));
 }
+.hljs-number {
+  color: rgb(var(--syntax-number));
+}
 .hljs-attr,
-.hljs-number,
 .hljs-selector-attr,
 .hljs-selector-class,
 .hljs-selector-pseudo,
+.hljs-type {
+  color: rgb(var(--syntax-type));
+}
 .hljs-template-variable,
-.hljs-type,
 .hljs-variable {
   color: rgb(var(--syntax-attr));
 }
@@ -941,34 +949,30 @@ pre[class*='language-'] {
 .hljs-title {
   color: rgb(var(--syntax-title));
 }
+.hljs-addition {
+  color: rgb(var(--good));
+}
+.hljs-deletion {
+  color: rgb(var(--bad));
+}
 
-/* A diff line sits on a green or red tint; in dark mode the attr, title, keyword and comment
-   tokens fall under 4.5:1 there, so the diff card lifts them. */
-.dark .file-diff-code .hljs-attr,
-.dark .file-diff-code .hljs-number,
-.dark .file-diff-code .hljs-selector-attr,
-.dark .file-diff-code .hljs-selector-class,
-.dark .file-diff-code .hljs-selector-pseudo,
-.dark .file-diff-code .hljs-template-variable,
-.dark .file-diff-code .hljs-type,
-.dark .file-diff-code .hljs-variable {
-  color: rgb(240 98 146);
+/* A diff line sits on a muted band: the state colour at 12% over the code ground, so every
+   syntax token keeps >= 4.5:1 on it and no theme needs lifted hues of its own. The gutter
+   takes the neutral dim; counts and +/- markers take the state hue itself. */
+.file-diff-code tr[data-op='add'] {
+  background-color: var(--add-bg);
 }
-.dark .file-diff-code .hljs-bullet,
-.dark .file-diff-code .hljs-link,
-.dark .file-diff-code .hljs-selector-id,
-.dark .file-diff-code .hljs-symbol,
-.dark .file-diff-code .hljs-title {
-  color: rgb(255 107 107);
+.file-diff-code tr[data-op='del'] {
+  background-color: var(--del-bg);
 }
-.dark .file-diff-code .hljs-doctag,
-.dark .file-diff-code .hljs-formula,
-.dark .file-diff-code .hljs-keyword,
-.dark .file-diff-code .hljs-literal {
-  color: rgb(86 170 230);
+.file-diff-code .file-diff-gutter {
+  color: rgb(var(--dim));
 }
-.dark .file-diff-code .hljs-comment {
-  color: rgb(160 160 160);
+.diff-good {
+  color: rgb(var(--good));
+}
+.diff-bad {
+  color: rgb(var(--bad));
 }
 
 /* Tailwind 3 gave every button a pointer cursor and Tailwind 4 leaves the

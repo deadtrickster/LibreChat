@@ -360,8 +360,9 @@ export function useFileDiffReveal(): DiffReveal {
 }
 
 // On a phone the gutters and the marker take less room, so more of a line shows before it scrolls.
+// The gutter's colour is the neutral dim token, so it reads on the plain row and on both bands.
 const GUTTER =
-  'text-text-tertiary w-10 px-2 text-right select-none tabular-nums max-md:w-8 max-md:px-1.5';
+  'file-diff-gutter w-10 px-2 text-right select-none tabular-nums max-md:w-8 max-md:px-1.5';
 
 function FilePath({ path }: { path: string }) {
   const localize = useLocalize();
@@ -411,10 +412,10 @@ function Counts({
         1: removed,
       })}
     >
-      <span data-testid="file-diff-added" className="text-status-success" aria-hidden="true">
+      <span data-testid="file-diff-added" className="diff-good" aria-hidden="true">
         +{added}
       </span>
-      <span data-testid="file-diff-removed" className="text-status-error" aria-hidden="true">
+      <span data-testid="file-diff-removed" className="diff-bad" aria-hidden="true">
         -{removed}
       </span>
     </span>
@@ -617,11 +618,7 @@ export default function FileDiff({
                           key={index}
                           data-testid="file-diff-line"
                           data-op={line.op}
-                          className={cn(
-                            'h-5',
-                            line.op === 'add' && 'bg-status-success-subtle',
-                            line.op === 'del' && 'bg-status-error-subtle',
-                          )}
+                          className="h-5"
                         >
                           <td
                             data-testid="file-diff-gutter"
@@ -642,8 +639,8 @@ export default function FileDiff({
                           <td
                             className={cn(
                               'w-5 shrink-0 px-1 text-center font-semibold select-none',
-                              line.op === 'add' && 'text-status-success',
-                              line.op === 'del' && 'text-status-error',
+                              line.op === 'add' && 'diff-good',
+                              line.op === 'del' && 'diff-bad',
                             )}
                             aria-hidden="true"
                           >

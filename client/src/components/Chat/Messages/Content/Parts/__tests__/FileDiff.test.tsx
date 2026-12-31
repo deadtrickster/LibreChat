@@ -1,3 +1,5 @@
+import fs from 'node:fs';
+import path from 'node:path';
 import React from 'react';
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import FileDiff, {
@@ -133,8 +135,20 @@ describe('FileDiff', () => {
     expect(gutters.map((cell) => cell.getAttribute('data-side'))).toEqual(['old', 'new']);
     expect(within(rows()[2]).getAllByTestId('file-diff-gutter')[1]).toHaveTextContent('11');
     expect(rows()[0].className).not.toContain('bg-status-');
-    expect(rows()[1].className).toContain('bg-status-error-subtle');
-    expect(rows()[2].className).toContain('bg-status-success-subtle');
+    // The bands are the sheet's, drawn per `data-op`: no row carries a palette utility of its own.
+    for (const row of rows()) {
+      expect(row.className).not.toMatch(/bg-/);
+    }
+    const sheet = fs.readFileSync(
+      path.resolve(__dirname, '../../../../../../style.css'),
+      'utf8',
+    );
+    expect(sheet).toContain(
+      ".file-diff-code tr[data-op='add'] {\n  background-color: var(--add-bg);",
+    );
+    expect(sheet).toContain(
+      ".file-diff-code tr[data-op='del'] {\n  background-color: var(--del-bg);",
+    );
   });
 
   it('keeps a long diff behind its control and opens it on demand', () => {
