@@ -9,12 +9,16 @@ import { apiAs, MOCK_URL, PASSWORD, USERS } from './helpers';
  * doing shifts the whole thing to right some 2-3 px".
  *
  * The seat board centres one card in a pane that scrolls only when the tab's rows run past the
- * fold. Open (21 rows) overflows it at every width and holds back the app's 0.5rem scrollbar;
- * Doing (2 rows) never does — and the centred card moves by half that band between the two.
+ * fold. Open (20 rows) overflows it at every width and holds back the app's 0.5rem scrollbar;
+ * Doing (1 row) never does — and the centred card moves by half that band between the two.
  * This spec pins the card's box to the same x and width across all five tabs at desktop and
- * phone sizes, and keeps the two preconditions the bug needs in sight: Open overflows the
- * pane, Doing does not. It also shoots the Doing tab into E2E_SHOTS_DIR before asserting, so
- * the red run's picture is the before of the vetting triptych.
+ * phone sizes, and keeps the preconditions the bug needs in sight: Open overflows the pane and
+ * its scrollbar takes layout space, Doing does not. It also shoots the Doing tab into
+ * E2E_SHOTS_DIR before asserting, so the red run's picture is the before of the triptych.
+ *
+ * Run it headful under Xvfb — `E2E_HEADED=1 e2e/staging/run.sh <tag> 129-boards-tab-shift
+ * --headed` — because headless Chromium draws overlay scrollbars that take no layout space;
+ * the band check below fails the run with that instruction rather than pass it blind.
  */
 
 const SEAT = 'box2/cc-7c1e4f09-2b6d-4a83-9f57-6e0d21b4a9c3';
@@ -28,7 +32,7 @@ const VIEWPORTS: [number, number][] = [
 const TABS = ['open', 'doing', 'for_you', 'quiet', 'done'] as const;
 type Tab = (typeof TABS)[number];
 
-/** Open shows the question, both doing rows, both quiet rows and these: deep past the fold. */
+/** Open shows the question, the doing row, both quiet rows and these: deep past the fold. */
 const PLAIN_OPEN = 16;
 const QUESTION = 'Cut the release tonight, or hold it for the reflow shots?';
 
@@ -36,13 +40,12 @@ function row(content: string, status = 'pending', by = 'model', needs: Record<st
   return { content, status, by, when: null, needs };
 }
 
-/** A crowded seat: an Open tab twenty-one rows deep and a Doing tab two short rows deep. */
+/** A crowded seat: an Open tab twenty rows deep and a Doing tab one short row deep. */
 function crowdedBoard(now: number) {
   return [
     row('Release gate \u2014 the operator picks the night', 'pending', 'model', [
       { kind: 'operator', content: QUESTION, options: ['tonight', 'after the shots'] },
     ]),
-    row('Hold the vetting page open', 'in_progress'),
     row('Walk the board tabs at four widths', 'in_progress'),
     row('Old note about the compose file', 'pending', 'model', [
       { kind: 'external', content: 'a box reboot', since_ms: now - 3 * DAY },
@@ -99,7 +102,7 @@ const board = (page: Page) => page.getByTestId('letibot-seat-board-rows');
 const rowsOf = (page: Page) => board(page).locator('[data-testid="letibot-seat-todo-row"]');
 
 /** What each view of the seeded board holds, once its rows settle. */
-const SHOWN: Record<Tab, number> = { open: 21, doing: 2, for_you: 1, quiet: 2, done: 8 };
+const SHOWN: Record<Tab, number> = { open: 20, doing: 1, for_you: 1, quiet: 2, done: 8 };
 
 async function openTab(page: Page, tab: Tab) {
   await page
@@ -112,17 +115,23 @@ async function openTab(page: Page, tab: Tab) {
   await expect(rowsOf(page)).toHaveCount(SHOWN[tab]);
 }
 
-/** The card's box, and whether the pane it sits in is scrolling at this moment. */
+/** The card's box, whether the pane it sits in is scrolling, and the band its scrollbar holds. */
 async function cardState(page: Page) {
   const box = await card(page).boundingBox();
   expect(box, 'the seat card is on screen').not.toBeNull();
-  const scrolling = await page.evaluate(() => {
+  const state = await page.evaluate(() => {
     const el = document
       .querySelector('[data-testid="letibot-boards-page-board"]')
       ?.closest('.overflow-y-auto');
-    return el != null && el.scrollHeight > el.clientHeight + 1;
+    if (el == null) {
+      return { scrolling: false, band: 0 };
+    }
+    return {
+      scrolling: el.scrollHeight > el.clientHeight + 1,
+      band: el.offsetWidth - el.clientWidth,
+    };
   });
-  return { x: (box as { x: number }).x, width: (box as { width: number }).width, scrolling };
+  return { x: (box as { x: number }).x, width: (box as { width: number }).width, ...state };
 }
 
 test.beforeAll(async () => {
@@ -148,7 +157,18 @@ for (const [width, height] of VIEWPORTS) {
       await expect(card(page)).toBeVisible();
       await expect(rowsOf(page)).toHaveCount(SHOWN.open);
 
-      const seen = {} as Record<Tab, { x: number; width: number; scrolling: boolean }>;
+      // The page as the operator reads it: the chat drawer folded back to the rail.
+      const fold = page.getByTestId('close-sidebar-button');
+      if (await fold.isVisible().catch(() => false)) {
+        await fold.click();
+        await expect(page.getByTestId('open-sidebar-button')).toBeVisible();
+        await page.waitForTimeout(400); // the drawer's own transition, so no box is read mid-flight
+      }
+
+      const seen = {} as Record<
+        Tab,
+        { x: number; width: number; scrolling: boolean; band: number }
+      >;
       for (const tab of TABS) {
         await openTab(page, tab);
         seen[tab] = await cardState(page);
@@ -166,11 +186,16 @@ for (const [width, height] of VIEWPORTS) {
       }
 
       const table = TABS.map(
-        (tab) => `${tab}: x=${seen[tab].x} w=${seen[tab].width} scrolling=${seen[tab].scrolling}`,
+        (tab) =>
+          `${tab}: x=${seen[tab].x} w=${seen[tab].width} scrolling=${seen[tab].scrolling} band=${seen[tab].band}`,
       ).join(' | ');
       console.log(`${width}x${height} ${table}`);
 
       // The preconditions the report rests on, so an equal-and-broken run cannot hide.
+      expect(
+        seen.open.band,
+        `Open's scrollbar must take layout space at ${width}x${height} — run headful under Xvfb (E2E_HEADED=1 with --headed); headless Chromium draws overlay scrollbars: ${table}`,
+      ).toBeGreaterThan(0);
       expect(seen.open.scrolling, `Open must overflow the pane at ${width}x${height}: ${table}`).toBe(
         true,
       );
