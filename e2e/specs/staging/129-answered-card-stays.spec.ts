@@ -89,13 +89,14 @@ const card = (page: Page): Locator =>
 
 /** The answer, sent from the card's own reply box, as the operator sent it. */
 async function answerTheCard(page: Page): Promise<void> {
+  const before = (await seatAnswers()).filter((a) => a.content === ROW).length;
   await card(page).getByTestId('letibot-seat-question-input').fill(ANSWER);
   await card(page).getByTestId('letibot-seat-question-send').click();
   await expect
     .poll(async () => (await seatAnswers()).filter((a) => a.content === ROW).length, {
       message: 'the head settles the answer on the board',
     })
-    .toBe(1);
+    .toBe(before + 1);
 }
 
 /** A picture of the board, beside the report when E2E_SHOTS_DIR is set. */
@@ -108,6 +109,10 @@ async function shot(page: Page, testInfo: TestInfo, name: string): Promise<void>
   }
 }
 
+/* The two viewports answer on the same mock, and the mock keeps one board: a test that ran first
+ * leaves its answer for the next. One at a time, and each starts from the seed. */
+test.describe.configure({ mode: 'sequential' });
+
 test.beforeAll(async () => {
   const { api } = await apiAs('kid');
   const key = await api.put('/api/keys', {
@@ -115,6 +120,11 @@ test.beforeAll(async () => {
   });
   expect(key.ok(), `store key: ${key.status()}`).toBeTruthy();
   await api.dispose();
+});
+
+test.beforeEach(async () => {
+  // The head writes the answer onto the seat's own row, so a test that answered leaves the next one
+  // a board with no card on it.
   const head = await mock();
   const seeded = await head.post('/_mock/head/seats', { data: SEED });
   expect(seeded.ok(), `seed seats: ${seeded.status()}`).toBeTruthy();
@@ -145,15 +155,14 @@ for (const viewport of VIEWPORTS) {
         await answerTheCard(page);
 
         /* Without a reload: the card is off the board, the row is off the rows that wait on the
-         * operator, and nothing says anything waits on them. The picture is taken here so a run
-         * that fails shows what stayed on the screen. */
-        await shot(page, testInfo, `answered-card-gone-${viewport.width}x${viewport.height}`);
+         * operator, and nothing says anything waits on them. */
         await expect(card(page)).toHaveCount(0);
         await expect(rowAt(page, ROW)).toHaveCount(0);
         await expect(counts).not.toContainText('for you');
         await expect(page.getByTestId('letibot-seat-board-empty')).toHaveText(
           'Nothing waits on you here.',
         );
+        await shot(page, testInfo, `answered-card-gone-${viewport.width}x${viewport.height}`);
 
         /* The open view holds the row with its answer, still without a reload. */
         await filter(page, 'open').click();
@@ -174,6 +183,10 @@ for (const viewport of VIEWPORTS) {
         await expect(board(page)).toBeVisible();
         await expect(card(page)).toHaveCount(0);
         await expect(rowAt(page, ROW).getByTestId('letibot-seat-todo-answered')).toHaveText(REPLY);
+      } catch (error) {
+        // A run that fails leaves a picture of what stayed on the screen.
+        await shot(page, testInfo, `answered-card-stayed-${viewport.width}x${viewport.height}`);
+        throw error;
       } finally {
         await page.context().close();
       }
