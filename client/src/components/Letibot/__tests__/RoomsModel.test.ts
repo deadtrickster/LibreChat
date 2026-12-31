@@ -126,7 +126,7 @@ test('the head box comes first and open, other boxes after it, the operator is n
     ],
     'operator',
   );
-  expect(groups.map((g) => [g.box, g.home, g.seats.map((s) => s.name)])).toEqual([
+  expect(groups.map((g) => [g.box, g.home, g.entries.map((e) => e.seat.name)])).toEqual([
     ['box1', true, ['letibot@box1', 's-z@box1']],
     ['box0', false, ['cc@box0']],
   ]);
@@ -165,11 +165,68 @@ test('people are operator seats, plumbing folds away, and agents keep their boxe
     's-room-box2-9f@box2',
     ...['4242-project-ab12-digest@box1', '…8811@box1'].sort((a, b) => a.localeCompare(b)),
   ]);
-  expect(sections.agents.map((g) => [g.box, g.home, g.seats.map((s) => s.name)])).toEqual([
+  expect(sections.agents.map((g) => [g.box, g.home, g.entries.map((e) => e.seat.name)])).toEqual([
     ['box1', true, ['cc@box1', 'fix-a@box1']],
     ['box3', false, ['agent@box3']],
     ['', false, ['nobody']],
   ]);
+});
+
+test('a seat the head calls its own machinery is plumbing even when its id spells nothing', () => {
+  const row = seat({ name: 'helper@box1', id: 'box1/s-work-7', infra: true });
+  const sections = seatSections([row], 'operator');
+  expect(sections.infra.map((s) => s.name)).toEqual(['helper@box1']);
+  expect(sections.agents).toEqual([]);
+});
+
+test('asking for everything is the roster: the machinery takes its box and folds no more', () => {
+  const helper = seat({ name: 'helper@box1', id: 'box1/s-work-7', infra: true });
+  const agent = seat({ name: 'cc@box1', id: 'box1/cc-1', kind: 'external' });
+  const shown = seatSections([helper, agent], 'operator', true);
+  expect(shown.infra).toEqual([]);
+  expect(shown.agents[0].entries.map((e) => e.seat.name)).toEqual(['cc@box1', 'helper@box1']);
+});
+
+test('a day-silent seat is out of the list, and back when the browser asks for everything', () => {
+  const silent = seat({ name: 'old@box1', id: 'box1/s-old', gone: true });
+  const live = seat({ name: 'now@box1', id: 'box1/s-now' });
+  const folded = seatSections([silent, live], 'operator');
+  expect(folded.agents[0].entries.map((e) => e.seat.name)).toEqual(['now@box1']);
+  expect(folded.folded).toBe(1);
+  expect(folded.foldable).toBe(true);
+  const shown = seatSections([silent, live], 'operator', true);
+  expect(shown.agents[0].entries.map((e) => e.seat.name)).toEqual(['now@box1', 'old@box1']);
+  expect(shown.folded).toBe(0);
+});
+
+test('a package folds under the seat that started it, and a parent carries the count', () => {
+  const parent = seat({ name: 'cc@box1', id: 'box1/cc-1', kind: 'external', children_count: 2 });
+  const one = seat({ name: 'pkg-a@box1', id: 'box1/s-a', parent: 'box1/cc-1' });
+  const two = seat({ name: 'pkg-b@box1', id: 'box1/s-b', parent: 'box1/cc-1' });
+  const sections = seatSections([parent, one, two], 'operator');
+  const [entry] = sections.agents[0].entries;
+  expect(entry.seat.name).toBe('cc@box1');
+  expect(entry.children.map((s) => s.name)).toEqual(['pkg-a@box1', 'pkg-b@box1']);
+  expect(sections.folded).toBe(2);
+});
+
+test('a package whose parent is not listed keeps its own line: a fold swallows nothing', () => {
+  const orphan = seat({ name: 'pkg-a@box1', id: 'box1/s-a', parent: 'box1/cc-gone' });
+  const sections = seatSections([orphan], 'operator');
+  expect(sections.agents[0].entries.map((e) => [e.seat.name, e.children.length])).toEqual([
+    ['pkg-a@box1', 0],
+  ]);
+  expect(sections.folded).toBe(0);
+});
+
+test('an older head sent no verdicts: its list is the list it sent, and there is nothing to offer', () => {
+  const sections = seatSections(
+    [seat({ name: 'a@box1', id: 'box1/s-a' }), seat({ name: 'b@box1', id: 'box1/s-b' })],
+    'operator',
+  );
+  expect(sections.foldable).toBe(false);
+  expect(sections.folded).toBe(0);
+  expect(sections.agents[0].entries).toHaveLength(2);
 });
 
 test('a seat with no box takes the host of its seat id, else the box of its handle', () => {

@@ -1344,6 +1344,18 @@ key — a `not_owner` means the key is someone else's and there is nothing to sh
 will not answer keeps the area and says why, because a coordinator down is a thing the owner needs
 to hear about.
 
+**The seat list folds.** AGENTS lists the seats a person works with. A row the coordinator calls its
+own machinery (`infra: true`, spelled by no kind this client knows) joins the infrastructure fold with
+the coordinators and digests derived from an id; a seat it marks `gone` — nothing heard of it for a
+day — is not listed at all; and a session whose `parent` is another row here rides under that row with
+a count instead of taking a line of its own. A package whose parent is not listed keeps its own line:
+a fold must never swallow a seat the head answered with. "Show hidden seats" asks the head for the
+roster instead of the working list (`GET /v1/rooms/who?all=1`) and is kept in the browser, per
+endpoint; the machinery then lists as a seat like any other and its own fold is gone, so one control
+opens one thing. A head that sends none of these verdicts gets the list it sent, with no control that
+does nothing. `129-rooms-agents-fold.spec.ts` drives the fold, and `49-rooms-people-resend.spec.ts`
+the list a keyless head sends.
+
 **Phones and staging.** Below the drawer breakpoint the row, the back button, the thread count, the
 older button and the send button are at least 40x40px. `e2e/specs/staging/36-rooms.spec.ts` drives
 the panel against the mock's rooms, and `90-reflow.spec.ts` has five rows of its own: the list, a

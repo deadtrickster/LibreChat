@@ -307,8 +307,39 @@ export function digestNumber(seat: LetibotSeat): string {
   return DIGEST_TITLE.exec(seat.label.trim())?.[1] ?? '';
 }
 
-export type SeatGroup = { box: string; seats: LetibotSeat[]; home: boolean };
-export type SeatSections = { people: LetibotSeat[]; agents: SeatGroup[]; infra: LetibotSeat[] };
+/** A seat with the packages it started folded under it: one row, and the tail it expands to. */
+export type SeatEntry = { seat: LetibotSeat; children: LetibotSeat[] };
+
+export type SeatGroup = { box: string; entries: SeatEntry[]; home: boolean };
+export type SeatSections = {
+  people: LetibotSeat[];
+  agents: SeatGroup[];
+  infra: LetibotSeat[];
+  /** What the fold took out of the list: packages under a parent, and day-silent seats. */
+  folded: number;
+  /** Whether the head sent the verdicts a fold reads; an older one's list is shown as it came. */
+  foldable: boolean;
+};
+
+/** The key one row is joined by: its id when it carries one, else its handle. */
+const seatKey = (seat: LetibotSeat): string => (seat.id.trim() !== '' ? seat.id.trim() : seat.name);
+
+/** Whether these rows carry the coordinator's verdicts. An older head sent none and folded nothing. */
+export function seatsCarryFoldKeys(seats: LetibotSeat[]): boolean {
+  return seats.some(
+    (seat) =>
+      typeof seat.infra === 'boolean' ||
+      typeof seat.gone === 'boolean' ||
+      typeof seat.children_count === 'number' ||
+      (seat.parent != null && seat.parent.trim() !== ''),
+  );
+}
+
+/** Where a plumbing seat sorts: an id the head calls its own but spells no known kind goes last. */
+function infraRank(seat: LetibotSeat): number {
+  const kind = infraKind(seat);
+  return kind == null ? INFRA_ORDER.length : INFRA_ORDER.indexOf(kind);
+}
 
 const bySeat = (a: LetibotSeat, b: LetibotSeat) =>
   seatRank(a) - seatRank(b) || a.name.localeCompare(b.name);
@@ -323,25 +354,73 @@ export function seatGroups(seats: LetibotSeat[], you: string): SeatGroup[] {
 
 /**
  * The seat list split by what is behind each seat, from the head's `kind`: people (an `operator`
- * seat other than this one), agents by box, and infrastructure (room coordinators, digest
- * sessions, the harness) that a phone list folds away.
+ * seat other than this one), agents by box with each seat's packages folded under it, and
+ * infrastructure (room coordinators, digest sessions, the harness) that a phone list folds away.
+ *
+ * The head's own verdicts drive the two folds: a seat the coordinator marks `gone` — nothing heard
+ * of it for a day — is left out until the person asks for everything, and a seat with a `parent`
+ * listed here is drawn under that parent with a count instead of on a line of its own. A package
+ * whose parent is not in the list stays on its own line: a fold must never swallow a seat. An older
+ * head sends no verdicts at all, and its list is the list it sent.
  */
-export function seatSections(seats: LetibotSeat[], you: string): SeatSections {
+export function seatSections(seats: LetibotSeat[], you: string, showAll = false): SeatSections {
   const isSelf = (seat: LetibotSeat) => seat.id === you || seat.name === you;
   const others = seats.filter((seat) => !isSelf(seat));
   const people = others.filter((seat) => seat.kind === OPERATOR).sort(bySeat);
-  const infra = others
-    .filter((seat) => seat.kind !== OPERATOR && infraKind(seat) != null)
-    .sort(
-      (a, b) =>
-        INFRA_ORDER.indexOf(infraKind(a)!) - INFRA_ORDER.indexOf(infraKind(b)!) ||
-        seatBox(a).localeCompare(seatBox(b)) ||
-        a.name.localeCompare(b.name),
-    );
-  const agents = others.filter((seat) => seat.kind !== OPERATOR && infraKind(seat) == null);
+  /*
+   * Asking for everything is the roster, not a different fold of it: on `showAll` the machinery is
+   * a seat like any other and its own fold is gone, so one control opens one thing.
+   */
+  const infra = showAll
+    ? []
+    : others
+        .filter(
+          (seat) => seat.kind !== OPERATOR && (seat.infra === true || infraKind(seat) != null),
+        )
+        .sort(
+          (a, b) =>
+            infraRank(a) - infraRank(b) ||
+            seatBox(a).localeCompare(seatBox(b)) ||
+            a.name.localeCompare(b.name),
+        );
+  const plumbing = new Set(infra.map(seatKey));
+  const rest = others.filter((seat) => seat.kind !== OPERATOR && !plumbing.has(seatKey(seat)));
+  const listed = rest.filter((seat) => showAll || seat.gone !== true);
+  const silent = rest.length - listed.length;
+  const byKey = new Map(listed.map((seat) => [seatKey(seat), seat]));
+  /** The listed seat a row folds under, or null when it is one itself. A cycle folds nobody. */
+  const rootOf = (seat: LetibotSeat): LetibotSeat | null => {
+    let current = seat;
+    const trail = new Set<string>([seatKey(seat)]);
+    for (;;) {
+      const key = current.parent?.trim() ?? '';
+      if (key === '' || !byKey.has(key)) {
+        return current === seat ? null : current;
+      }
+      if (trail.has(key)) {
+        return null;
+      }
+      trail.add(key);
+      current = byKey.get(key) as LetibotSeat;
+    }
+  };
+  const children = new Map<string, LetibotSeat[]>();
+  const roots: LetibotSeat[] = [];
+  let folded = 0;
+  for (const seat of listed) {
+    const root = rootOf(seat);
+    if (root == null) {
+      roots.push(seat);
+      continue;
+    }
+    const under = children.get(seatKey(root)) ?? [];
+    under.push(seat);
+    children.set(seatKey(root), under);
+    folded += 1;
+  }
   const self = seats.find(isSelf);
   const counts = new Map<string, number>();
-  for (const seat of agents) {
+  for (const seat of roots) {
     counts.set(seatBox(seat), (counts.get(seatBox(seat)) ?? 0) + 1);
   }
   let home = self != null ? seatBox(self) : '';
@@ -355,14 +434,20 @@ export function seatSections(seats: LetibotSeat[], you: string): SeatSections {
     }
   }
   const groups = new Map<string, LetibotSeat[]>();
-  for (const seat of agents) {
+  for (const seat of roots) {
     const box = seatBox(seat);
     const list = groups.get(box) ?? [];
     list.push(seat);
     groups.set(box, list);
   }
   const grouped = [...groups.entries()]
-    .map(([box, list]) => ({ box, home: box !== '' && box === home, seats: list.sort(bySeat) }))
+    .map(([box, list]) => ({
+      box,
+      home: box !== '' && box === home,
+      entries: list
+        .sort(bySeat)
+        .map((seat) => ({ seat, children: (children.get(seatKey(seat)) ?? []).sort(bySeat) })),
+    }))
     // Home first, named boxes by name, a seat with no box last.
     .sort(
       (a, b) =>
@@ -370,7 +455,13 @@ export function seatSections(seats: LetibotSeat[], you: string): SeatSections {
         Number(a.box === '') - Number(b.box === '') ||
         a.box.localeCompare(b.box),
     );
-  return { people, agents: grouped, infra };
+  return {
+    people,
+    agents: grouped,
+    infra,
+    folded: folded + silent,
+    foldable: seatsCarryFoldKeys(seats),
+  };
 }
 
 /** The line under a seat's handle: what it is doing, else its session title. */
@@ -380,6 +471,28 @@ export function seatDetail(seat: LetibotSeat): string {
 
 /** Read marks: the newest `seq` this person has seen, by room id or `dm:<peer>`. */
 export type ReadMarks = Record<string, number>;
+
+/**
+ * "Show all seats", kept per browser and per endpoint: the fold is a preference, not a fact, and a
+ * person who works with the plumbing every day should not have to unfold it on every visit.
+ */
+const showAllKey = (endpoint: string) => `letibot-rooms-show-all:${endpoint}`;
+
+export function loadShowAll(endpoint: string): boolean {
+  try {
+    return localStorage.getItem(showAllKey(endpoint)) === '1';
+  } catch {
+    return false;
+  }
+}
+
+export function saveShowAll(endpoint: string, on: boolean): void {
+  try {
+    localStorage.setItem(showAllKey(endpoint), on ? '1' : '0');
+  } catch {
+    /* A browser that keeps nothing simply folds again next time. */
+  }
+}
 
 const marksKey = (endpoint: string) => `letibot-rooms-read:${endpoint}`;
 

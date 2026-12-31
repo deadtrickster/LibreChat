@@ -1,10 +1,10 @@
 import { useCallback, useEffect, useId, useMemo, useState } from 'react';
-import { useQueryClient } from '@tanstack/react-query';
 import { useAtom } from 'jotai';
-import { PanelContent, PanelHeader } from '~/components/ui';
-import { useLocalize } from '~/hooks';
-import type { TranslationKeys } from '~/hooks';
+import { useQueryClient } from '@tanstack/react-query';
+import type { LetibotRoomMessagesResponse } from '~/data-provider/Letibot/rooms';
+import type { LetibotRoomEvent } from '~/hooks/Letibot/useLetibotRoomEvents';
 import type { LetibotRoomMark } from '~/data-provider/Letibot/rooms';
+import type { TranslationKeys } from '~/hooks';
 import {
   applyRoomMark,
   DM_PAGE,
@@ -16,25 +16,27 @@ import {
   useLetibotRoomsQuery,
   useLetibotRoomWhoQuery,
 } from '~/data-provider/Letibot/rooms';
-import useLetibotEndpoint from '~/hooks/Letibot/useLetibotEndpoint';
-import useLetibotRoomEvents from '~/hooks/Letibot/useLetibotRoomEvents';
-import type { LetibotRoomEvent } from '~/hooks/Letibot/useLetibotRoomEvents';
-import type { LetibotRoomMessagesResponse } from '~/data-provider/Letibot/rooms';
-import { planRoomEvents, withMark, withPushedLines } from './events';
-import useBackCloses from '~/hooks/useBackCloses';
 import {
   arrangeRooms,
   dmThreads,
   loadMarks,
+  loadShowAll,
   marksQuery,
   roomUnread,
+  saveShowAll,
   seatSections,
   unreadBadge,
 } from './model';
-import useReadMarks from './readMarks';
+import useLetibotRoomEvents from '~/hooks/Letibot/useLetibotRoomEvents';
+import { planRoomEvents, withMark, withPushedLines } from './events';
+import useLetibotEndpoint from '~/hooks/Letibot/useLetibotEndpoint';
+import { PanelContent, PanelHeader } from '~/components/ui';
 import RoomList, { RoomListSkeleton } from './List';
-import RoomView from './Room';
+import useBackCloses from '~/hooks/useBackCloses';
 import { letibotOpenRoomAtom } from './state';
+import useReadMarks from './readMarks';
+import { useLocalize } from '~/hooks';
+import RoomView from './Room';
 
 /** The refusal the panel answers by name; every other one shows the room's own sentence. */
 const FAILURE_LABEL: Record<string, TranslationKeys> = {
@@ -72,7 +74,14 @@ export default function LetibotRoomsPanel() {
     read,
     enabled: marksReady,
   });
-  const who = useLetibotRoomWhoQuery(endpoint);
+  /*
+   * Whether this browser wants the whole roster. Folded away by default: the room's own machinery,
+   * a seat nobody has heard from for a day, and a package under the seat that started it. The choice
+   * is this browser's and is remembered; with it on the head is asked for `all=1` as well, so what
+   * the person unhidden is the roster and not only what this browser was sent.
+   */
+  const [showAll, setShowAll] = useState(() => loadShowAll(endpoint));
+  const who = useLetibotRoomWhoQuery(endpoint, { all: showAll });
   const dm = useLetibotRoomMessagesQuery(endpoint, DM_ROOM, { last: DM_PAGE });
 
   const rooms = useMemo(() => data?.rooms ?? [], [data]);
@@ -92,7 +101,7 @@ export default function LetibotRoomsPanel() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [dm.data, you, marks, marksTick],
   );
-  const sections = who.isError ? null : seatSections(who.data?.seats ?? [], you);
+  const sections = who.isError ? null : seatSections(who.data?.seats ?? [], you, showAll);
 
   const unread =
     rooms.reduce((total, room) => total + roomUnread(room, newHead), 0) +
@@ -242,6 +251,12 @@ export default function LetibotRoomsPanel() {
               sections={sections}
               peopleLoaded={who.isSuccess}
               dms={dm.isError ? [] : dms}
+              showAll={showAll}
+              onToggleShowAll={() => {
+                const next = !showAll;
+                setShowAll(next);
+                saveShowAll(endpoint, next);
+              }}
               onOpen={(room) => setOpen({ room, thread: null, peer: null })}
               onOpenDm={(peer) => setOpen({ room: DM_ROOM, thread: null, peer })}
             />

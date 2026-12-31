@@ -4090,6 +4090,15 @@ def seed_head_rooms(payload):
         for seat in (payload or {}).get("seats") or []:
             if isinstance(seat, dict) and seat.get("name"):
                 HEAD_ROOM_SEATS.append(head_seat_row(seat))
+        # `children_count` is the head counting the sessions of the store; here the seeded roster is
+        # the store, so a parent's badge is the rows that name it and a spec need not count them.
+        counted = {}
+        for row in HEAD_ROOM_SEATS:
+            parent = row.get("parent")
+            if parent:
+                counted[parent] = counted.get(parent, 0) + 1
+        for row in HEAD_ROOM_SEATS:
+            row.setdefault("children_count", counted.get(row.get("id") or "", 0))
         for room in (payload or {}).get("foreign") or []:
             HEAD_ROOM_FOREIGN.add(room)
         for entry in (payload or {}).get("rooms") or []:
@@ -4155,8 +4164,25 @@ def head_seat_row(seat):
         "label": seat.get("label") or "",
         "doing": seat.get("doing") or "",
         "box": box,
+        **seat_fold_keys(seat),
         **seat_capability(seat),
     }
+
+
+def seat_fold_keys(seat):
+    """The verdicts the coordinator derives once and every listing folds by: its own machinery, a
+    seat nobody has heard from for a day, a session a seat started as a package, and the tree's two
+    keys. A seat seeded without them is an older head's row, which folded nothing and said nothing."""
+    out = {}
+    for key in ("infra", "gone", "package"):
+        if isinstance(seat.get(key), bool):
+            out[key] = seat[key]
+    if isinstance(seat.get("children_count"), int):
+        out["children_count"] = seat["children_count"]
+    parent = seat.get("parent")
+    if isinstance(parent, str) and parent != "":
+        out["parent"] = parent
+    return out
 
 
 # The capability keys a seat row carries when head-api derived them, passed through as seeded.
@@ -5856,8 +5882,16 @@ class Handler(BaseHTTPRequestHandler):
                 return self.send_json(
                     {"error": {"code": "unknown_room_path", "message": f"no room route {path}"}}, 404
                 )
+            # The default list is the seats a person works with; `all=1` answers the ones the room
+            # folds out of it - its own machinery and a seat nobody has heard from for a day.
+            all_seats = (query.get("all") or [""])[0] in ("1", "true")
             with ROOMS_LOCK:
-                return self.send_json({"you": "operator", "seats": list(HEAD_ROOM_SEATS)})
+                seats = [
+                    dict(row)
+                    for row in HEAD_ROOM_SEATS
+                    if all_seats or not (row.get("infra") or row.get("gone"))
+                ]
+            return self.send_json({"you": "operator", "seats": seats})
         if path == "/head/v1/rooms/events":
             return self.room_events_stream()
         blob = HEAD_ROOM_BLOB_PATH.match(path)

@@ -1376,9 +1376,14 @@ router.get('/rooms', requireJwtAuth, configMiddleware, async (req, res) => {
   return result.ok ? res.json({ rooms: result.rooms }) : codedFailure(res, result);
 });
 
-/** The live seats the operator can dm. An older head-api answers 404 and the client hides the list. */
+/** The live seats the operator can dm. An older head-api answers 404 and the client hides the list.
+ *  `all=1` asks for the seats the head folds out of its default list: its own machinery and the ones
+ *  nobody has heard from for a day — the same flag `/seats` takes. */
 router.get('/rooms/who', requireJwtAuth, configMiddleware, async (req, res) => {
-  const result = await fetchLetibotRoomWho(letibotDeps(), roomRequest(req));
+  const result = await fetchLetibotRoomWho(letibotDeps(), {
+    ...roomRequest(req),
+    all: req.query.all,
+  });
   return result.ok ? res.json({ you: result.you, seats: result.seats }) : codedFailure(res, result);
 });
 

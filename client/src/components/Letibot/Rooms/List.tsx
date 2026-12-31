@@ -1,12 +1,9 @@
 import { useState } from 'react';
-import type { ReactNode } from 'react';
-import { ChevronRight, MessageSquare } from 'lucide-react';
 import { cn, Skeleton } from '@librechat/client';
-import { useLocalize } from '~/hooks';
+import { ChevronRight, MessageSquare } from 'lucide-react';
+import type { ReactNode } from 'react';
 import type { LetibotRoom, LetibotSeat } from '~/data-provider/Letibot/rooms';
-import { capabilityChip, capabilitySentence } from '~/data-provider/Letibot/capability';
-import SeatCapability from '../SeatCapability';
-import type { DmThread, SeatSections } from './model';
+import type { DmThread, SeatEntry, SeatSections } from './model';
 import {
   digestNumber,
   gatekeeperProject,
@@ -18,6 +15,9 @@ import {
   seatDetail,
   unreadBadge,
 } from './model';
+import { capabilityChip, capabilitySentence } from '~/data-provider/Letibot/capability';
+import SeatCapability from '../SeatCapability';
+import { useLocalize } from '~/hooks';
 
 /** Stands in for the rows on their way: the shape of a row, without its words. */
 export function RoomListSkeleton() {
@@ -110,12 +110,18 @@ function SeatRow({
   seat,
   title,
   onMessage,
+  trailing,
+  as: Tag = 'li',
 }: {
   seat: LetibotSeat;
   /** A readable name for a seat whose handle is an id; the handle stays the dm address. */
   title?: string;
   /** Absent for plumbing: nobody talks to a room coordinator or a digest. */
   onMessage?: (seat: string) => void;
+  /** What sits beside the row and stays clickable: the tap area covers the row, not it. */
+  trailing?: ReactNode;
+  /** `div` when the row lives inside the `li` of the parent it is folded under. */
+  as?: 'li' | 'div';
 }) {
   const localize = useLocalize();
   /* A seat that cannot act says why on its second line; one that can says what it is doing. */
@@ -125,7 +131,7 @@ function SeatRow({
   /* A seat named by its session title has nothing more to say under it. */
   const detail = sentence || (seen === title ? '' : seen);
   return (
-    <li
+    <Tag
       data-testid="letibot-seat-row"
       data-seat={seat.name}
       data-kind={seat.kind}
@@ -151,6 +157,7 @@ function SeatRow({
           </span>
         )}
       </span>
+      {trailing}
       {onMessage != null && (
         <button
           type="button"
@@ -163,6 +170,75 @@ function SeatRow({
           <MessageSquare className="size-3.5" aria-hidden="true" />
           <span className="hidden sm:inline">{localize('com_ui_letibot_rooms_message')}</span>
         </button>
+      )}
+    </Tag>
+  );
+}
+
+/**
+ * One agent row with the packages it started folded under it: the seat's own line, a count of what
+ * hangs off it, and those seats on lines of their own once the count is tapped. A seat with nothing
+ * under it is an ordinary row.
+ */
+function SeatEntryRow({
+  entry,
+  onMessage,
+}: {
+  entry: SeatEntry;
+  onMessage: (seat: string) => void;
+}) {
+  const localize = useLocalize();
+  const [open, setOpen] = useState(false);
+  const { seat, children } = entry;
+  const title = sessionSeatTitle(seat, localize);
+  if (children.length === 0) {
+    return <SeatRow seat={seat} title={title} onMessage={onMessage} />;
+  }
+  return (
+    <li
+      data-testid="letibot-seat-entry"
+      data-seat={seat.name}
+      data-children={children.length}
+      data-open={open}
+      className="min-w-0"
+    >
+      <SeatRow
+        as="div"
+        seat={seat}
+        title={title}
+        onMessage={onMessage}
+        trailing={
+          <button
+            type="button"
+            data-testid="letibot-seat-children"
+            aria-expanded={open}
+            onClick={() => setOpen((value) => !value)}
+            aria-label={localize('com_ui_letibot_rooms_children', { count: children.length })}
+            /* Above the row's tap area, so the count opens the packages instead of a dm. */
+            className="text-text-secondary hover:text-text-primary focus-visible:ring-text-primary relative z-10 inline-flex min-h-10 shrink-0 items-center gap-1 rounded-lg px-1.5 text-xs tabular-nums outline-hidden focus-visible:ring-2"
+          >
+            <ChevronRight
+              className={cn('size-3.5 shrink-0 transition-transform', open && 'rotate-90')}
+              aria-hidden="true"
+            />
+            {children.length}
+          </button>
+        }
+      />
+      {open && (
+        <ul
+          data-testid="letibot-seat-children-list"
+          className="border-border-medium ml-3 space-y-0.5 border-l pl-1"
+        >
+          {children.map((child) => (
+            <SeatRow
+              key={child.name}
+              seat={child}
+              title={sessionSeatTitle(child, localize)}
+              onMessage={onMessage}
+            />
+          ))}
+        </ul>
       )}
     </li>
   );
@@ -262,6 +338,8 @@ export default function RoomList({
   sections,
   peopleLoaded,
   dms,
+  showAll,
+  onToggleShowAll,
   onOpen,
   onOpenDm,
 }: {
@@ -271,6 +349,9 @@ export default function RoomList({
   sections: SeatSections | null;
   peopleLoaded: boolean;
   dms: DmThread[];
+  /** The whole roster, plumbing and day-silent seats included; this browser's choice, remembered. */
+  showAll: boolean;
+  onToggleShowAll: () => void;
   onOpen: (room: string) => void;
   onOpenDm: (peer: string) => void;
 }) {
@@ -302,13 +383,8 @@ export default function RoomList({
           <ul className="space-y-0.5">
             {sections.agents.map((group) =>
               group.home ? (
-                group.seats.map((seat) => (
-                  <SeatRow
-                    key={seat.name}
-                    seat={seat}
-                    title={sessionSeatTitle(seat, localize)}
-                    onMessage={onOpenDm}
-                  />
+                group.entries.map((entry) => (
+                  <SeatEntryRow key={entry.seat.name} entry={entry} onMessage={onOpenDm} />
                 ))
               ) : (
                 <Fold
@@ -317,16 +393,11 @@ export default function RoomList({
                   label={localize('com_ui_letibot_rooms_other_box', {
                     box:
                       group.box === '' ? localize('com_ui_letibot_rooms_unknown_box') : group.box,
-                    count: group.seats.length,
+                    count: group.entries.reduce((n, entry) => n + 1 + entry.children.length, 0),
                   })}
                 >
-                  {group.seats.map((seat) => (
-                    <SeatRow
-                      key={seat.name}
-                      seat={seat}
-                      title={sessionSeatTitle(seat, localize)}
-                      onMessage={onOpenDm}
-                    />
+                  {group.entries.map((entry) => (
+                    <SeatEntryRow key={entry.seat.name} entry={entry} onMessage={onOpenDm} />
                   ))}
                 </Fold>
               ),
@@ -340,6 +411,48 @@ export default function RoomList({
                   <SeatRow key={seat.name} seat={seat} title={infraTitle(seat, localize)} />
                 ))}
               </Fold>
+            )}
+            {/*
+             * The head folds its own machinery and a day-silent seat out of the list it sends, so
+             * asking is the only way to see them. Offered only when the head sent the verdicts that
+             * fold: an older one lists everything already, and a control that does nothing is a lie.
+             */}
+            {sections.foldable && (
+              <li>
+                <button
+                  type="button"
+                  data-testid="letibot-agents-show-all"
+                  aria-pressed={showAll}
+                  onClick={onToggleShowAll}
+                  className="text-text-secondary hover:text-text-primary focus-visible:ring-text-primary flex min-h-10 w-full items-center gap-1 rounded-lg px-2 text-left text-xs font-medium outline-hidden focus-visible:ring-2"
+                >
+                  <ChevronRight
+                    className={cn('size-3.5 shrink-0 transition-transform', showAll && 'rotate-90')}
+                    aria-hidden="true"
+                  />
+                  <span className="truncate">
+                    {localize(
+                      showAll
+                        ? 'com_ui_letibot_rooms_show_only_live'
+                        : 'com_ui_letibot_rooms_show_all',
+                    )}
+                  </span>
+                  {!showAll && sections.folded > 0 && (
+                    <>
+                      {/* Without the mark the two read as one sentence: "show hidden seats 2 …". */}
+                      <span aria-hidden="true" className="text-text-secondary shrink-0">
+                        ·
+                      </span>
+                      <span
+                        data-testid="letibot-agents-folded"
+                        className="text-text-secondary shrink-0 tabular-nums"
+                      >
+                        {localize('com_ui_letibot_rooms_folded_count', { count: sections.folded })}
+                      </span>
+                    </>
+                  )}
+                </button>
+              </li>
             )}
           </ul>
         </section>

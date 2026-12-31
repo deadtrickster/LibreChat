@@ -10,9 +10,9 @@
  * stream is attached while the Rooms panel is open and not always: a follower that ran all the time
  * would mark lines the operator never looked at, everywhere else the seat shares that set.
  */
+import { apiBaseUrl, request } from 'librechat-data-provider';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import type { QueryClient } from '@tanstack/react-query';
-import { apiBaseUrl, request } from 'librechat-data-provider';
 import type { LetibotSeatCapability } from './capability';
 
 /** A room the operator's seat may read, with the counts a sidebar row shows. */
@@ -49,6 +49,18 @@ export type LetibotSeat = LetibotSeatCapability & {
   can_act?: boolean | null;
   /** The project's name; `project` is the room key. Newer heads only. */
   project_name?: string;
+  /**
+   * The coordinator's verdicts the list folds by — the room's own machinery, a seat silent for a
+   * day, and a session a seat started as a package. Absent from an older head, which sent none and
+   * folded nothing, so the list has to be shown as it came.
+   */
+  infra?: boolean;
+  gone?: boolean;
+  package?: boolean;
+  /** The seat that started this one, spelled exactly like `id`, so the two rows join. */
+  parent?: string;
+  /** How many sessions this one started: the badge a parent carries with its packages folded in. */
+  children_count?: number;
 };
 
 export type LetibotRoomWhoResponse = { you: string; seats: LetibotSeat[] };
@@ -162,10 +174,17 @@ export const letibotRoomsUrl = (endpoint: string, read = '') =>
     read === '' ? '' : `&read=${encodeURIComponent(read)}`
   }`;
 
-export const letibotRoomWhoKey = (endpoint: string) => ['letibotRoomWho', endpoint];
+export const letibotRoomWhoKey = (endpoint: string, all = false) => [
+  'letibotRoomWho',
+  endpoint,
+  all ? 'all' : 'default',
+];
 
-export const letibotRoomWhoUrl = (endpoint: string) =>
-  `${apiBaseUrl()}/api/letibot/rooms/who?endpoint=${encodeURIComponent(endpoint)}`;
+/** `all=1` asks for what the head folds out of its default list: its machinery and a day-silent seat. */
+export const letibotRoomWhoUrl = (endpoint: string, all = false) =>
+  `${apiBaseUrl()}/api/letibot/rooms/who?endpoint=${encodeURIComponent(endpoint)}${
+    all ? '&all=1' : ''
+  }`;
 
 /** The dm room's window: every conversation the operator has, newest lines. */
 export const DM_ROOM = 'dm';
@@ -289,9 +308,12 @@ export async function fetchLetibotRooms(
   return { rooms: response?.rooms ?? [] };
 }
 
-export async function fetchLetibotRoomWho(endpoint: string): Promise<LetibotRoomWhoResponse> {
+export async function fetchLetibotRoomWho(
+  endpoint: string,
+  all = false,
+): Promise<LetibotRoomWhoResponse> {
   const response: { you?: string; seats?: LetibotSeat[] } = await request.get(
-    letibotRoomWhoUrl(endpoint),
+    letibotRoomWhoUrl(endpoint, all),
   );
   return { you: response?.you ?? '', seats: response?.seats ?? [] };
 }
@@ -376,11 +398,12 @@ export function useLetibotRoomsQuery(
 /** The live seats on every linked box. An older head has no such route: the error says 404. */
 export function useLetibotRoomWhoQuery(
   endpoint: string | null | undefined,
-  options: { enabled?: boolean } = {},
+  options: { enabled?: boolean; all?: boolean } = {},
 ) {
+  const all = options.all === true;
   return useQuery({
-    queryKey: letibotRoomWhoKey(endpoint ?? ''),
-    queryFn: () => fetchLetibotRoomWho(endpoint as string),
+    queryKey: letibotRoomWhoKey(endpoint ?? '', all),
+    queryFn: () => fetchLetibotRoomWho(endpoint as string, all),
     enabled: Boolean(endpoint) && options.enabled !== false,
     retry: false,
     refetchOnWindowFocus: true,

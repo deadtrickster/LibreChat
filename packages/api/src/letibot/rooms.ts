@@ -20,16 +20,16 @@
  */
 import { logger } from '@librechat/data-schemas';
 import type { AppConfig } from '@librechat/data-schemas';
-import { openLetibotBytes } from './media';
-import type { LetibotMediaResult } from './media';
 import type { LetibotHeadAnswer, LetibotHeadDeps, LetibotRefusal } from './target';
-import { parseSeatCapability } from './seats';
 import type { LetibotSeatCapability } from './seats';
+import type { LetibotMediaResult } from './media';
 import {
   isPresent,
   letibotHeadCall as headCall,
   resolveLetibotTarget as resolveTarget,
 } from './target';
+import { parseSeatCapability, seatFlag } from './seats';
+import { openLetibotBytes } from './media';
 
 /** A room as `GET {baseURL}/rooms` lists it: who is in it and where its seat stands. */
 export type LetibotRoom = {
@@ -64,6 +64,18 @@ export type LetibotRoomSeat = LetibotSeatCapability & {
   box: string;
   /** The project's name (registry or folder label); `project` is the room key. Newer heads only. */
   project_name?: string;
+  /**
+   * The coordinator's verdicts a listing folds by, derived once for every reader: the room's own
+   * machinery, a seat nobody has heard from for a day, and a session a seat started as a package.
+   * Absent from an older head, which folded nothing and offered every one of them.
+   */
+  infra?: boolean;
+  gone?: boolean;
+  package?: boolean;
+  /** The starter's seat id, spelled exactly like `id`; only where this box's tree names one. */
+  parent?: string;
+  /** How many sessions this one started — the badge a parent carries with its packages folded in. */
+  children_count?: number;
 };
 
 /**
@@ -172,6 +184,11 @@ export interface LetibotRoomsRequest {
 export interface LetibotRoomListRequest extends LetibotRoomsRequest {
   /** The chat's read marks, `<room>:<seq>` pairs joined by commas, passed to head-api as is. */
   read?: unknown;
+}
+
+export interface LetibotRoomWhoRequest extends LetibotRoomsRequest {
+  /** Ask for the seats the default list folds out: the room's own machinery and a day-silent one. */
+  all?: unknown;
 }
 
 export interface LetibotRoomReadRequest extends LetibotRoomsRequest {
@@ -339,6 +356,11 @@ export function parseRoomSeat(value: unknown): LetibotRoomSeat | null {
     return null;
   }
   const text = (key: string): string => (typeof row[key] === 'string' ? (row[key] as string) : '');
+  // A verdict the head did not send stays absent rather than false: an older head folded nothing,
+  // and a client has to tell that from a head that measured the seat and said no.
+  const verdict = (key: string): Record<string, boolean> =>
+    typeof row[key] === 'boolean' ? { [key]: row[key] as boolean } : {};
+  const children = wholeNumber(row.children_count);
   return {
     name: (row.name as string).trim(),
     id: text('id'),
@@ -350,6 +372,11 @@ export function parseRoomSeat(value: unknown): LetibotRoomSeat | null {
     doing: text('doing'),
     box: text('box'),
     ...(isPresent(row.project_name) ? { project_name: (row.project_name as string).trim() } : {}),
+    ...verdict('infra'),
+    ...verdict('gone'),
+    ...verdict('package'),
+    ...(children === null ? {} : { children_count: children }),
+    ...(isPresent(row.parent) ? { parent: (row.parent as string).trim() } : {}),
     ...parseSeatCapability(row),
   };
 }
@@ -673,7 +700,7 @@ export async function fetchLetibotRooms(
  */
 export async function fetchLetibotRoomWho(
   deps: LetibotHeadDeps,
-  request: LetibotRoomsRequest,
+  request: LetibotRoomWhoRequest,
 ): Promise<LetibotRoomWhoResult> {
   const target = await resolveTarget(deps, request);
   if (!target.ok) {
@@ -682,7 +709,7 @@ export async function fetchLetibotRoomWho(
   const answer: LetibotHeadAnswer | null = await headCall(
     deps,
     target.apiKey,
-    `${target.baseURL}/rooms/who`,
+    `${target.baseURL}/rooms/who${seatFlag(request.all) ? '?all=1' : ''}`,
     { method: 'GET' },
   );
   if (answer === null) {
