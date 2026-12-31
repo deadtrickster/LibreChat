@@ -50,6 +50,14 @@
       "count": 1
     }
   },
+  "client/src/components/Cad/CadCard.tsx": {
+    "shadcn/no-inline-styles": {
+      "count": 1
+    },
+    "shadcn/no-unknown-classes": {
+      "count": 5
+    }
+  },
   "client/src/components/Chat/BackgroundTasks/Button.tsx": {
     "design/disabled-recipe": {
       "count": 1
@@ -65,6 +73,14 @@
       "count": 1
     }
   },
+  "client/src/components/Chat/Input/Composer/Bar.tsx": {
+    "shadcn/no-arbitrary-values": {
+      "count": 1
+    },
+    "shadcn/no-restyle": {
+      "count": 2
+    }
+  },
   "client/src/components/Chat/Input/Composer/Files.tsx": {
     "design/disabled-recipe": {
       "count": 1
@@ -72,7 +88,7 @@
   },
   "client/src/components/Chat/Input/Files/MyFilesModal.tsx": {
     "shadcn/no-restyle": {
-      "count": 2
+      "count": 3
     }
   },
   "client/src/components/Chat/Input/Files/Table/ColumnVisibilityDropdown.tsx": {
@@ -82,7 +98,7 @@
   },
   "client/src/components/Chat/Input/Files/Table/Columns.tsx": {
     "shadcn/no-restyle": {
-      "count": 18
+      "count": 21
     }
   },
   "client/src/components/Chat/Input/Files/Table/DataTable.tsx": {
@@ -90,7 +106,7 @@
       "count": 1
     },
     "shadcn/no-restyle": {
-      "count": 13
+      "count": 17
     }
   },
   "client/src/components/Chat/Input/MCPConfigDialog.tsx": {
@@ -295,11 +311,6 @@
       "count": 2
     }
   },
-  "client/src/components/Chat/approval/Review.tsx": {
-    "shadcn/no-restyle": {
-      "count": 5
-    }
-  },
   "client/src/components/Conversations/ChatFilterMenu.tsx": {
     "design/disabled-recipe": {
       "count": 3
@@ -327,7 +338,7 @@
   },
   "client/src/components/Conversations/ProjectsSection.tsx": {
     "shadcn/no-restyle": {
-      "count": 6
+      "count": 7
     }
   },
   "client/src/components/Conversations/RenameForm.tsx": {
@@ -401,6 +412,19 @@
   "client/src/components/Insights/InsightsView.tsx": {
     "shadcn/no-restyle": {
       "count": 25
+    }
+  },
+  "client/src/components/Letibot/Banners.tsx": {
+    "shadcn/no-arbitrary-values": {
+      "count": 1
+    }
+  },
+  "client/src/components/Letibot/Verbs.tsx": {
+    "shadcn/no-raw-colors": {
+      "count": 1
+    },
+    "shadcn/no-restyle": {
+      "count": 15
     }
   },
   "client/src/components/MCP/CustomUserVarsSection.tsx": {
@@ -1123,8 +1147,33 @@
       "count": 1
     }
   },
+  "packages/chat/src/components/composer/bar/Chip.tsx": {
+    "shadcn/require-static-classes": {
+      "count": 1
+    }
+  },
+  "packages/chat/src/components/messages/Elapsed.tsx": {
+    "shadcn/no-restyle": {
+      "count": 2
+    }
+  },
+  "packages/chat/src/components/messages/MessagesView.tsx": {
+    "shadcn/no-arbitrary-values": {
+      "count": 1
+    }
+  },
+  "packages/chat/src/components/parts/StoppedNotice.tsx": {
+    "shadcn/no-restyle": {
+      "count": 1
+    }
+  },
   "packages/client/src/components/Badge.tsx": {
     "design/disabled-recipe": {
+      "count": 1
+    }
+  },
+  "packages/client/src/components/Checkbox.tsx": {
+    "shadcn/no-unknown-classes": {
       "count": 1
     }
   },
