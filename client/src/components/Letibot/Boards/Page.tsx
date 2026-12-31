@@ -214,7 +214,9 @@ export default function BoardsPage() {
           {localize(live ? 'com_ui_letibot_boards_live' : 'com_ui_letibot_board_not_live')}
         </span>
       </header>
-      <div className="min-h-0 flex-1 overflow-y-auto px-3 pb-8 md:px-6">
+      {/* The pane scrolls only when a tab's rows pass the fold; without a stable gutter the
+          centred card moves by half the scrollbar band when a tab changes the height. */}
+      <div className="scrollbar-gutter-stable min-h-0 flex-1 overflow-y-auto px-3 pb-8 md:px-6">
         <div className="mx-auto flex w-full max-w-3xl flex-col gap-3">
           {seatsQuery.isLoading && <Skeleton className="h-24 w-full rounded-xl" />}
           {refusal != null && (
