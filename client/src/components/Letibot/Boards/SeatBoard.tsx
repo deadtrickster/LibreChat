@@ -366,13 +366,24 @@ export default function SeatBoard({
   const open = useLetibotSeatTodosQuery(endpoint, seatId);
   const all = useLetibotSeatTodosQuery(endpoint, seatId, { all: true, enabled: chosen === 'done' });
   const doneKnown = all.isSuccess;
-  const rows = useMemo(
-    () => (doneKnown ? (all.data?.rows ?? []) : (open.data?.rows ?? [])),
-    [doneKnown, all.data, open.data],
-  );
-  const counts = useMemo(() => boardCounts(rows, now), [rows, now]);
   /* Open by default: questions read first in it, and an answered row stays in view. */
   const filter = chosen ?? 'open';
+  /* A read that is switched off answers to no invalidation, so every view draws from the read that
+   * is live for it. The finished-rows read is only on inside Done: outside it, it holds the count
+   * of finished rows and never the rows on screen. */
+  const rows = useMemo(() => {
+    if (filter === 'done' && all.data != null) {
+      return all.data.rows;
+    }
+    return open.data?.rows ?? [];
+  }, [filter, all.data, open.data]);
+  const counts = useMemo(() => {
+    const counted = boardCounts(rows, now);
+    if (all.data != null) {
+      counted.done = all.data.rows.filter(rowIsDone).length;
+    }
+    return counted;
+  }, [rows, all.data, now]);
   const shown = useMemo(() => visibleRows(rows, filter, query, now), [rows, filter, query, now]);
   const wantSessions = rows.some((row) => row.needs.some((need) => need.kind === 'child'));
 
@@ -388,8 +399,16 @@ export default function SeatBoard({
     return () => clearTimeout(timer);
   }, [flash, filter]);
 
+  /* A row wait can name a finished row: the finished-rows read holds it once it has been taken. */
+  const onBoard = (content: string): boolean =>
+    rows.some((row) => row.content.trim() === content.trim()) ||
+    (all.data?.rows ?? []).some((row) => row.content.trim() === content.trim());
+
   const jumpRow = (content: string) => {
-    const target = rows.find((row) => row.content.trim() === content.trim());
+    const wanted = content.trim();
+    const target =
+      rows.find((row) => row.content.trim() === wanted) ??
+      (all.data?.rows ?? []).find((row) => row.content.trim() === wanted);
     if (target == null) {
       return;
     }
@@ -405,9 +424,7 @@ export default function SeatBoard({
   const links: BoardLinks = {
     ...seatLinks,
     reachable: (target) =>
-      target.type === 'row'
-        ? rows.some((row) => row.content.trim() === target.content.trim())
-        : seatLinks.reachable(target),
+      target.type === 'row' ? onBoard(target.content) : seatLinks.reachable(target),
   };
   const refusal = open.isError ? seatRefusal(open.error) : null;
   const updated = open.data?.updated_ms ?? null;

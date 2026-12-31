@@ -12,6 +12,7 @@ import { apiAs, MOCK_URL, PASSWORD, USERS } from './helpers';
 const SEAT = 'box1/cc-1f2e3d4c-5b6a-4978-8695-a4b3c2d1e0f9';
 const ROW = 'Router branch router-rebalance has no remote';
 const DONE_ROW = 'Ship the router rebalance';
+const TICK_ROW = 'Write the router release notes';
 const QUESTION = 'Create a private GitHub repo for the router branches?';
 const ANSWER = 'letibot already pushed';
 const REPLY = `Answered: the operator wrote: "${ANSWER}"`;
@@ -39,6 +40,7 @@ const SEED = {
   boards: {
     [SEAT]: [
       row(DONE_ROW, 'completed', 'model'),
+      row(TICK_ROW, 'pending', 'operator'),
       row(ROW, 'pending', 'model', [
         { kind: 'operator', question: QUESTION, options: ['yes, private', 'no, keep local'] },
       ]),
@@ -158,6 +160,14 @@ for (const viewport of VIEWPORTS) {
         await expect(rowAt(page, ROW)).toBeVisible();
         await expect(rowAt(page, ROW)).toHaveAttribute('data-for-you', 'false');
         await expect(rowAt(page, ROW).getByTestId('letibot-seat-todo-answered')).toHaveText(REPLY);
+
+        /* A row finished from here is finished in the finished-rows read too: entering Done again
+         * reads the board as it is now, not as it was when Done was last open. */
+        await rowAt(page, TICK_ROW).getByTestId('letibot-seat-todo-check').click();
+        await expect(rowAt(page, TICK_ROW)).toHaveCount(0);
+        await filter(page, 'done').click();
+        await expect(rowAt(page, TICK_ROW)).toBeVisible();
+        await expect(filter(page, 'done')).toHaveText(/Done\s*2/);
 
         /* And a reload reads the same board the store holds. */
         await page.reload();
