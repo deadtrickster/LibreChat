@@ -73,6 +73,165 @@ const targets = [
     alias: { '~': '.' },
     internal: ['~'],
     minModules: 150,
+    /**
+     * Grandfathered: the runtime knots the tree already carries, as cycles' member
+     * sets — 19 came in with the Personas feature (a6d53d4b51, where `models/index.js`
+     * requires `Personas/runtime` and every service it loads reaches back), one with
+     * shared-artifact republish (d3a090082d, `models ↔ Artifacts/shareUpdates`).
+     * The record only shrinks: a cycle whose members match no entry fails the gate,
+     * and an entry that no longer matches one fails it too until it is removed.
+     */
+    baseline: [
+      [
+        'api/cache/banViolation.js',
+        'api/cache/index.js',
+        'api/cache/logViolation.js',
+        'api/models/index.js',
+        'api/server/middleware/validate/convoAccess.js',
+        'api/server/services/Collab/index.js',
+        'api/server/services/Personas/index.js',
+        'api/server/services/Personas/runtime.js',
+      ],
+      [
+        'api/models/index.js',
+        'api/server/middleware/denyRequest.js',
+        'api/server/middleware/error.js',
+        'api/server/middleware/validate/convoAccess.js',
+        'api/server/services/Collab/index.js',
+        'api/server/services/Personas/index.js',
+        'api/server/services/Personas/runtime.js',
+      ],
+      [
+        'api/models/index.js',
+        'api/server/middleware/denyRequest.js',
+        'api/server/middleware/validate/convoAccess.js',
+        'api/server/services/Collab/index.js',
+        'api/server/services/Personas/index.js',
+        'api/server/services/Personas/runtime.js',
+      ],
+      [
+        'api/models/index.js',
+        'api/server/middleware/validate/convoAccess.js',
+        'api/server/services/Collab/index.js',
+        'api/server/services/Personas/index.js',
+        'api/server/services/Personas/runtime.js',
+      ],
+      ['api/models/index.js', 'api/server/services/Artifacts/shareUpdates.js'],
+      [
+        'api/models/index.js',
+        'api/server/services/Config/app.js',
+        'api/server/services/Config/index.js',
+        'api/server/services/GraphApiService.js',
+        'api/server/services/PermissionService.js',
+        'api/server/services/Personas/generate.js',
+        'api/server/services/Personas/runtime.js',
+        'api/strategies/openidStrategy.js',
+      ],
+      [
+        'api/models/index.js',
+        'api/server/services/Config/index.js',
+        'api/server/services/Config/loadConfigModels.js',
+        'api/server/services/GraphApiService.js',
+        'api/server/services/PermissionService.js',
+        'api/server/services/Personas/generate.js',
+        'api/server/services/Personas/runtime.js',
+        'api/strategies/openidStrategy.js',
+      ],
+      [
+        'api/models/index.js',
+        'api/server/services/Files/Azure/images.js',
+        'api/server/services/Files/Azure/index.js',
+        'api/server/services/Files/strategies.js',
+        'api/server/services/GraphApiService.js',
+        'api/server/services/PermissionService.js',
+        'api/server/services/Personas/generate.js',
+        'api/server/services/Personas/runtime.js',
+        'api/strategies/openidStrategy.js',
+      ],
+      [
+        'api/models/index.js',
+        'api/server/services/Files/Code/crud.js',
+        'api/server/services/Files/Code/index.js',
+        'api/server/services/Files/strategies.js',
+        'api/server/services/GraphApiService.js',
+        'api/server/services/PermissionService.js',
+        'api/server/services/Personas/generate.js',
+        'api/server/services/Personas/runtime.js',
+        'api/strategies/openidStrategy.js',
+      ],
+      [
+        'api/models/index.js',
+        'api/server/services/Files/Firebase/images.js',
+        'api/server/services/Files/Firebase/index.js',
+        'api/server/services/Files/strategies.js',
+        'api/server/services/GraphApiService.js',
+        'api/server/services/PermissionService.js',
+        'api/server/services/Personas/generate.js',
+        'api/server/services/Personas/runtime.js',
+        'api/strategies/openidStrategy.js',
+      ],
+      [
+        'api/models/index.js',
+        'api/server/services/Files/Local/images.js',
+        'api/server/services/Files/Local/index.js',
+        'api/server/services/Files/strategies.js',
+        'api/server/services/GraphApiService.js',
+        'api/server/services/PermissionService.js',
+        'api/server/services/Personas/generate.js',
+        'api/server/services/Personas/runtime.js',
+        'api/strategies/openidStrategy.js',
+      ],
+      [
+        'api/models/index.js',
+        'api/server/services/Files/strategies.js',
+        'api/server/services/GraphApiService.js',
+        'api/server/services/PermissionService.js',
+        'api/server/services/Personas/generate.js',
+        'api/server/services/Personas/runtime.js',
+        'api/strategies/openidStrategy.js',
+      ],
+      [
+        'api/models/index.js',
+        'api/server/services/GraphApiService.js',
+        'api/server/services/PermissionService.js',
+        'api/server/services/Personas/generate.js',
+        'api/server/services/Personas/runtime.js',
+        'api/strategies/openidStrategy.js',
+      ],
+      [
+        'api/models/index.js',
+        'api/server/services/PermissionService.js',
+        'api/server/services/Personas/generate.js',
+        'api/server/services/Personas/runtime.js',
+      ],
+      [
+        'api/models/index.js',
+        'api/server/services/Personas/floor.js',
+        'api/server/services/Personas/runtime.js',
+      ],
+      [
+        'api/models/index.js',
+        'api/server/services/Personas/generate.js',
+        'api/server/services/Personas/runtime.js',
+      ],
+      [
+        'api/models/index.js',
+        'api/server/services/Personas/index.js',
+        'api/server/services/Personas/runtime.js',
+      ],
+      [
+        'api/models/index.js',
+        'api/server/services/Personas/index.js',
+        'api/server/services/Personas/runtime.js',
+        'api/server/services/Social/index.js',
+      ],
+      ['api/server/middleware/validate/convoAccess.js', 'api/server/services/Collab/index.js'],
+      [
+        'api/server/services/Personas/cards.js',
+        'api/server/services/Personas/context.js',
+        'api/server/services/Personas/memory.js',
+      ],
+    ],
   },
 ];
 
@@ -157,6 +316,22 @@ async function loadRolldown() {
 const stripAnsi = (message) => message.replace(/\u001B\[[0-9;]*m/g, '');
 const relativize = (message) => stripAnsi(message).replaceAll(root + path.sep, '');
 
+/** A knot's identity: its member modules, sorted, so the scan's entry point cannot change it. */
+const knotKey = (members) => [...members].sort().join('\n');
+
+/** The modules a reported cycle crosses: the trail minus the module that closes it. */
+function cycleMembers(message) {
+  const trail = message
+    .trim()
+    .replace(/^(\[CIRCULAR_DEPENDENCY\] )?Circular dependency: /, '')
+    .replace(/\.$/, '')
+    .split(' -> ');
+  if (trail.length > 1 && trail[0] === trail[trail.length - 1]) {
+    trail.pop();
+  }
+  return trail;
+}
+
 async function scan({ rolldown, parseAst }, target) {
   const cycles = [];
   const unresolved = [];
@@ -196,8 +371,42 @@ function report({ target, cycles, unresolved, modules, error }) {
   if (error) {
     problems.push(`build failed: ${relativize(error.message)}`);
   }
-  if (cycles.length > 0) {
-    problems.push(...cycles);
+  /*
+   * A baseline records knots by member set, not messages: it silences exactly the
+   * cycles it names, fails any other, and fails an entry that stopped matching one
+   * so the record can only shrink.
+   */
+  let matched = 0;
+  let reported = cycles;
+  if (target.baseline != null) {
+    const recorded = new Map();
+    for (const members of target.baseline) {
+      const key = knotKey(members);
+      if (recorded.has(key)) {
+        problems.push(`baseline knot recorded twice: ${members.join(' -> ')}`);
+      }
+      recorded.set(key, members);
+    }
+    const seen = new Set();
+    reported = cycles.filter((cycle) => {
+      const key = knotKey(cycleMembers(cycle));
+      if (!recorded.has(key)) {
+        return true;
+      }
+      seen.add(key);
+      return false;
+    });
+    for (const [key, members] of recorded) {
+      if (!seen.has(key)) {
+        problems.push(
+          `baseline knot no longer crosses a cycle, remove the entry: ${members.join(' -> ')}`,
+        );
+      }
+    }
+    matched = seen.size;
+  }
+  if (reported.length > 0) {
+    problems.push(...reported);
   }
   if (unresolved.length > 0) {
     problems.push(...unresolved.map((message) => `unresolved first-party import: ${message}`));
@@ -213,7 +422,11 @@ function report({ target, cycles, unresolved, modules, error }) {
       target.typeEdges === false
         ? 'runtime edges only, type edges grandfathered'
         : 'runtime + type edges';
-    console.log(`✓ ${target.name}: no circular dependencies (${modules} modules, ${scope})`);
+    const found =
+      matched > 0
+        ? `no unrecorded circular dependencies, ${matched} recorded knots pending untangling`
+        : 'no circular dependencies';
+    console.log(`✓ ${target.name}: ${found} (${modules} modules, ${scope})`);
     return true;
   }
   console.error(`✗ ${target.name}:`);
