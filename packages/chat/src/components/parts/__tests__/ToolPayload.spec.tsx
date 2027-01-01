@@ -11,14 +11,14 @@ import {
 } from '../../../react/parts/disclosure';
 import { ToolPayloadLoaderContext } from '../../../react/parts/payload';
 import ToolPayload, { COLLAPSED_ARG_LINES, argsText, formatPayloadBytes } from '../ToolPayload';
-import type { ToolPayloadLoader } from '../../../react/parts/payload';
+import type { ToolPayloadFull, ToolPayloadLoader } from '../../../react/parts/payload';
 import type { ToolPayloadProps } from '../ToolPayload';
 
 const mockCopy = jest.fn<boolean, [text: string, options?: { format?: string }]>();
 jest.mock(
   'copy-to-clipboard',
   () =>
-    (...args: unknown[]) =>
+    (...args: [text: string, options?: { format?: string }]) =>
       mockCopy(...args),
 );
 
@@ -131,7 +131,7 @@ describe('ToolPayload', () => {
 
   it('offers Load full with the whole’s size, reads nothing until pressed, and the answer replaces both halves', async () => {
     const loader = jest
-      .fn<ToolPayloadLoader>()
+      .fn<ReturnType<ToolPayloadLoader>, Parameters<ToolPayloadLoader>>()
       .mockResolvedValue({ args: { path: 'big.txt' }, output: WHOLE_OUTPUT, full: true });
     renderPanel(<ToolPayload {...preview()} />, loader);
 
@@ -160,7 +160,7 @@ describe('ToolPayload', () => {
 
   it('says so under what it kept when the store no longer holds the whole output', async () => {
     const loader = jest
-      .fn<ToolPayloadLoader>()
+      .fn<ReturnType<ToolPayloadLoader>, Parameters<ToolPayloadLoader>>()
       .mockResolvedValue({ args: { path: 'notes.txt' }, output: PREVIEW_OUTPUT, full: false });
     renderPanel(<ToolPayload {...preview()} />, loader);
     fireEvent.click(screen.getByTestId('tool-payload-load-full'));
@@ -172,7 +172,7 @@ describe('ToolPayload', () => {
 
   it('shows the refusal the loader gave under the control, and the preview stays', async () => {
     const loader = jest
-      .fn<ToolPayloadLoader>()
+      .fn<ReturnType<ToolPayloadLoader>, Parameters<ToolPayloadLoader>>()
       .mockRejectedValue(new Error('session `notes@staging` holds no tool call `call_read_1`'));
     renderPanel(<ToolPayload {...preview()} />, loader);
     fireEvent.click(screen.getByTestId('tool-payload-load-full'));
@@ -185,7 +185,9 @@ describe('ToolPayload', () => {
   });
 
   it('falls back to the host’s own sentence when the loader refuses without words', async () => {
-    const loader = jest.fn<ToolPayloadLoader>().mockRejectedValue(new Error(''));
+    const loader = jest
+      .fn<ReturnType<ToolPayloadLoader>, Parameters<ToolPayloadLoader>>()
+      .mockRejectedValue(new Error(''));
     renderPanel(<ToolPayload {...preview()} />, loader);
     fireEvent.click(screen.getByTestId('tool-payload-load-full'));
     expect(await screen.findByTestId('tool-payload-refusal')).toHaveTextContent(
@@ -194,10 +196,10 @@ describe('ToolPayload', () => {
   });
 
   it('says Loading while the loader is out, and the control comes back after it answers', async () => {
-    let settle: (value: { output: string }) => void = () => undefined;
-    const loader = jest.fn<ToolPayloadLoader>(
+    let settle: (value: ToolPayloadFull) => void = () => undefined;
+    const loader = jest.fn<ReturnType<ToolPayloadLoader>, Parameters<ToolPayloadLoader>>(
       () =>
-        new Promise((done) => {
+        new Promise<ToolPayloadFull>((done) => {
           settle = done;
         }),
     );
