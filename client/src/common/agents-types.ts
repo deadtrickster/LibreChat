@@ -16,7 +16,9 @@ import type {
 import type { OptionWithIcon, ExtendedFile } from './types';
 
 export type TAgentOption = OptionWithIcon &
-  Agent & {
+  Omit<Agent, 'provider'> & {
+    /** The builder's slot holds a labelled provider option; a plain `Agent` carries the name. */
+    provider: AgentProvider | OptionWithIcon;
     knowledge_files?: Array<[string, ExtendedFile]>;
     context_files?: Array<[string, ExtendedFile]>;
     code_files?: Array<[string, ExtendedFile]>;

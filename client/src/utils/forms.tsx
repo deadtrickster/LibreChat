@@ -61,7 +61,8 @@ export const processAgentOption = ({
   agent: _agent,
   fileMap,
 }: {
-  agent?: Agent;
+  /** A stored agent, or the option the builder already made from one. */
+  agent?: Agent | TAgentOption;
   fileMap?: Record<string, TFile | undefined>;
 }): TAgentOption => {
   const isGlobal = _agent?.isPublic ?? false;

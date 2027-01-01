@@ -7,13 +7,13 @@ import type {
   ToolApprovalGrantBinding,
 } from './tools';
 import type { TPromptGroupSource, NativePromptSelection, LangfusePromptSelection } from '../types';
-import type { TAttachment, TPlugin, AgentProvider, MemoryScope, SkillsScope } from 'src/schemas';
+import type { TAttachment, TPlugin, AgentProvider, MemoryScope, SkillsScope } from '../schemas';
 import type { TTokenUsageEvent, TContextUsageEvent, TPendingSteer } from './runs';
 import type { StatefulCodeEnvironment } from '../stateful-code';
 import type { SummaryContentPart } from './content';
 import type { TFile } from './files';
 import { StepTypes, ContentTypes, ToolCallTypes } from './runs';
-import { ArtifactModes } from 'src/artifacts';
+import { ArtifactModes } from '../artifacts';
 import { EToolResources } from './tools';
 export {
   STATEFUL_CODE_ENVIRONMENTS,
@@ -1194,7 +1194,12 @@ export type Agent = {
   repositoryInstructions?: 'prefer' | 'defer' | 'off';
   /** Non-secret Git authorship injected into this agent's sandboxed commands. */
   git_identity?: AgentGitIdentity | null;
-  artifacts?: ArtifactModes;
+  /**
+   * The artifact mode's name. `ArtifactModes` are the three the prompts know; the value arrives
+   * from a model spec or the person's selection, both of which can hold any string, including the
+   * empty string the composer sends to switch artifacts off.
+   */
+  artifacts?: ArtifactModes | string;
   recursion_limit?: number;
   isPublic?: boolean;
   /**

@@ -62,7 +62,8 @@ export default function Counter() {
  */
 export function generateArtifactsPrompt(params: {
   endpoint: EModelEndpoint | string;
-  artifacts: ArtifactModes;
+  /** Any mode name: anything but the two below gets the default prompt. */
+  artifacts: ArtifactModes | string;
 }): string | null {
   const { endpoint, artifacts } = params;
 

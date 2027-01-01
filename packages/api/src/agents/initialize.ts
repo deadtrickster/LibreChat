@@ -2695,7 +2695,7 @@ export async function initializeAgent(
   if (typeof agent.artifacts === 'string' && agent.artifacts !== '') {
     const artifactsPromptResult = generateArtifactsPrompt({
       endpoint: agent.provider,
-      artifacts: agent.artifacts as never,
+      artifacts: agent.artifacts,
     });
     appendAdditionalInstructions(agent, artifactsPromptResult);
   }

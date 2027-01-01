@@ -164,8 +164,10 @@ function AgentSelect({
       };
 
       Object.entries(fullAgent).forEach(([name, value]) => {
+        /* Where a branch names the key, the value is read through it: `value` is the union of every
+         * field's type, and those fields are not interchangeable. */
         if (name === 'model_parameters') {
-          formValues[name] = value;
+          formValues[name] = fullAgent[name];
           return;
         }
 
@@ -198,17 +200,17 @@ function AgentSelect({
         }
 
         if (name === 'edges' && Array.isArray(value)) {
-          formValues[name] = value;
+          formValues[name] = fullAgent[name];
           return;
         }
 
         if (name === 'subagents' && typeof value === 'object' && value !== null) {
-          formValues[name] = value;
+          formValues[name] = fullAgent[name];
           return;
         }
 
         if (name === 'tool_options' && typeof value === 'object' && value !== null) {
-          formValues[name] = value;
+          formValues[name] = fullAgent[name];
           return;
         }
 

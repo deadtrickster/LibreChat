@@ -378,7 +378,8 @@ export function cloneSubagentToolSurface(
   return { toolRegistry, toolDefinitions };
 }
 
-const customProviders = new Set([
+/** Provider names that need the OpenAI `usage` workaround. Queried by any provider name. */
+const customProviders = new Set<string>([
   Providers.XAI,
   Providers.DEEPSEEK,
   Providers.MOONSHOT,
@@ -2901,7 +2902,11 @@ export async function createRun({
       useLegacyContent: agent.useLegacyContent ?? false,
       discoveredTools:
         !isSubagent && discoveredTools.size > 0 ? Array.from(discoveredTools) : undefined,
-      summarizationEnabled: summarizationRuns(agent.endpoint, summarization.enabled, summarizationViable),
+      summarizationEnabled: summarizationRuns(
+        agent.endpoint,
+        summarization.enabled,
+        summarizationViable,
+      ),
       summarizationConfig: summarization.config,
       ...(!isSubagent && compactionSemanticIndex != null ? { compactionSemanticIndex } : {}),
       initialSummary: isSubagent ? undefined : initialSummary,
