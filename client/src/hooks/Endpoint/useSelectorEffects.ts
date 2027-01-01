@@ -1,10 +1,10 @@
 import React, { useEffect } from 'react';
 import { isAgentsEndpoint, isAssistantsEndpoint } from 'librechat-data-provider';
-import type * as t from 'librechat-data-provider';
 import type { SelectedValues } from '~/common';
 
 export type SelectorConversation = {
-  endpoint?: t.EModelEndpoint | null;
+  /** The conversation's endpoint name, which the config may extend beyond the built-ins. */
+  endpoint?: string | null;
   model?: string | null;
   spec?: string | null;
   agent_id?: string | null;

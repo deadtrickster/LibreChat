@@ -7,12 +7,7 @@ import {
   isAssistantsEndpoint,
   getDefaultParamsEndpoint,
 } from 'librechat-data-provider';
-import type {
-  TEndpointsConfig,
-  TModelsConfig,
-  EModelEndpoint,
-  TConversation,
-} from 'librechat-data-provider';
+import type { TEndpointsConfig, TModelsConfig, TConversation } from 'librechat-data-provider';
 import type { AddedChatContract } from '~/hooks/Chat/contract';
 import type { NewConversationParams } from '~/common';
 import { buildDefaultConvo, getDefaultEndpoint } from '~/utils';
@@ -74,7 +69,7 @@ export default function useAddedResponse(): AddedChatContract {
       newConversation = buildDefaultConvo({
         conversation: newConversation,
         lastConversationSetup: preset as TConversation,
-        endpoint: defaultEndpoint ?? ('' as EModelEndpoint),
+        endpoint: defaultEndpoint ?? '',
         models,
         defaultParamsEndpoint,
       });

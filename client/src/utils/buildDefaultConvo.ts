@@ -1,6 +1,5 @@
 import {
   parseConvo,
-  EModelEndpoint,
   isAgentsEndpoint,
   isEphemeralAgentId,
   isAssistantsEndpoint,
@@ -18,7 +17,8 @@ const buildDefaultConvo = ({
 }: {
   models?: string[];
   conversation: TConversation;
-  endpoint?: EModelEndpoint | null;
+  /** An endpoint name: one of the built-ins, or one the config declares. */
+  endpoint?: string | null;
   lastConversationSetup: Partial<TConversation | TPreset> | null;
   defaultParamsEndpoint?: string | null;
 }): TConversation => {
@@ -44,7 +44,7 @@ const buildDefaultConvo = ({
   const possibleModels = model ? [model] : models;
 
   const convo = parseConvo({
-    endpoint: endpoint as EndpointSchemaKey,
+    endpoint,
     endpointType: endpointType as EndpointSchemaKey,
     conversation: presetMatches
       ? lastConversationSetup

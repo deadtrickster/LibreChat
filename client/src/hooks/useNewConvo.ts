@@ -80,7 +80,7 @@ export function clearInheritedAgentWorkspace(
 
 function restoreRememberedTarget(
   conversation: TConversation,
-  endpoint: EModelEndpoint,
+  endpoint: string,
   index: number,
 ): TConversation {
   if (

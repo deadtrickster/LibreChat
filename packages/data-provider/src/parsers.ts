@@ -172,13 +172,14 @@ export const parseConvo = ({
   possibleValues,
   defaultParamsEndpoint,
 }: {
-  endpoint: EndpointSchemaKey;
+  /** An endpoint *name*. One the map has no schema for falls through to `endpointType`. */
+  endpoint: EModelEndpoint | string;
   endpointType?: EndpointSchemaKey | null;
   conversation: Partial<s.TConversation | s.TPreset> | null;
   possibleValues?: TPossibleValues;
   defaultParamsEndpoint?: string | null;
 }) => {
-  const primarySchema = endpointSchemas[endpoint] as EndpointSchema | undefined;
+  const primarySchema = isEndpointSchemaLookupKey(endpoint) ? endpointSchemas[endpoint] : undefined;
 
   if (!primarySchema && !endpointType) {
     throw new Error(`Unknown endpoint: ${endpoint}`);

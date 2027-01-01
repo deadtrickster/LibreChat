@@ -1215,7 +1215,13 @@ export type TSubagentThreadLineage = z.infer<typeof subagentThreadLineageSchema>
 
 export const tConversationSchema = z.object({
   conversationId: z.string().nullable(),
-  endpoint: eModelEndpointSchema.nullable(),
+  /**
+   * An endpoint *name*: the nine built-ins plus any custom endpoint the config declares
+   * (`letibot`, a paired `head-api`, a preset's own provider). `tPresetSchema` and
+   * `tConvoUpdateSchema` already accept one, so a saved chat could carry a name this field
+   * could not hold.
+   */
+  endpoint: extendedModelEndpointSchema.nullable(),
   endpointType: eModelEndpointSchema.nullable().optional(),
   isArchived: z.boolean().optional(),
   /** When the chat was archived; absent on chats archived before this was recorded. */

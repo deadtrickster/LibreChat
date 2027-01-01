@@ -58,7 +58,8 @@ export default function useSideNavLinks({
 }: {
   hidePanel?: () => void;
   keyProvided: boolean;
-  endpoint?: EModelEndpoint | null;
+  /** An endpoint name: one of the built-ins, or one the config declares. */
+  endpoint?: string | null;
   endpointType?: EModelEndpoint | null;
   interfaceConfig: Partial<TInterfaceConfig>;
   endpointsConfig: TEndpointsConfig;
