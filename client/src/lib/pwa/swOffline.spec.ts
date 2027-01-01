@@ -11,8 +11,8 @@ type OfflineInstaller = {
 
 /* Plain script on purpose: workbox `importScripts` loads it into the worker. */
 // eslint-disable-next-line @typescript-eslint/no-require-imports
-const { installOfflineHandlers, OFFLINE_CACHE } =
-  require('../../../sw/offline.js') as OfflineInstaller;
+const offlineScript = require('../../../sw/offline.js') as OfflineInstaller;
+const { installOfflineHandlers, OFFLINE_CACHE } = offlineScript;
 
 type Listener = (event: Record<string, unknown>) => void;
 
