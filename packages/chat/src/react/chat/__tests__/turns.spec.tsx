@@ -15,7 +15,7 @@ import {
 import type { Agent, TMessage, TSubmission, TConversation } from 'librechat-data-provider';
 import type { ChatTurnsParams, TurnServices } from '../host';
 import type { ExtendedFile } from '../../../core';
-import type { TurnRefusalCode } from '../../../core/turns/types';
+import type { TOptions, TurnRefusalCode } from '../../../core/turns/types';
 import {
   getReasoningStateKey,
   pendingQuotesByConvoId,
@@ -256,7 +256,7 @@ describe('useTurns', () => {
     expect(chat.written).toHaveLength(0);
   });
 
-  it.each<[TurnRefusalCode, Parameters<typeof setup>[0], Parameters<typeof setup>[1]]>([
+  it.each<[TurnRefusalCode, Parameters<typeof setup>[0], TOptions | undefined]>([
     ['busy', { isSubmitting: true }, undefined],
     [
       'uploading',
@@ -267,11 +267,7 @@ describe('useTurns', () => {
       },
       undefined,
     ],
-    [
-      'not_ready',
-      { services: createTurnServices({ canSubmit: () => false }) },
-      undefined,
-    ],
+    ['not_ready', { services: createTurnServices({ canSubmit: () => false }) }, undefined],
     [
       'code_workspace',
       {
