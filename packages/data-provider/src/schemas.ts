@@ -1124,6 +1124,13 @@ export type WorkspaceChange = {
   path: string;
 };
 
+/**
+ * The provenance every attachment carries, plus the payload of the tool that made it.
+ *
+ * `type` names that tool. A *file* attachment is the exception: its `type` is the file's mime, so
+ * the file arms of `TAttachment` carry this without `type` rather than intersect a second meaning
+ * onto the mime `TFile` already has.
+ */
 export type TAttachmentMetadata = {
   type?: Tools;
   messageId: string;
@@ -1139,11 +1146,18 @@ export type TAttachmentMetadata = {
   [Tools.file_search]?: SearchResultData;
 };
 
+/** Attachment provenance for a file: the same keys, with `type` left to the file's mime. */
+export type TFileAttachmentMetadata = Omit<TAttachmentMetadata, 'type'>;
+
 export type TAttachment =
-  | (TFile & TAttachmentMetadata)
+  /** A file the run produced or the person sent: `type` is its mime. */
+  | (TFile & TFileAttachmentMetadata)
+  /** An attachment's file, still expiring: the same mime in `type`, not yet required of it. */
   | (Pick<TFile, 'filename' | 'filepath' | 'conversationId'> & {
       expiresAt: number;
-    } & TAttachmentMetadata)
+      type?: string;
+    } & TFileAttachmentMetadata)
+  /** A tool's own payload, named by `type`, carried on the conversation rather than as bytes. */
   | (Partial<Pick<TFile, 'filename' | 'filepath'>> &
       Pick<TFile, 'conversationId'> &
       TAttachmentMetadata);

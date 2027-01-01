@@ -44,5 +44,5 @@ export function letibotMediaAttachment(
     toolCallId: context.callId ?? '',
     ...(item.width != null ? { width: item.width } : {}),
     ...(item.height != null ? { height: item.height } : {}),
-  } as TAttachment;
+  };
 }
