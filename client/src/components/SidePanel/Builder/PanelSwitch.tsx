@@ -16,8 +16,9 @@ export default function PanelSwitch() {
   const { conversation, index } = useChatContext();
   const [activePanel, setActivePanel] = useState(Panel.builder);
   const [action, setAction] = useState<Action | undefined>(undefined);
+  /* A conversation holds `null` for "no assistant picked", which this state spells undefined. */
   const [currentAssistantId, setCurrentAssistantId] = useState<string | undefined>(
-    conversation?.assistant_id,
+    conversation?.assistant_id ?? undefined,
   );
 
   const { data: endpointsConfig = {} as TEndpointsConfig } = useGetEndpointsQuery();

@@ -728,8 +728,9 @@ export const getEntity = ({
   assistantMap,
 }: {
   endpoint: EModelEndpoint | string | null | undefined;
-  assistant_id: string | undefined;
-  agent_id: string | undefined;
+  /** A conversation holds `null` when no assistant is picked; the maps are keyed by id only. */
+  assistant_id: string | null | undefined;
+  agent_id: string | null | undefined;
   agentsMap: t.TAgentsMap | undefined;
   assistantMap: t.TAssistantsMap | undefined;
 }): {
