@@ -59,10 +59,16 @@ export const pendingProposalEditsByConvoId: Family<PendingProposalEdit[]> = atom
   (_conversationId: string) => atom<PendingProposalEdit[]>([]),
 );
 
-/** One line under the composer per pane: the next send or a change of text clears it. */
-export const turnRefusalFamily: Family<TurnRefusal | null> = atomFamily((_index: string | number) =>
-  atom<TurnRefusal | null>(null),
-);
+/**
+ * One line under the composer per pane: the next send or a change of text clears it. Keyed by the
+ * pane index, which is a number for the main chat and a string for a host's own panes: `Family`'s
+ * key parameter defaults to `string`, so a family read by index has to say otherwise.
+ */
+export const turnRefusalFamily: Family<
+  TurnRefusal | null,
+  PrimitiveAtom<TurnRefusal | null>,
+  string | number
+> = atomFamily((_index: string | number) => atom<TurnRefusal | null>(null));
 
 /** Release every staged reasoning selection except the `keep` keys. A selection
  * survives navigation by design, so members of conversations no longer on
