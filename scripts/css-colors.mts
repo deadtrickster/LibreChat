@@ -36,6 +36,19 @@ export const CSS_COLOR_ALLOWED_RULES: Record<string, AllowedRule[]> = {
   'client/src/style.css': [{ selector: 'select', property: 'background-image' }],
 };
 
+/**
+ * Grandfathered: files whose colour literals the record already accepts, by
+ * count — `client/src/tv/tv.css` 29 (the TV feature) and `client/src/style.css`
+ * 13, recorded 2027-01-01. A file over its count, or holding literals with no
+ * entry at all, fails the scan; so does a file that fell under its count, until
+ * the entry is lowered — the record can only shrink. The token migration is
+ * filed in ~/letibot-build/design/gap-followups.md.
+ */
+export const CSS_COLOR_BASELINE: Record<string, number> = {
+  'client/src/tv/tv.css': 29,
+  'client/src/style.css': 13,
+};
+
 const SKIPPED_DIRECTORIES = new Set(['node_modules', 'dist', 'locales']);
 
 const NAMED_COLORS =
@@ -278,9 +291,46 @@ function listCssFiles(directory: string): string[] {
   });
 }
 
-/** Every finding, as `path:line literal` lines; the token sources are read for everything but their custom properties. */
+/**
+ * The findings the record does not cover: every literal in a file with no entry,
+ * every file that went over its entry, and a line for each entry whose file fell
+ * under it — a shrunken count must be edited down in the same change, so the
+ * record can only shrink.
+ */
+function cssColorRecordProblems(findings: string[]): string[] {
+  const byFile = new Map<string, string[]>();
+  for (const finding of findings) {
+    const path = finding.slice(0, finding.indexOf(':'));
+    const rows = byFile.get(path) ?? [];
+    rows.push(finding);
+    byFile.set(path, rows);
+  }
+  const problems: string[] = [];
+  for (const [path, rows] of byFile) {
+    const allowed = CSS_COLOR_BASELINE[path];
+    if (allowed == null) {
+      problems.push(...rows);
+    } else if (rows.length > allowed) {
+      problems.push(
+        ...rows,
+        `${path}: ${rows.length} colour literals, the record allows ${allowed}`,
+      );
+    }
+  }
+  for (const [path, allowed] of Object.entries(CSS_COLOR_BASELINE)) {
+    const now = byFile.get(path)?.length ?? 0;
+    if (now < allowed) {
+      problems.push(
+        `${path}: the record allows ${allowed} colour literals but the file now holds ${now}; lower or remove the entry`,
+      );
+    }
+  }
+  return problems;
+}
+
+/** Findings outside the record, as `path:line literal` lines; the token sources are read for everything but their custom properties. */
 export function scanCssColors(root: string): string[] {
-  return CSS_ROOTS.flatMap((directory) => listCssFiles(join(root, directory)))
+  const findings = CSS_ROOTS.flatMap((directory) => listCssFiles(join(root, directory)))
     .map((path) => relative(root, path).split('\\').join('/'))
     .flatMap((path) =>
       findCssColorLiterals(
@@ -289,6 +339,7 @@ export function scanCssColors(root: string): string[] {
         CSS_COLOR_ALLOWED_FILES.includes(path),
       ).map(({ line, literal }) => `${path}:${line} ${literal}`),
     );
+  return cssColorRecordProblems(findings);
 }
 
 /** `node scripts/css-colors.mts`: prints each finding and exits 1 when there is one. */
