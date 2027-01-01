@@ -2,7 +2,7 @@
  * @jest-environment jsdom
  */
 import { render, screen } from '@testing-library/react';
-import { Constants } from 'librechat-data-provider';
+import { Constants, ContentTypes } from 'librechat-data-provider';
 import type { TMessage } from 'librechat-data-provider';
 import { initEnglish } from '../../../__fixtures__/i18n';
 import LetibotNoReply, { isSilentLetibotTurn } from '../LetibotNoReply';
@@ -12,6 +12,7 @@ beforeAll(initEnglish);
 /** A saved letibot turn whose reply was empty: the row exists, its parts do not. */
 const silent = {
   messageId: 'assistant-1',
+  parentMessageId: null,
   conversationId: 'convo-1',
   isCreatedByUser: false,
   endpoint: 'letibot',
@@ -36,7 +37,9 @@ describe('isSilentLetibotTurn', () => {
 
   it('leaves a turn with anything readable, or with a notice of its own, alone', () => {
     expect(isSilentLetibotTurn({ ...silent, text: 'Done.' }, false)).toBe(false);
-    expect(isSilentLetibotTurn({ ...silent, content: [{ type: 'text' }] }, false)).toBe(false);
+    expect(isSilentLetibotTurn({ ...silent, content: [{ type: ContentTypes.TEXT }] }, false)).toBe(
+      false,
+    );
     expect(isSilentLetibotTurn({ ...silent, unfinished: true }, false)).toBe(false);
     expect(
       isSilentLetibotTurn(
