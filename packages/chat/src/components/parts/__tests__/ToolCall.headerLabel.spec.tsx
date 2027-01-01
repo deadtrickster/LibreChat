@@ -8,6 +8,7 @@ import { createMessagePartsHost } from '../../../__fixtures__/partsHost';
 import { translate } from '../../../__fixtures__/toolCallLocale';
 import { MessagePartsHostProvider } from '../../../react/host';
 import ToolCall from '../ToolCall';
+import type { ToolCallProps } from '../ToolCall';
 
 jest.mock('@librechat/client', () => {
   const { translate: localize } = jest.requireActual(
@@ -21,13 +22,12 @@ jest.mock('@librechat/client', () => {
 
 /** The row's own words for a call are the collapsed header's text. A host that read them from a
  *  contract must not lose them to the shape of an argument string it does not author. */
-function ProgressStub({
-  finishedText,
-  inProgressText,
-}: {
+type ProgressStubProps = {
   finishedText?: string;
   inProgressText?: string;
-}) {
+};
+
+function ProgressStub({ finishedText, inProgressText }: ProgressStubProps) {
   return <div data-testid="progress-text">{finishedText || inProgressText}</div>;
 }
 
@@ -40,13 +40,14 @@ const chrome = {
   bindActionOAuth: jest.fn(),
   openUrl: jest.fn(),
   logError: jest.fn(),
-  renderProgress: (props) => <ProgressStub {...props} />,
+  renderProgress: (props: ProgressStubProps) => <ProgressStub {...props} />,
   renderInfo: () => <div data-testid="tool-call-info" />,
   renderIcon: () => null,
   renderAttachments: () => null,
 } as unknown as ToolCallChrome;
 
-function renderRow(props: Record<string, unknown>) {
+/** Every case names the arguments it reads; the rest of the row's required props are the defaults. */
+function renderRow(props: Pick<ToolCallProps, 'args'> & Partial<ToolCallProps>) {
   return render(
     <MessagePartsHostProvider
       host={createMessagePartsHost({
