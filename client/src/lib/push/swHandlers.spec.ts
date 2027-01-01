@@ -4,17 +4,19 @@
  * worker file is plain script (workbox `importScripts` loads it), so it is exercised here through
  * its exported installer against a stand-in scope.
  */
+/* These two specs are scripts, not modules, so their top-level names share one scope and the offline
+ * spec declares the same two. A test file may not export, so each names its own. */
 /** Installs the worker's `push` and `notificationclick` listeners on a scope (the worker's `self`). */
-type Installer = { installPushHandlers: (scope: unknown) => void };
+type PushInstaller = { installPushHandlers: (scope: unknown) => void };
 
 /* Plain script on purpose — workbox `importScripts` loads it into the worker — so it is not a
    typed module; the test loads it the way a script would. */
 // eslint-disable-next-line @typescript-eslint/no-require-imports
-const { installPushHandlers } = require('../../../sw/push.js') as Installer;
+const { installPushHandlers } = require('../../../sw/push.js') as PushInstaller;
 
 type Listeners = Record<string, (event: Record<string, unknown>) => void>;
 
-function fakeScope({
+function fakePushScope({
   clients = [] as Array<{ url: string; focused?: boolean; frameType?: string }>,
 } = {}) {
   const listeners: Listeners = {};
@@ -55,7 +57,7 @@ function pushEvent(payload: unknown) {
 
 describe('service worker push handler', () => {
   it('shows a notification with the tag, body and conversation url of the payload', async () => {
-    const { listeners, showNotification } = fakeScope();
+    const { listeners, showNotification } = fakePushScope();
 
     const event = pushEvent({
       kind: 'mention',
@@ -78,7 +80,7 @@ describe('service worker push handler', () => {
   });
 
   it('stays quiet while a focused window is already on that conversation', async () => {
-    const { listeners, showNotification } = fakeScope({
+    const { listeners, showNotification } = fakePushScope({
       clients: [{ url: 'http://localhost:3080/c/convo-1', focused: true }],
     });
 
@@ -95,7 +97,7 @@ describe('service worker push handler', () => {
   });
 
   it('still shows for another conversation while the app is focused somewhere else', async () => {
-    const { listeners, showNotification } = fakeScope({
+    const { listeners, showNotification } = fakePushScope({
       clients: [{ url: 'http://localhost:3080/c/convo-2', focused: true }],
     });
 
@@ -112,7 +114,7 @@ describe('service worker push handler', () => {
   });
 
   it('shows again when the focused window is on that conversation but not visible', async () => {
-    const { listeners, showNotification } = fakeScope({
+    const { listeners, showNotification } = fakePushScope({
       clients: [{ url: 'http://localhost:3080/c/convo-1', focused: false }],
     });
 
@@ -124,7 +126,7 @@ describe('service worker push handler', () => {
   });
 
   it('shows plain text that is not a JSON payload', async () => {
-    const { listeners, showNotification } = fakeScope();
+    const { listeners, showNotification } = fakePushScope();
 
     const event = pushEvent('just text');
     listeners.push(event);
@@ -137,7 +139,7 @@ describe('service worker push handler', () => {
   });
 
   it('ignores a push with no payload at all', async () => {
-    const { listeners, showNotification } = fakeScope();
+    const { listeners, showNotification } = fakePushScope();
 
     const event = { data: null, waitUntil: (p: Promise<unknown>) => p };
     listeners.push(event);
@@ -149,7 +151,7 @@ describe('service worker push handler', () => {
 
 describe('service worker card notification', () => {
   it('keeps the card id and its target with the url', async () => {
-    const { listeners, showNotification } = fakeScope();
+    const { listeners, showNotification } = fakePushScope();
     const target = { kind: 'board', conversationId: 'convo-1', seat: 'sam@box1' };
 
     const event = pushEvent({
@@ -184,7 +186,7 @@ describe('service worker notification click', () => {
   }
 
   it('focuses a tab already on the conversation', async () => {
-    const { listeners, openWindow, windowClients } = fakeScope({
+    const { listeners, openWindow, windowClients } = fakePushScope({
       clients: [{ url: 'http://localhost:3080/c/convo-1' }],
     });
 
@@ -199,7 +201,7 @@ describe('service worker notification click', () => {
   });
 
   it('tells a tab already on the chat which card to open, without reloading it', async () => {
-    const { listeners, openWindow, windowClients } = fakeScope({
+    const { listeners, openWindow, windowClients } = fakePushScope({
       clients: [{ url: 'http://localhost:3080/c/convo-1' }],
     });
 
@@ -217,7 +219,7 @@ describe('service worker notification click', () => {
   });
 
   it('opens the conversation rather than navigating a tab busy with another one', async () => {
-    const { listeners, openWindow, windowClients } = fakeScope({
+    const { listeners, openWindow, windowClients } = fakePushScope({
       clients: [{ url: 'http://localhost:3080/c/convo-2' }],
     });
 
@@ -230,7 +232,7 @@ describe('service worker notification click', () => {
   });
 
   it('opens a window when no tab of the app is open', async () => {
-    const { listeners, openWindow } = fakeScope();
+    const { listeners, openWindow } = fakePushScope();
 
     const event = clickEvent('/c/convo-1');
     listeners.notificationclick(event);
@@ -240,7 +242,7 @@ describe('service worker notification click', () => {
   });
 
   it('opens the app root for a notification without a url', async () => {
-    const { listeners, openWindow } = fakeScope();
+    const { listeners, openWindow } = fakePushScope();
 
     const event = clickEvent(undefined as unknown as string);
     listeners.notificationclick(event);
@@ -252,7 +254,7 @@ describe('service worker notification click', () => {
 
 describe('service worker reminder buttons', () => {
   it('shows Snooze and Done on a reminder and keeps it on screen', async () => {
-    const { listeners, showNotification } = fakeScope();
+    const { listeners, showNotification } = fakePushScope();
     const event = pushEvent({
       kind: 'reminder',
       title: 'Assistant',
@@ -286,7 +288,7 @@ describe('service worker reminder buttons', () => {
   });
 
   it('posts the button with its token and opens no window', async () => {
-    const { scope, listeners, openWindow } = fakeScope();
+    const { scope, listeners, openWindow } = fakePushScope();
     const fetch = jest.fn(async () => ({ ok: true }));
     (scope as unknown as { fetch: typeof fetch }).fetch = fetch;
     const close = jest.fn();

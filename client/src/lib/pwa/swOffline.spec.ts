@@ -2,18 +2,21 @@
  * The worker's offline fallback: it caches its page at install, and a navigation the network
  * cannot answer gets that page; everything else passes through untouched.
  */
-type Installer = {
+/* These two specs are scripts, not modules, so their top-level names share one scope and the push
+ * spec declares the same two. A test file may not export, so each names its own. */
+type OfflineInstaller = {
   installOfflineHandlers: (scope: unknown) => void;
   OFFLINE_CACHE: string;
 };
 
 /* Plain script on purpose: workbox `importScripts` loads it into the worker. */
 // eslint-disable-next-line @typescript-eslint/no-require-imports
-const { installOfflineHandlers, OFFLINE_CACHE } = require('../../../sw/offline.js') as Installer;
+const { installOfflineHandlers, OFFLINE_CACHE } =
+  require('../../../sw/offline.js') as OfflineInstaller;
 
 type Listener = (event: Record<string, unknown>) => void;
 
-function fakeScope(network: () => Promise<unknown>) {
+function fakeOfflineScope(network: () => Promise<unknown>) {
   const listeners: Record<string, Listener> = {};
   const page = { offline: true };
   const cache = { add: jest.fn(async () => undefined) };
@@ -45,7 +48,7 @@ function fetchEvent(mode: string) {
 
 describe('service worker offline fallback', () => {
   it('caches the offline page under its own name at install', async () => {
-    const { listeners, scope, cache } = fakeScope(async () => ({}));
+    const { listeners, scope, cache } = fakeOfflineScope(async () => ({}));
     const waits: Promise<unknown>[] = [];
     listeners.install({ waitUntil: (p: Promise<unknown>) => waits.push(p) });
     await Promise.all(waits);
@@ -56,7 +59,9 @@ describe('service worker offline fallback', () => {
   });
 
   it('answers a navigation the network cannot reach with the offline page', async () => {
-    const { listeners, page, scope } = fakeScope(() => Promise.reject(new TypeError('offline')));
+    const { listeners, page, scope } = fakeOfflineScope(() =>
+      Promise.reject(new TypeError('offline')),
+    );
     const event = fetchEvent('navigate');
     listeners.fetch(event);
     await expect(event.answer()).resolves.toBe(page);
@@ -67,7 +72,7 @@ describe('service worker offline fallback', () => {
 
   it('passes a reachable navigation through, and leaves other requests alone', async () => {
     const live = { live: true };
-    const { listeners } = fakeScope(async () => live);
+    const { listeners } = fakeOfflineScope(async () => live);
     const nav = fetchEvent('navigate');
     listeners.fetch(nav);
     await expect(nav.answer()).resolves.toBe(live);
