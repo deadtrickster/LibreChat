@@ -35,7 +35,7 @@ const show = () =>
     document.dispatchEvent(new Event('visibilitychange'));
   });
 
-const renderChat = (endpoint = 'letibot', model = SESSION) =>
+const renderChat = (endpoint: string | null = 'letibot', model = SESSION) =>
   renderHook(() => useLetibotVisibilityPing(endpoint, model));
 
 beforeEach(() => {
