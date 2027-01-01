@@ -6046,8 +6046,16 @@ export enum TTSProviders {
   LOCALAI = 'localai',
 }
 
-/** Enum for app-wide constants */
-export enum Constants {
+/** Protocol bound for UUIDs, nanoids, and derived user identities. */
+const MAX_MESSAGE_ID_LENGTH = 256;
+
+/**
+ * App-wide constants. A plain object rather than an `enum`: five of these values are numbers, and
+ * a mixed enum makes *every* member widen to the enum type, which is neither a `string` nor a
+ * `number`. `Constants.NEW_CONVO` then fails to land in any field typed `string`. `as const` keeps
+ * the literal types, which members need to work as computed keys.
+ */
+export const Constants = {
   /**
    * Key for the app's version. The placeholder `__LIBRECHAT_VERSION__` is
    * swapped in by `@rollup/plugin-replace` during `npm run build:data-provider`
@@ -6057,66 +6065,66 @@ export enum Constants {
    * substituted value. Only tests that import the TypeScript source directly
    * would observe the raw placeholder.
    */
-  VERSION = '__LIBRECHAT_VERSION__',
+  VERSION: '__LIBRECHAT_VERSION__',
   /** Key for the Custom Config's version (librechat.yaml). */
-  CONFIG_VERSION = '1.3.19',
+  CONFIG_VERSION: '1.3.19',
   /** Standard value for the first message's `parentMessageId` value, to indicate no parent exists. */
-  NO_PARENT = '00000000-0000-0000-0000-000000000000',
+  NO_PARENT: '00000000-0000-0000-0000-000000000000',
   /** Standard value to use whatever the submission prelim. `responseMessageId` is */
-  USE_PRELIM_RESPONSE_MESSAGE_ID = 'USE_PRELIM_RESPONSE_MESSAGE_ID',
+  USE_PRELIM_RESPONSE_MESSAGE_ID: 'USE_PRELIM_RESPONSE_MESSAGE_ID',
   /** Standard value for the initial conversationId before a request is sent */
-  NEW_CONVO = 'new',
+  NEW_CONVO: 'new',
   /** Standard value for the temporary conversationId after a request is sent and before the server responds */
-  PENDING_CONVO = 'PENDING',
+  PENDING_CONVO: 'PENDING',
   /** Standard value for the conversationId used for search queries */
-  SEARCH = 'search',
+  SEARCH: 'search',
   /** Fixed, encoded domain length for Azure OpenAI Assistants Function name parsing. */
-  ENCODED_DOMAIN_LENGTH = 10,
+  ENCODED_DOMAIN_LENGTH: 10,
   /** Identifier for using current_model in multi-model requests. */
-  CURRENT_MODEL = 'current_model',
+  CURRENT_MODEL: 'current_model',
   /** Protocol bound for UUIDs, nanoids, and derived user identities. */
-  MAX_MESSAGE_ID_LENGTH = 256,
+  MAX_MESSAGE_ID_LENGTH,
   /** A preliminary response reserves one trailing underscore. */
-  MAX_RESPONSE_MESSAGE_ID_LENGTH = MAX_MESSAGE_ID_LENGTH + 1,
+  MAX_RESPONSE_MESSAGE_ID_LENGTH: MAX_MESSAGE_ID_LENGTH + 1,
   /** Common divider for text values */
-  COMMON_DIVIDER = '__',
+  COMMON_DIVIDER: '__',
   /** Max length for commands */
-  COMMANDS_MAX_LENGTH = 56,
+  COMMANDS_MAX_LENGTH: 56,
   /** Default Stream Rate (ms) */
-  DEFAULT_STREAM_RATE = 1,
+  DEFAULT_STREAM_RATE: 1,
   /** Saved Tag */
-  SAVED_TAG = 'Saved',
+  SAVED_TAG: 'Saved',
   /** Max number of Conversation starters for Agents/Assistants */
-  MAX_CONVO_STARTERS = 4,
+  MAX_CONVO_STARTERS: 4,
   /** Delimiter for MCP tools */
-  mcp_delimiter = '_mcp_',
+  mcp_delimiter: '_mcp_',
   /** Prefix for MCP plugins */
-  mcp_prefix = 'mcp_',
+  mcp_prefix: 'mcp_',
   /** Unique value to indicate all MCP servers. For backend use only. */
-  mcp_all = 'sys__all__sys',
+  mcp_all: 'sys__all__sys',
   /** Unique value to indicate clearing MCP servers from UI state. For frontend use only. */
-  mcp_clear = 'sys__clear__sys',
+  mcp_clear: 'sys__clear__sys',
   /** Key suffix for non-spec user default tool storage */
-  spec_defaults_key = '__defaults__',
+  spec_defaults_key: '__defaults__',
   /**
    * Unique value to indicate the MCP tool was added to an agent.
    * This helps inform the UI if the mcp server was previously added.
    * */
-  mcp_server = 'sys__server__sys',
+  mcp_server: 'sys__server__sys',
   /**
    * Handoff Tool Name Prefix
    */
-  LC_TRANSFER_TO_ = 'lc_transfer_to_',
+  LC_TRANSFER_TO_: 'lc_transfer_to_',
   /** Placeholder Agent ID for Ephemeral Agents */
-  EPHEMERAL_AGENT_ID = 'ephemeral',
+  EPHEMERAL_AGENT_ID: 'ephemeral',
   /** Programmatic Tool Calling tool name */
-  PROGRAMMATIC_TOOL_CALLING = 'run_tools_with_code',
+  PROGRAMMATIC_TOOL_CALLING: 'run_tools_with_code',
   /** Bash Programmatic Tool Calling tool name */
-  BASH_PROGRAMMATIC_TOOL_CALLING = 'run_tools_with_bash',
+  BASH_PROGRAMMATIC_TOOL_CALLING: 'run_tools_with_bash',
   /** Subagent spawn tool name (must match `@librechat/agents` `Constants.SUBAGENT`). */
-  SUBAGENT = 'subagent',
+  SUBAGENT: 'subagent',
   /** Poll tool for retrieving the status/result of a backgrounded tool call. */
-  CHECK_BACKGROUND_TASK = 'check_background_task',
+  CHECK_BACKGROUND_TASK: 'check_background_task',
   /**
    * `finish_reason` stamped on an assistant message whose turn ended because the
    * agent exhausted its per-turn graph step budget (`recursionLimit`) rather than
@@ -6125,8 +6133,11 @@ export enum Constants {
    * "tool call limit reached" notice off this value. The hover Continue control
    * is withheld for this reason because the notice already offers the way forward.
    */
-  TOOL_CALL_LIMIT_FINISH_REASON = 'tool_call_limit',
-}
+  TOOL_CALL_LIMIT_FINISH_REASON: 'tool_call_limit',
+} as const;
+
+/** The value any one of the constants above holds, as the enum form of this symbol used to type it. */
+export type Constants = (typeof Constants)[keyof typeof Constants];
 
 /**
  * This package's own version, swapped in from `packages/data-provider/package.json` at build
